@@ -12,7 +12,7 @@ from seascape import angles
 from seascape.config import Crop, Ownship, Stitch, Undistortion
 from seascape.outputs import recording
 from seascape.outputs.calibration import Calibration, CameraCalibration
-from seascape.outputs.labels import Image, Labels, horizon_px
+from seascape.outputs.labels import Annotation, Image, Labels, RunLengths, horizon_px
 from seascape.physics import earth
 
 
@@ -151,6 +151,7 @@ def test_a_rig_becomes_one_recording_folder_named_for_its_model(run: Path) -> No
             into / "POWER_Const/camera_parameters.json",
             into / "POWER_Const/pod_sensors.json",
             into / "serialized_parameters.json",
+            into / "labels.json",
         ]
     )
     assert (into / "Pod_EO_record_2026_09_29_03_55_21.mp4").samefile(run / "EO.mp4")
@@ -437,6 +438,43 @@ def test_a_lighter_hull_raises_its_mounting_height(run: Path) -> None:
     (settings,) = run.glob("recordings/port/*/user_settings.json")
     height_m = json.loads(settings.read_text())["boat_setup"]["mounting_height"]
     assert height_m == pytest.approx(51.8 + ship.rise_m)
+
+
+def test_the_labels_hold_the_folder_s_frames_by_video_and_counter(run: Path) -> None:
+    truth = Labels.read(run)
+    other = truth.images[0].model_copy(
+        update={"id": 9, "file_name": "bow_EO/0000.jpg", "camera": "bow_EO"}
+    )
+    truth.images.append(other)
+    truth.annotations = [
+        Annotation(
+            id=i + 1,
+            image_id=image.id,
+            category_id=1,
+            bbox=(1, 2, 3, 4),
+            segmentation=RunLengths(size=(HEIGHT, WIDTH), counts=[0, 1]),
+            area=1,
+            name="target",
+            range_m=100.0,
+            waterline_range_m=99.0,
+            bearing_deg=0.0,
+            heading_deg=0.0,
+            dims_m=(10.0, 3.0, 2.0),
+            truncated=False,
+        )
+        for i, image in enumerate(truth.images)
+    ]
+    truth.write(run)
+    recording.export(run)
+    (into,) = run.glob("recordings/port/*")
+    recorded = json.loads((into / "labels.json").read_text())
+    with next(into.glob("*.csv")).open() as f:
+        counters = [int(row["counter"]) for row in csv.DictReader(f)]
+    images = sorted(recorded["images"], key=lambda image: image["time_s"])
+    assert [image["frame"] for image in images] == counters == [0, 1]
+    assert {image["video"] for image in images} == {p.name for p in into.glob("*.mp4")}
+    assert [a["image_id"] for a in recorded["annotations"]] == [1, 2]
+    assert recorded["info"] == truth.info
 
 
 def test_a_re_export_leaves_only_what_it_wrote(run: Path) -> None:
