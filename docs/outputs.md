@@ -34,6 +34,8 @@ Every target left without a box is listed under `dropped`, with its image, range
 
 `render --variants` writes one `labels.json` per seed folder and merges them into one beside the folders: ids renumbered, each `file_name` from there, and each seed's scenario, every drawn value in it, under `info.scenarios` by its folder. `video` and `panorama` take one seed folder: a merged root has no `calibration.json`, and its seeds repeat each camera's times.
 
+A recording folder from `seascape recording` carries its own `labels.json`: the render's, cut to the cameras the folder holds, with `info` whole. Each image also names its `video`, the folder's mp4, and its `frame`, its 0-based index in that mp4, which is the `counter` of its row in the camera's metadata CSV. Its `file_name` is still the frame's path in the render, which the folder does not hold.
+
 An LWIR jpg is what a thermal camera shows: 8-bit grey through the camera's `agc`, its curve damped so a clip does not flicker. An LWIR png is what it measures: 16-bit centikelvin, the unit radiometric thermal cameras write, so `cv2.imread(path, cv2.IMREAD_UNCHANGED) / 100` is kelvin. A viewer shows that as flat grey; `montage`, `panorama` and `video` tone it through the same AGC as the jpg.
 
 The AGC defaults to a FLIR Boson+'s factory settings, information-based equalisation: detail takes the greys a smooth sea or sky would. `agc = { preset = "night" }` takes one of FLIR's presets for its Boson-based M364C LR (`day`, `night`, `high_contrast`, `dock`); a field beside it, set or drawn, overrides the preset. `information_based = false` is plain plateau equalisation, and `linear_fraction = 1` a linear stretch, which leaves a frame with a hot exhaust a few greys.

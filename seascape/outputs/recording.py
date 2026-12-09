@@ -397,6 +397,7 @@ def export(run: Path) -> list[Path]:
                     _row(s, i, scenario, head, scan) for i, s in enumerate(shots)
                 )
             written += [video, table]
+        written.append(_write_labels(into, truth, cameras, model, ts))
         firsts = {_short(shots[0]): shots[0] for shots in cameras.values()}
         written += _write_settings(
             into,
@@ -408,6 +409,46 @@ def export(run: Path) -> list[Path]:
             created,
         )
     return written
+
+
+def _write_labels(
+    into: Path,
+    truth: labels.Labels,
+    cameras: dict[str, list[CameraCalibration]],
+    model: str,
+    ts: str,
+) -> Path:
+    """The render's labels for the cameras in `into` only, each image naming the mp4
+    it is in as `video` and its index there, which is also its CSV row's `counter`,
+    as `frame`.
+
+    Args:
+        into: The recording's folder.
+        truth: The render's labels.
+        cameras: The rig's cameras, each one's frames in time order.
+        model: The product, which names the videos.
+        ts: The recording's timestamp, which names the videos.
+    """
+    where = {
+        shot.image: (f"{model}_{_short(shot)}_record_{ts}.mp4", i)
+        for shots in cameras.values()
+        for i, shot in enumerate(shots)
+    }
+    images = [image for image in truth.images if image.file_name in where]
+    ids = {image.id for image in images}
+    data = truth.model_copy(
+        update={
+            "images": images,
+            "annotations": [a for a in truth.annotations if a.image_id in ids],
+            "dropped": [d for d in truth.dropped if d.image_id in ids],
+        }
+    ).model_dump(mode="json")
+    for image in data["images"]:
+        video, frame = where[image["file_name"]]
+        image |= {"video": video, "frame": frame}
+    path = into / labels.FILENAME
+    _write_json(path, data)
+    return path
 
 
 def _empty(folder: Path) -> None:
