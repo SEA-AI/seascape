@@ -39,7 +39,7 @@ wheels = [
 
 [[package]]
 name = "bpy"
-version = "5.2.4"
+version = "5.3.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "platform_machine != 'aarch64' or sys_platform != 'linux'",
@@ -52,15 +52,15 @@ dependencies = [
     { name = "zstandard" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a1/a9/169764de34048c13bc85740194fbf143b950d812b11fe682a3601e85a8a8/bpy-5.2.4-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:41d961bfa066fb8a46db43a013e191b0b78a9d1018edb311d9101e00200e1ee5", size = 245188650, upload-time = "2026-11-10T14:36:52.498Z" },
-    { url = "https://files.pythonhosted.org/packages/85/da/79a86492f2a3b1f08c40cbd5e3db5200f9ad7279cab44e5ba82cf398856a/bpy-5.2.4-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:3d55d6123a1fe1735275067e23989acf511b6df9dfb4be236986aaaeb43bb332", size = 402908800, upload-time = "2026-11-10T14:29:46.38Z" },
-    { url = "https://files.pythonhosted.org/packages/83/bf/82e507d8325258222bf772030f02e95f267cd794fa25f395a9e26a37b56b/bpy-5.2.4-cp313-cp313-win_amd64.whl", hash = "sha256:08aa5f8c649eb099e700b093000eff86601c51a157f6bff3b73ca553f122236e", size = 339529686, upload-time = "2026-11-10T14:32:45.133Z" },
-    { url = "https://files.pythonhosted.org/packages/73/2f/05d793d3466fe978aa64f62961206a55d44b366315cc70dc04e24e97686b/bpy-5.2.4-cp313-cp313-win_arm64.whl", hash = "sha256:74e8414e493b1cee282ac414dc3e0c121e8d01d581bba83901014198f5b5682d", size = 210639502, upload-time = "2026-11-10T14:34:43.088Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/ab/a0a2c3da682ef057bf88ea27b4000b61bf0005492a4a1238b164b7843be7/bpy-5.3.1-cp313-cp313-macosx_13_0_arm64.whl", hash = "sha256:d25e7d51d617d671bd759c62e28df5457beef92b0d250ed2d18aa900906983dd", size = 254521250, upload-time = "2026-12-08T14:21:35.998Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/ab/b8de75a117ccd13cb5affb61276cbd9bb80bc7009bec7d30ea810f2bc34e/bpy-5.3.1-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:840909a6f9295f38a9316372300cf2c98aa27831e1a75bf9e94d41c786c01177", size = 427585086, upload-time = "2026-12-08T14:27:37.573Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/37/64cc987f07bec2914803d0302b4db16498dae05670dd09c64373d86c4df6/bpy-5.3.1-cp313-cp313-win_amd64.whl", hash = "sha256:2e6678180c48331e46e6b588ad939d14e50f3a0f79781582a2c7f9ac9af77354", size = 356293029, upload-time = "2026-12-08T14:23:58.021Z" },
+    { url = "https://files.pythonhosted.org/packages/83/3c/15311e4a4b4e705fd686ae10cb4250b087fa982d73b25e0b1fd03ea39d5e/bpy-5.3.1-cp313-cp313-win_arm64.whl", hash = "sha256:f845cf8dfb930e5d03c8cbb48d000bfa305e0e45fc4ec2d6d1bbbaa16e7f1bf0", size = 236289790, upload-time = "2026-12-08T14:29:25.662Z" },
 ]
 
 [[package]]
 name = "bpy"
-version = "5.2.4+patch.1"
+version = "5.3.1"
 source = { registry = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" }
 resolution-markers = [
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
@@ -73,7 +73,7 @@ dependencies = [
     { name = "zstandard" },
 ]
 wheels = [
-    { url = "https://github.com/SEA-AI/bpy-linux-aarch64/releases/download/v5.2.4%2Bpatch.1/bpy-5.2.4%2Bpatch.1-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:546fcf1c1cf8bddd9c37708efa6776de91f0ebd413042683070c2ff3c1daf34d" },
+    { url = "https://github.com/SEA-AI/bpy-linux-aarch64/releases/download/v5.3.1/bpy-5.3.1-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:945d41c3c05118663077bea03744aa15ef0000c24db61b39f11e9be13906bf42" },
 ]
 
 [[package]]
@@ -876,8 +876,8 @@ name = "seascape"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "bpy", version = "5.2.4", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
-    { name = "bpy", version = "5.2.4+patch.1", source = { registry = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "bpy", version = "5.3.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'aarch64' or sys_platform != 'linux'" },
+    { name = "bpy", version = "5.3.1", source = { registry = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "click" },
     { name = "numpy" },
     { name = "opencv-python-headless" },
@@ -908,8 +908,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bpy", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'", specifier = ">=5.2,<5.3" },
-    { name = "bpy", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", specifier = ">=5.2,<5.3", index = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" },
+    { name = "bpy", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'", specifier = ">=5.3,<5.4" },
+    { name = "bpy", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", specifier = ">=5.3,<5.4", index = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" },
     { name = "click", specifier = ">=8.2" },
     { name = "mcp", marker = "extra == 'serve'", specifier = ">=2.3" },
     { name = "numpy", specifier = ">=2.0" },
