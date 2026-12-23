@@ -908,8 +908,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bpy", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'", specifier = ">=5.3,<5.4" },
-    { name = "bpy", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", specifier = ">=5.3,<5.4", index = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" },
+    { name = "bpy", marker = "platform_machine != 'aarch64' or sys_platform != 'linux'", specifier = ">=5.3.1,<5.4" },
+    { name = "bpy", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'", specifier = ">=5.3.1,<5.4", index = "https://sea-ai.github.io/bpy-linux-aarch64/simple/" },
     { name = "click", specifier = ">=8.2" },
     { name = "mcp", marker = "extra == 'serve'", specifier = ">=2.3" },
     { name = "numpy", specifier = ">=2.0" },
