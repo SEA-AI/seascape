@@ -7,7 +7,7 @@ integers, half a pixel off.
 
 import math
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
@@ -25,8 +25,13 @@ from seascape.config import (
     Sensor,
 )
 from seascape.model import Model
-from seascape.outputs.calibration import CameraCalibration, write_json
-from seascape.physics import fisheye
+from seascape.outputs.calibration import (
+    CameraCalibration,
+    Matrix4,
+    matrix4,
+    write_json,
+)
+from seascape.physics import earth, fisheye
 
 FILENAME = "labels.json"
 
@@ -52,6 +57,9 @@ class Target(NamedTuple):
     supercategory: str
     centre_m: tuple[float, float]  # world east, north
     waterline_m: np.ndarray  # (N, 2) world east, north along the hull's waterline
+    topsides_m: (
+        np.ndarray
+    )  # (N, 3) world, points bounding the hull from its waterline up
     heading_deg: float  # clockwise from world +Y
     dims_m: tuple[float, float, float]  # length, beam, height above the waterline
     engine_off_min: float = 0.0  # 0 is running
@@ -104,6 +112,9 @@ class Annotation(Model):
     segmentation: RunLengths
     area: int  # pixels the target covers
     iscrowd: int = 0
+    # The target's, the same in every image and instant of a render; None in a file
+    # from before it.
+    track_id: int | None = None
     name: str
     # From the camera, over the sea: to the hull's centre, and to its nearest
     # waterline, which is what a range from the horizon measures.
@@ -114,6 +125,10 @@ class Annotation(Model):
     # length, beam, height above the waterline, as floated
     dims_m: tuple[float, float, float]
     truncated: bool  # the box touches the frame's edge
+    # The share of the box around the whole target, hidden parts too, that the frame
+    # holds. None where the target reaches behind the camera, so that no box holds it,
+    # and in a file from before it.
+    in_frame_share: float | None = None
     engine_off_min: float = 0.0  # 0 is running
 
 
@@ -121,9 +136,11 @@ class Dropped(Model):
     """A target of the scenario that an image carries no annotation for, and why."""
 
     image_id: int
+    track_id: int | None = None  # as an annotation's
     name: str
     range_m: float
     bearing_deg: float  # clockwise from world +Y, in [0, 360)
+    in_frame_share: float | None = None  # as an annotation's
     reason: Literal["no_pixels", "low_contrast"]
     # For "low_contrast" only; bbox and area as an annotation's.
     excess_de: float | None = None
@@ -131,14 +148,53 @@ class Dropped(Model):
     area: int | None = None
 
 
+class Sighting(Model):
+    """A target from a rig's head, whether or not a camera sees it: ranges and angles
+    are from the head's origin, elevations up from world's horizontal plane.
+    """
+
+    track_id: int
+    name: str
+    category: str
+    position_m: tuple[float, float]  # world east, north of the hull's centre
+    heading_deg: float  # clockwise from world +Y, in [0, 360)
+    dims_m: tuple[float, float, float]  # as an annotation's
+    range_m: float  # to the hull's centre, over the sea
+    waterline_range_m: float  # to its nearest waterline, over the sea
+    bearing_deg: float  # of the centre, clockwise from world +Y, in [0, 360)
+    # The box around the whole target from its waterline up, as if nothing hid it:
+    # bearings of its left and right edges, right < left when it spans north, and
+    # elevations of its bottom and top.
+    left_deg: float
+    right_deg: float
+    bottom_deg: float
+    top_deg: float
+
+
+class Instant(Model):
+    """Every target at one time from one rig, seen or not."""
+
+    time_s: float
+    rig: str
+    image_ids: list[int]  # the images the rig took then
+    T_world_ownship: Matrix4
+    T_world_head: Matrix4
+    # The sea horizon's elevation from the head, below 0; None with the head below the
+    # sea's mean level, in a trough. Limitation: up from level at the head, which tilts
+    # off world's horizontal by the distance from world's origin over the radius.
+    horizon_deg: float | None
+    targets: list[Sighting]
+
+
 class Labels(Model):
-    """A COCO dataset, with the targets it drops."""
+    """A COCO dataset, with the targets it drops and each instant's whole truth."""
 
     info: dict[str, Any] = Field(default_factory=dict)
     images: list[Image] = Field(default_factory=list)
     annotations: list[Annotation] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
     categories: list[Category] = Field(default_factory=list)
+    instants: list[Instant] = Field(default_factory=list)
 
     def add(
         self,
@@ -151,8 +207,8 @@ class Labels(Model):
         settings: Camera | None = None,
         *,
         faint: Mapping[str, float],
-    ) -> None:
-        """Label one frame.
+    ) -> int:
+        """Label one frame; its image's id.
 
         Args:
             camera: The calibration the frame was taken with.
@@ -197,12 +253,14 @@ class Labels(Model):
         self.images.append(image)
         at = np.array(camera.extrinsics["world"])[:2, 3]
         for target, ys, xs in _pixels(index, targets):
-            east, north = np.subtract(target.centre_m, at)
+            range_m, bearing_deg = _to_centre(target, at)
             where: dict[str, Any] = {
                 "image_id": image.id,
+                "track_id": target.pass_index,
                 "name": target.name,
-                "range_m": math.hypot(east, north),
-                "bearing_deg": angles.bearing_deg(east, north) % 360.0,
+                "range_m": range_m,
+                "bearing_deg": bearing_deg,
+                "in_frame_share": _in_frame_share(camera, target.topsides_m),
             }
             if not len(xs):
                 self.dropped.append(Dropped(**where, reason="no_pixels"))
@@ -223,17 +281,12 @@ class Labels(Model):
             self.annotations.append(
                 Annotation(
                     id=len(self.annotations) + 1,
-                    image_id=image.id,
+                    **where,
                     category_id=self._category(target),
                     bbox=bbox,
                     segmentation=_run_lengths(index == target.pass_index),
                     area=len(xs),
-                    name=target.name,
-                    range_m=where["range_m"],
-                    waterline_range_m=float(
-                        np.linalg.norm(target.waterline_m - at, axis=1).min()
-                    ),
-                    bearing_deg=where["bearing_deg"],
+                    waterline_range_m=_waterline_range_m(target, at),
                     heading_deg=target.heading_deg,
                     dims_m=target.dims_m,
                     engine_off_min=target.engine_off_min,
@@ -243,6 +296,42 @@ class Labels(Model):
                     or y1 == image.height - 1,
                 )
             )
+        return image.id
+
+    def add_instant(
+        self,
+        rig: str,
+        time_s: float,
+        image_ids: list[int],
+        T_world_ownship: np.ndarray,
+        T_world_head: np.ndarray,
+        targets: Sequence[Target],
+        radius_m: float,
+    ) -> None:
+        """Record every target as `rig` has it at `time_s`.
+
+        Args:
+            rig: The rig, by name.
+            time_s: When the frames were taken.
+            image_ids: What `add` returned for each frame the rig took then.
+            T_world_ownship: (4, 4), the ownship's pose then.
+            T_world_head: (4, 4), the rig's head's pose then.
+            targets: Every target, in any camera's view or none.
+            radius_m: As `add`'s.
+        """
+        head = T_world_head[:3, 3]
+        height_m = head[2] - earth.sea_z_m(head[0], head[1], radius_m)
+        self.instants.append(
+            Instant(
+                time_s=time_s,
+                rig=rig,
+                image_ids=image_ids,
+                T_world_ownship=matrix4(T_world_ownship),
+                T_world_head=matrix4(T_world_head),
+                horizon_deg=earth.horizon_elevation_deg(height_m, radius_m),
+                targets=[_sighted(target, head) for target in targets],
+            )
+        )
 
     def _category(self, target: Target) -> int:
         if all(c.id != target.category_id for c in self.categories):
@@ -294,10 +383,26 @@ def concat(parts: Mapping[str, Labels]) -> Labels:
     part.
     """
     first = next(iter(parts.values()), None)
-    joined = Labels(info=dict(first.info) if first else {})
+    whole = Labels(info=dict(first.info) if first else {})
     for name, part in parts.items():
-        _append(joined, part, "", name)
-    return joined
+        _append(whole, part, "", name)
+    whole.instants = joined(whole.instants)
+    return whole
+
+
+def joined(instants: Iterable[Instant]) -> list[Instant]:
+    """`instants` with one per rig and time: a render's bands each record the same
+    scene, so the first holds for all, with every band's images.
+    """
+    found: dict[tuple[str, float], Instant] = {}
+    for instant in instants:
+        key = (instant.rig, instant.time_s)
+        if (first := found.get(key)) is None:
+            found[key] = instant
+        else:
+            ids = first.image_ids + instant.image_ids
+            found[key] = first.model_copy(update={"image_ids": ids})
+    return list(found.values())
 
 
 def _append(into: Labels, part: Labels, prefix: str, source: Path | str) -> None:
@@ -323,12 +428,68 @@ def _append(into: Labels, part: Labels, prefix: str, source: Path | str) -> None
         )
     for gone in part.dropped:
         into.dropped.append(gone.model_copy(update={"image_id": ids[gone.image_id]}))
+    for instant in part.instants:
+        taken = [ids[i] for i in instant.image_ids]
+        into.instants.append(instant.model_copy(update={"image_ids": taken}))
     for category in part.categories:
         known = next((c for c in into.categories if c.id == category.id), None)
         if known is None:
             into.categories.append(category)
         elif known != category:
             raise ValueError(f"{source}: category {category.id} is {known.name}")
+
+
+def _in_frame_share(camera: CameraCalibration, points: np.ndarray) -> float | None:
+    """The share of the box around world `points`, (N, 3), that `camera`'s frame
+    holds: 0 when they are all behind it, None when only some are.
+    """
+    seen = camera.pixels(points)
+    if not len(seen):
+        return 0.0
+    if len(seen) < len(points):
+        return None
+    # calibration.json's pixel centres to COCO's edges.
+    low, high = seen.min(axis=0) + 0.5, seen.max(axis=0) + 0.5
+    size = (camera.width_px, camera.height_px)
+    held = np.minimum(high, size) - np.maximum(low, 0.0)
+    return float(np.prod(held.clip(0.0) / (high - low)))
+
+
+def _to_centre(target: Target, at: np.ndarray) -> tuple[float, float]:
+    """The range over the sea and the bearing, in [0, 360), from `at`, world east and
+    north, to the target's centre.
+    """
+    east, north = np.subtract(target.centre_m, at)
+    return math.hypot(east, north), angles.bearing_deg(east, north) % 360.0
+
+
+def _waterline_range_m(target: Target, at: np.ndarray) -> float:
+    """Over the sea from `at`, world east and north, to the target's waterline."""
+    return float(np.linalg.norm(target.waterline_m - at, axis=1).min())
+
+
+def _sighted(target: Target, head: np.ndarray) -> Sighting:
+    """`target` from `head`, (3,) in world."""
+    range_m, bearing = _to_centre(target, head[:2])
+    toward = target.topsides_m - head
+    # Off the centre's bearing, so a target due south does not span the wrap.
+    off = angles.wrapped_deg(angles.bearing_deg(toward[:, 0], toward[:, 1]) - bearing)
+    up = np.degrees(np.arctan2(toward[:, 2], np.hypot(toward[:, 0], toward[:, 1])))
+    return Sighting(
+        track_id=target.pass_index,
+        name=target.name,
+        category=target.category,
+        position_m=target.centre_m,
+        heading_deg=target.heading_deg,
+        dims_m=target.dims_m,
+        range_m=range_m,
+        waterline_range_m=_waterline_range_m(target, head[:2]),
+        bearing_deg=bearing,
+        left_deg=(bearing + off.min()) % 360.0,
+        right_deg=(bearing + off.max()) % 360.0,
+        bottom_deg=up.min(),
+        top_deg=up.max(),
+    )
 
 
 def _run_lengths(mask: np.ndarray) -> RunLengths:

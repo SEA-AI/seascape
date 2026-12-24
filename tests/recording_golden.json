@@ -380,7 +380,8 @@
    ],
    "annotations": [],
    "dropped": [],
-   "categories": []
+   "categories": [],
+   "instants": []
   },
   "serialized_parameters.json": {
    "product_name": "Pod",
@@ -891,7 +892,8 @@
    ],
    "annotations": [],
    "dropped": [],
-   "categories": []
+   "categories": [],
+   "instants": []
   },
   "serialized_parameters.json": {
    "product_name": "Pod",

@@ -110,6 +110,23 @@ class CameraCalibration(_Record):
             extrinsics={"head": T_head_camera},
         )
 
+    def pixels(self, points: np.ndarray) -> np.ndarray:
+        """Where the camera images world `points`, (N, 3): (M, 2) columns and rows,
+        off the frame included, of the M ahead of it.
+
+        Limitation: a fisheye whose k turn the image radius back before 90 deg images
+        a point past there inside the frame.
+        """
+        T_world_camera = np.array(self.extrinsics["world"])
+        # Row vectors, so this is R_camera_world.
+        seen = (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3]
+        seen = seen[seen[:, 2] > 0.0]
+        ahead = seen[:, :2] / seen[:, 2:]
+        if self.distortion is not None:
+            return fisheye.project(ahead, self.distortion, np.array(self.K))
+        (fx, _, cx), (_, fy, cy), _ = self.K
+        return ahead * (fx, fy) + (cx, cy)
+
     def cropped(self, crop: Crop) -> "CameraCalibration":
         """The camera that sees what `crop` leaves of this one's frame."""
         (fx, _, cx), (_, fy, cy), _ = self.K

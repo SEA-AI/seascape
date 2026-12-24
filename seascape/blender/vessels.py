@@ -5,7 +5,9 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import chain, combinations
+from typing import NamedTuple
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
@@ -556,42 +558,72 @@ def _dress(
             paint(root, srgb_hex)
 
 
-def waterline_m(root: bpy.types.Object, crossings: np.ndarray) -> np.ndarray:
-    """Where a hull's edges cross its waterline, as world east and north, (N, 2).
+class Outline(NamedTuple):
+    """A hull's points in its waterline's frame, z = 0 in the root's: the root heaves,
+    pitches and rolls with the waves and its scripted trim and list, and `_fit` puts
+    the keel the asset's draught below it, `_vessel` lifting it by `rise_m`.
+    """
+
+    # (N, 3), where its edges cross the waterline. Limitation: the crossings, not the
+    # segments between them, so the nearest one to a camera at range r is up to
+    # side^2 / 2r further than a side facing it.
+    waterline: np.ndarray
+    # (N, 3), the waterline and the corners of the convex hull around all above it.
+    # Limitation: they bound its bearings, but a long level edge is highest at its
+    # nearest point, not at its corners.
+    topsides: np.ndarray
+
+
+def in_world(root: bpy.types.Object, points: np.ndarray) -> np.ndarray:
+    """A hull's points as the frame shows them, in world, (N, 3).
 
     Args:
-        root: The hull, at the time its waterline is wanted.
-        crossings: `waterline_crossings(root)`, read at any time.
+        root: The hull, at the time its points are wanted.
+        points: From its `outline`, read at any time.
     """
     T_world_waterline = np.array(root.matrix_world)
-    return (crossings @ T_world_waterline[:3, :3].T + T_world_waterline[:3, 3])[:, :2]
+    return points @ T_world_waterline[:3, :3].T + T_world_waterline[:3, 3]
 
 
-def waterline_crossings(root: bpy.types.Object) -> np.ndarray:
-    """Where a hull's edges cross its waterline, in the waterline's frame, (N, 3).
+def outline(root: bpy.types.Object) -> Outline:
+    """What bounds a hull at every frame.
 
-    The waterline is z = 0 in the root's frame, which heaves, pitches and rolls
-    with the waves and its scripted trim and list: `_fit` puts the keel the asset's
-    draught below it, and `_vessel` lifts it by `rise_m`.
-
-    Limitation: they hold at every frame only while no part moves on the root
-    through z = 0, as a turbine's rotor turns clear of it.
+    Limitation: only while no part moves on the root, so a turbine's blades stay
+    where they were read; its waterline holds, as the rotor turns clear of it.
     """
-    # Limitation: the crossings, not the segments between them, so the nearest one to a
-    # camera at range r is up to side^2 / 2r further than a side facing it.
     T_waterline_world = np.linalg.inv(np.array(root.matrix_world))
-    crossings = []
+    # Evaluated, as an armature poses a skinned hull off its own mesh.
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    crossings, dry = [], []
     for part in mesh_objects([root]):
-        mesh = part.data
+        mesh = part.evaluated_get(depsgraph).data
         local = faces.floats(mesh.vertices, "co", 3 * len(mesh.vertices))
         ends = faces.ints(mesh.edges, "vertices", 2 * len(mesh.edges))
         T_waterline_part = T_waterline_world @ np.array(part.matrix_world)
         hull = (
             local.reshape(-1, 3) @ T_waterline_part[:3, :3].T + T_waterline_part[:3, 3]
         )
+        dry.append(hull[hull[:, 2] > 0.0])
         a, b = hull[ends.reshape(-1, 2)].transpose(1, 0, 2)
         cross = a[:, 2] * b[:, 2] < 0
         a, b = a[cross], b[cross]
         t = -a[:, 2] / (b[:, 2] - a[:, 2])
         crossings.append(a + t[:, None] * (b - a))
-    return np.concatenate(crossings)
+    waterline = np.concatenate(crossings)
+    corners = _convex_corners(np.concatenate([waterline, *dry]))
+    return Outline(waterline, np.concatenate([waterline, corners]))
+
+
+def _convex_corners(points: np.ndarray) -> np.ndarray:
+    """The points of (N, 3) `points` that are corners of their convex hull."""
+    solid = bmesh.new()
+    try:
+        for point in points:
+            solid.verts.new(point)
+        around = bmesh.ops.convex_hull(solid, input=solid.verts)
+        inside = {
+            v for v in around["geom_interior"] if isinstance(v, bmesh.types.BMVert)
+        }
+        return np.array([v.co for v in solid.verts if v not in inside])
+    finally:
+        solid.free()

@@ -40,6 +40,7 @@ def _target(pass_index: int) -> labels.Target:
         supercategory="vessel",
         centre_m=(0.0, 1000.0),
         waterline_m=np.array([[0.0, 990.0], [5.0, 1010.0]]),
+        topsides_m=np.array([[0.0, 990.0, 0.0], [5.0, 1010.0, 4.0]]),
         heading_deg=90.0,
         dims_m=(20.0, 5.0, 4.0),
     )
@@ -47,18 +48,24 @@ def _target(pass_index: int) -> labels.Target:
 
 def _label(truth: labels.Labels, time_s: float) -> None:
     """One frame where t1 is seen and t2 is not, so it adds to images, annotations,
-    dropped and, the first time, categories.
+    dropped, instants and, the first time, categories.
     """
     index = np.zeros((48, 64), dtype=int)
     index[20:24, 30:34] = 1
-    truth.add(
+    targets, radius_m = [_target(1), _target(2)], earth.earth_radius_m(0.13)
+    image_id = truth.add(
         CAMERA,
         time_s,
         index,
         np.ones((48, 64, 3)),
-        [_target(1), _target(2)],
-        earth.earth_radius_m(0.13),
+        targets,
+        radius_m,
         faint={},
+    )
+    T_world_head = np.eye(4)
+    T_world_head[2, 3] = 50.0
+    truth.add_instant(
+        "bow", time_s, [image_id], np.eye(4), T_world_head, targets, radius_m
     )
 
 
@@ -185,3 +192,19 @@ def test_its_block_ending_writes_the_truth_over_an_earlier_render_s_journal(
 
     assert appended.written == [tmp_path / "calibration.json", tmp_path / "labels.json"]
     assert labels.Labels.read(tmp_path) == truth
+
+
+def test_a_journal_of_two_bands_reads_back_one_instant_a_time(tmp_path: Path) -> None:
+    """A render runs one band's frames, then the next's, into one journal."""
+    truth = labels.Labels(info=INFO)
+    with journal.Journal(tmp_path, truth) as appended:
+        for band in range(2):
+            for time_s in (0.0, 0.1):
+                _label(truth, time_s)
+                appended.append([CAMERA], [CAMERA] if band + time_s == 0 else [])
+        _, read = journal.read(tmp_path)
+
+    assert [(i.time_s, i.image_ids) for i in read.instants] == [
+        (0.0, [1, 3]),
+        (0.1, [2, 4]),
+    ]

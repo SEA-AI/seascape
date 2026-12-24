@@ -12,7 +12,11 @@ import numpy.typing as npt
 TO_CV = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 
-def wrapped_deg(angle_deg: float) -> float:
+@overload
+def wrapped_deg(angle_deg: float) -> float: ...
+@overload
+def wrapped_deg(angle_deg: np.ndarray) -> np.ndarray: ...
+def wrapped_deg(angle_deg: float | np.ndarray) -> float | np.ndarray:
     """The same direction in (-180, 180], the range `bearing_deg` returns."""
     return 180.0 - (180.0 - angle_deg) % 360.0
 
