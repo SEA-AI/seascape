@@ -64,6 +64,7 @@ from seascape.blender.vessels import (
 from seascape.config import (
     Band,
     Camera,
+    Land,
     Mount,
     Object,
     Outputs,
@@ -2272,6 +2273,22 @@ def test_a_heading_from_the_line_of_sight_turns_from_the_bearing() -> None:
             {"objects": [target("yacht", 30.0)], "ownship": {"asset": "cargo_ship"}},
             "ownship",
             id="target inside the ownship",
+        ),
+        pytest.param(
+            {
+                "objects": [target("yacht", 900.0)],
+                "land": [
+                    Land(
+                        range_m=850.0,
+                        bearing_deg=0.0,
+                        width_m=200.0,
+                        depth_m=100.0,
+                        height_m=5.0,
+                    )
+                ],
+            },
+            "aground: .*yacht",
+            id="target on land",
         ),
     ],
 )

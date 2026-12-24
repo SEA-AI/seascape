@@ -19,7 +19,7 @@ SPRAY_M = 1.5
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
 # Judgement: a crown a fifth as wide as its tree is tall, as boreal pine and spruce
-# grow, and stems at least 1.5 crowns apart.
+# grow, and the closest stems, in crowns.
 CROWN_RATIO = 0.2
 TREE_SPACING = 1.5 * CROWN_RATIO
 # Judgement: a mixed-age stand's shortest and tallest over its mean.
@@ -50,20 +50,24 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
         radius_m: Earth's effective radius.
         heat: The LWIR build's surroundings; None in EO.
     """
+    if not scenario.land:
+        return []
+    if heat is None:
+        rock, foliage = _paint("rock", ROCK_RGB), _paint("foliage", FOLIAGE_RGB)
+    else:
+        rock = ground_skin("rock", thermal.ROCK, heat)
     tops_m = []
     for i, land in enumerate(scenario.land):
-        rng = substream(scenario.seed, f"land/{i}")
-        if heat is None:
-            rock = _paint(f"rock_{i}", ROCK_RGB)
-            foliage = _paint(f"foliage_{i}", FOLIAGE_RGB)
-        else:
+        if heat is not None:
             canopy = thermal.canopy(land.tree_height_m)
-            rock = ground_skin(f"rock_{i}", thermal.ROCK, heat)
             foliage = ground_skin(f"foliage_{i}", canopy, heat)
-        island = _ground(f"land_{i}", land, radius_m, rock, foliage, rng)
+        shape = substream(scenario.seed, f"land/{i}/ground")
+        island = _ground(f"land_{i}", land, radius_m, rock, foliage, shape)
         if land.tree_cover:
-            trees = _trees(f"trees_{i}", foliage, rng)
-            _plant(island, land, trees, int(rng.integers(2**31)))
+            looks = substream(scenario.seed, f"land/{i}/trees")
+            places = substream(scenario.seed, f"land/{i}/planting")
+            trees = _trees(f"trees_{i}", foliage, looks)
+            _plant(island, land, trees, int(places.integers(2**31)))
         tops_m.append(land.height_m + TREE_SPREAD[1] * land.tree_height_m)
     return tops_m
 
@@ -107,8 +111,10 @@ def _ground(
     )
     p_land = np.stack(np.meshgrid(x_m, y_m, indexing="ij"), axis=-1).reshape(-1, 2)
     plan = land.centre_m + p_land @ land.R_world_land.T
-    up = np.maximum(height.ravel(), -SEABED_M)
     n, m = height.shape
+    # The rim touches the shore, and would show between waves.
+    height[[0, -1], :] = height[:, [0, -1]] = -SEABED_M
+    up = np.maximum(height.ravel(), -SEABED_M)
     corner = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
     faces = corner[:, None] + np.array([0, m, m + 1, 1])
     faces = faces[(up[faces] > -SEABED_M).any(axis=1)]
@@ -172,8 +178,14 @@ def _plant(
         )
     ground = node(group, "NodeGroupInput").outputs["Geometry"]
     spacing_m = TREE_SPACING * land.tree_height_m
-    # Slot 0 is bare, so the slot is the density.
     slot = node(group, "GeometryNodeInputMaterialIndex").outputs["Material Index"]
+    wooded = node(
+        group,
+        "FunctionNodeCompare",
+        {"A": slot, "B": WOODED},
+        data_type="INT",
+        operation="EQUAL",
+    )
     points = node(
         group,
         "GeometryNodeDistributePointsOnFaces",
@@ -181,7 +193,7 @@ def _plant(
             "Mesh": ground,
             "Distance Min": spacing_m,
             "Density Max": 1.0 / spacing_m**2,
-            "Density Factor": slot,
+            "Density Factor": wooded.outputs["Result"],
             "Seed": seed,
         },
         distribute_method="POISSON",

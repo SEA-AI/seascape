@@ -181,7 +181,7 @@ def _refuse_meetings(
     frames = len(scenario.outputs.times_s)
     if meeting := overlaps(solid, frames):
         raise OverlapError(f"hulls inside each other: {meeting}")
-    if stranded := aground([*solid, ownship], scenario.land, frames):
+    if stranded := aground(list({*solid, ownship}), scenario.land, frames):
         raise OverlapError(f"hulls aground: {stranded}")
 
 

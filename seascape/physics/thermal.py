@@ -140,8 +140,6 @@ def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
     return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
 
 
-# Judgement: the scenario's wind blows 10 m above the canopy's own level.
-_CANOPY_WIND_HEIGHT_M = 10.0
 # Air at 288 K and 1 atm: 1.225 kg m^-3 (ISO 2533) by 1005 J kg^-1 K^-1.
 _AIR_HEAT_CAPACITY_J_M3K = 1.225 * 1005.0
 
@@ -152,11 +150,10 @@ def canopy_convection_w_m2k(
     """The log law's conductance between a forest and the air, rho c_p k^2 u / ln^2(z /
     z_0), over McAdams' still-air term. Monteith & Unsworth, Principles of Environmental
     Physics: a canopy h tall exchanges momentum about 0.67 h up, over a roughness length
-    of about 0.1 h.
+    of about 0.1 h. Judgement: the scenario's wind blows 10 m over the treetops.
     """
-    log_law = (
-        VON_KARMAN / math.log(_CANOPY_WIND_HEIGHT_M / (0.1 * tree_height_m))
-    ) ** 2
+    z_m, roughness_m = 10.0 + 0.33 * tree_height_m, 0.1 * tree_height_m
+    log_law = (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
     wind = np.asarray(wind_m_s, dtype=np.float64)
     return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
 
@@ -181,7 +178,7 @@ class Zone:
     absorptance_range: tuple[float, float]  # solar
     absorptance: float
     interior: Interior
-    # Interior air to outer skin. inf pins the skin to the interior: exhaust metal.
+    # Interior to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
     # W m^-2 K^-1 to the air, by its wind in m/s.
     convection: Callable[[float], FloatArray] = wind_convection_w_m2k

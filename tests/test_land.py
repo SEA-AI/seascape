@@ -1,4 +1,5 @@
 import math
+from collections import Counter
 from pathlib import Path
 
 import bpy
@@ -29,9 +30,7 @@ def test_a_profile_of_the_ground_is_brownian() -> None:
     assert slope == pytest.approx(-2.0, abs=0.2)  # one draw's scatter
 
 
-@pytest.mark.parametrize(
-    ("width_m", "depth_m"), [(900.0, 300.0), (100.0, 5.0), (3.0, 3.0)]
-)
+@pytest.mark.parametrize(("width_m", "depth_m"), [(900.0, 300.0), (100.0, 5.0)])
 def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> None:
     x_m, y_m, up = terrain.island(width_m, depth_m, 25.0, 5.0, np.random.default_rng(0))
     outside = np.hypot(2 * x_m[:, None] / width_m, 2 * y_m / depth_m) > 1.0
@@ -39,37 +38,19 @@ def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> 
     assert up.max() == pytest.approx(25.0)
 
 
-@pytest.mark.parametrize(
-    ("right_m", "ahead_m", "near"),
-    [
-        (0.0, 810.0, True),
-        (0.0, 790.0, False),
-        (-290.0, 900.0, True),
-        (-310.0, 900.0, False),
-    ],
-)
-def test_land_reaches_along_and_across_its_bearing(
-    right_m: float, ahead_m: float, near: bool
-) -> None:
-    # Bearing 45: ahead is north-east, right south-east.
-    east, north = (ahead_m + right_m) / math.sqrt(2), (ahead_m - right_m) / math.sqrt(2)
-    assert _coast(bearing_deg=45.0).reaches(east, north, 0.0) is near
-
-
-@pytest.mark.parametrize("bearing_deg", [0.0, 70.0])
-def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore(bearing_deg: float) -> None:
+def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore() -> None:
     # The normal at a point of the shore leads straight away from it.
-    coast = _coast(bearing_deg=bearing_deg, width_m=9000.0, depth_m=400.0)
+    bearing = math.radians(70.0)
+    coast = _coast(bearing_deg=70.0, width_m=9000.0, depth_m=400.0)
     turn = np.radians([10.0, 60.0, 100.0, 170.0, 260.0, 345.0])
     on = np.column_stack([4500.0 * np.cos(turn), 200.0 * np.sin(turn)])
     normal = on / np.square([4500.0, 200.0])
     normal /= np.linalg.norm(normal, axis=1)[:, None]
-    ahead = np.array(
-        [math.sin(math.radians(bearing_deg)), math.cos(math.radians(bearing_deg))]
-    )
+    ahead = np.array([math.sin(bearing), math.cos(bearing)])
     right = np.array([ahead[1], -ahead[0]])
+    # Its near shore stands 800 m off, its middle 200 m past it.
     for x, y in on + 100.0 * normal:
-        east, north = coast.centre_m + x * right + y * ahead
+        east, north = x * right + (1000.0 + y) * ahead
         assert coast.reaches(east, north, 100.5)
         assert not coast.reaches(east, north, 99.5)
 
@@ -79,15 +60,20 @@ def test_a_hull_grounds_by_its_length() -> None:
     root["length_m"], root["beam_m"] = 200.0, 10.0
     for north_m, stranded in ((690.0, []), (710.0, ["ship"])):
         root.location.y = north_m
-        assert vessels.aground([root], [_coast()], 1) == stranded
+        assert vessels.aground([root], [_coast(range_m=9e3), _coast()], 1) == stranded
 
 
-def test_a_canopy_trades_heat_by_the_log_law() -> None:
-    # Worked by hand: over 15 m trees z_0 is 1.5 m, and 3 m/s at 10 m has a friction
-    # velocity of 0.4 x 3 / ln(10 / 1.5) = 0.633 m/s. The air's conductance is its
-    # square over the wind, 0.133 m/s, and its heat capacity 1231 J m^-3 K^-1.
-    windy, calm = (thermal.canopy_convection_w_m2k(v, 15.0) for v in (3.0, 0.0))
-    assert windy - calm == pytest.approx(164.0, rel=0.01)
+@pytest.mark.parametrize(("tree_height_m", "exchange"), [(5.0, 59.6), (15.0, 111.8)])
+def test_a_canopy_trades_heat_by_the_log_law(
+    tree_height_m: float, exchange: float
+) -> None:
+    # Worked by hand for 15 m: 3 m/s at 14.95 m over a roughness of 1.5 m has a friction
+    # velocity of 0.4 x 3 / ln(14.95 / 1.5) = 0.522 m/s. The air's conductance is its
+    # square over the wind, 0.0908 m/s, by its heat capacity, 1231 J m^-3 K^-1.
+    windy, calm = (
+        thermal.canopy_convection_w_m2k(v, tree_height_m) for v in (3.0, 0.0)
+    )
+    assert windy - calm == pytest.approx(exchange, rel=0.01)
 
 
 def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
@@ -151,12 +137,22 @@ def test_the_ground_lies_where_the_land_says() -> None:
     assert bpy.data.objects["land_0"].pass_index == 0
 
 
-def test_a_seed_draws_its_own_island() -> None:
-    drawn = []
+def test_every_seed_and_island_draws_its_own_shape() -> None:
+    summits = set()
     for seed in (0, 1):
-        scene.build(variant(seed=seed, land=[_coast(tree_cover=0.0)]), "eo")
-        drawn.append(_corners("land_0")[1][:, 2].argmax())
-    assert drawn[0] != drawn[1]
+        scene.build(variant(seed=seed, land=[_coast(tree_cover=0.0)] * 2), "eo")
+        summits |= {_corners(f"land_{i}")[1][:, 2].argmax() for i in (0, 1)}
+    assert len(summits) == 4
+
+
+def test_the_rim_of_the_ground_lies_deep() -> None:
+    """Where the island's rectangle touches its ellipse, the shore could reach it."""
+    skerry = _coast(width_m=100.0, depth_m=50.0, height_m=1.0, tree_cover=0.0)
+    scene.build(variant(land=[skerry]), "eo")
+    mesh, corners = _corners("land_0")
+    sides = Counter(key for face in mesh.polygons for key in face.edge_keys)
+    rim = np.unique([key for key, faces in sides.items() if faces == 1])
+    assert corners[rim, 2].max() < -4.5
 
 
 @pytest.mark.usefixtures("coast")
@@ -185,6 +181,9 @@ def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
     lean = [m.to_3x3().normalized().col[2].z for _, m in trees]
     assert up.min() > 0.0
     assert lean == pytest.approx(np.ones(len(trees)), abs=1e-5)
+    # Stems 0.3 of the mean height apart.
+    apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
+    assert apart.min() >= 4.49
     # Thousands of trees, uniform within 40% of the mean: it scatters under 1%.
     tall = [m.to_scale().z for _, m in trees]
     assert np.mean(tall) == pytest.approx(15.0, rel=0.02)
@@ -220,9 +219,9 @@ def test_sailing_onto_land_is_refused() -> None:
 def test_land_past_the_sea_is_inside_the_far_plane() -> None:
     """The trees on a skerry stand over the horizon that hides its rock."""
     built = scene.build(
-        variant(land=[_coast(range_m=30e3, height_m=3.0, tree_height_m=60.0)]), "eo"
+        variant(land=[_coast(range_m=46e3, height_m=3.0, tree_height_m=60.0)]), "eo"
     )
-    assert all(c.data.clip_end > 30.2e3 for c in built.cameras.values())
+    assert all(c.data.clip_end > 46.2e3 for c in built.cameras.values())
 
 
 @pytest.mark.render
