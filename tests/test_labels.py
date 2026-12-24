@@ -1,5 +1,6 @@
 """labels.json from an index map and a calibration, without a render."""
 
+import json
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -63,6 +64,7 @@ def target(
         supercategory="vessel",
         centre_m=(0.0, 1000.0),
         waterline_m=np.array([[0.0, 990.0], [5.0, 1010.0]]),
+        topsides_m=np.array([[0.0, 990.0, 0.0], [5.0, 1010.0, 4.0]]),
         heading_deg=90.0,
         dims_m=(20.0, 5.0, 4.0),
     )
@@ -671,3 +673,210 @@ def test_a_merged_set_is_refused(tmp_path: Path) -> None:
     labels.Labels(info={"scenarios": {"0": {}, "1": {}}}).write(tmp_path)
     with pytest.raises(ValueError, match="each seed's folder"):
         labels.agcs(tmp_path)
+
+
+def looked(
+    corners: Sequence[tuple[float, float, float]],
+    *,
+    at_m: tuple[float, float, float] = (0.0, 0.0, 50.0),
+) -> labels.Instant:
+    """The instant of a level head at `at_m` with one target, its hull `corners`, from
+    an ownship at the origin.
+    """
+    hull = np.array(corners, dtype=float)
+    seen = target(1)._replace(
+        centre_m=tuple(hull[:, :2].mean(axis=0)),
+        waterline_m=hull[:, :2],
+        topsides_m=hull,
+    )
+    T_world_head = np.eye(4)
+    T_world_head[:3, 3] = at_m
+    truth = labels.Labels()
+    truth.add_instant("bow", 0.0, [1], np.eye(4), T_world_head, [seen], RADIUS_M)
+    (instant,) = truth.instants
+    return instant
+
+
+@pytest.mark.parametrize(
+    ("x_m", "north_m", "left_deg", "right_deg"),
+    [
+        ((-100.0, 100.0), 100.0, 315.0, 45.0),
+        # Its centre just west of north, so only its right edge is past the wrap.
+        ((-100.0, 57.735), 100.0, 315.0, 30.0),
+        ((-100.0, 100.0), -100.0, 135.0, 225.0),
+    ],
+)
+def test_a_sighting_spans_its_whole_hull_from_left_to_right(
+    x_m: tuple[float, float], north_m: float, left_deg: float, right_deg: float
+) -> None:
+    """Dead ahead the span crosses north, dead astern the wrap at 180 deg."""
+    hull = [(x, north_m, z) for x, z in ((x_m[0], 0.0), (x_m[1], 0.0), (0.0, 150.0))]
+    (seen,) = looked([*hull, (0.0, north_m, 0.0)]).targets
+
+    assert (seen.left_deg, seen.right_deg) == pytest.approx((left_deg, right_deg))
+    # The mast stands 100 m over the head, and the nearest waterline 50 m under it.
+    assert seen.top_deg == pytest.approx(45.0)
+    assert seen.bottom_deg == pytest.approx(-math.degrees(math.atan(50.0 / 100.0)))
+
+
+def test_a_sighting_is_from_the_head_wherever_it_is() -> None:
+    """A head east of the target, which it sees end on, due west."""
+    hull = [(190.0, 200.0, 0.0), (210.0, 200.0, 0.0), (200.0, 200.0, 10.0)]
+    instant = looked(hull, at_m=(300.0, 200.0, 50.0))
+    (seen,) = instant.targets
+
+    assert (seen.track_id, seen.name, seen.heading_deg) == (1, "t1", 90.0)
+    assert seen.position_m == pytest.approx((200.0, 200.0))
+    assert (seen.range_m, seen.waterline_range_m) == pytest.approx((100.0, 90.0))
+    assert (seen.bearing_deg, seen.left_deg, seen.right_deg) == pytest.approx(
+        (270.0, 270.0, 270.0)
+    )
+    assert np.array(instant.T_world_ownship)[:3, 3] == pytest.approx((0, 0, 0))
+    assert np.array(instant.T_world_head)[:3, 3] == pytest.approx((300, 200, 50))
+
+
+# At 5 km the sea has dropped about 1.7 m below the origin's level.
+@pytest.mark.parametrize("east_m", [0.0, 5000.0])
+def test_a_heads_horizon_is_the_one_its_camera_draws(east_m: float) -> None:
+    at_m = (east_m, 0.0, 50.0)
+    cam = camera(at_m=at_m)
+    _, (_, fy, cy), _ = cam.K
+    drawn = labels.horizon_px(cam, RADIUS_M)
+    middle_px = drawn[len(drawn) // 2][1] - 0.5
+
+    horizon_deg = looked([(east_m, 100.0, 0.0)], at_m=at_m).horizon_deg
+
+    # Facing north from east of the origin, the camera sees none of the tilt the sea
+    # has there along the other axis.
+    assert horizon_deg == pytest.approx(
+        -math.degrees(math.atan((middle_px - cy) / fy)), abs=1e-5
+    )
+
+
+def test_a_head_in_a_trough_has_no_horizon() -> None:
+    """A wave can hold a low rig's head below the mean sea its horizon is taken over."""
+    instant = looked([(0.0, 100.0, 1.0)], at_m=(0.0, 0.0, -0.3))
+
+    assert instant.horizon_deg is None
+    assert len(instant.targets) == 1
+
+
+def in_frame_share(points: np.ndarray, cam: CameraCalibration) -> float | None:
+    """What `add` records for a target bounded by world `points`."""
+    seen = target(1)._replace(topsides_m=points)
+    (gone,) = added(targets=[seen], cam=cam).dropped
+    return gone.in_frame_share
+
+
+@pytest.mark.parametrize(
+    ("centre_px", "share"),
+    [
+        ((32, 24), 1.0),
+        ((0, 24), 0.5),
+        ((64, 24), 0.5),
+        ((32, 0), 0.5),
+        ((32, 48), 0.5),
+        ((0, 0), 0.25),
+        ((70, 55), 0.0),  # past a corner, where both overlaps are negative
+    ],
+)
+def test_the_share_in_frame_is_the_part_of_the_whole_box_the_frame_holds(
+    centre_px: tuple[int, int], share: float
+) -> None:
+    """A box 4 px square, by where its middle falls on the frame's 64 by 48."""
+    cam = camera()
+    corners = np.add(centre_px, [[-2, -2], [2, -2], [-2, 2], [2, 2]]) - 0.5
+    ahead = np.c_[corners, np.ones(4)] @ np.linalg.inv(cam.K).T
+    T_world_camera = np.array(cam.extrinsics["world"])
+    points = 100.0 * ahead @ T_world_camera[:3, :3].T + T_world_camera[:3, 3]
+
+    assert in_frame_share(points, cam) == pytest.approx(share)
+
+
+@pytest.mark.parametrize("distortion", [None, FISHEYE], ids=["pinhole", "fisheye"])
+@pytest.mark.parametrize(
+    ("north_m", "share"),
+    [((-110.0, -10.0), 0.0), ((-50.0, 50.0), None)],
+    ids=["astern", "alongside"],
+)
+def test_a_target_reaching_behind_the_camera_has_no_share_in_frame(
+    north_m: tuple[float, float],
+    share: float | None,
+    distortion: fisheye.K | None,
+) -> None:
+    """One wholly behind is out of frame; one alongside has no box to share."""
+    hull = np.array(
+        [(x, y, z) for x in (20.0, 30.0) for y in north_m for z in (40.0, 60.0)]
+    )
+
+    assert in_frame_share(hull, camera(distortion=distortion)) == share
+
+
+@pytest.mark.parametrize("distortion", [None, FISHEYE], ids=["pinhole", "fisheye"])
+def test_a_camera_images_a_point_at_the_pixel_whose_ray_meets_it(
+    distortion: fisheye.K | None,
+) -> None:
+    cam = camera(hfov_deg=132.93 if distortion else 49.0, distortion=distortion)
+    (fx, _, cx), (_, _, cy), _ = cam.K
+    px = np.array([[3.0, 40.0], [60.0, 5.0]])
+    if distortion:
+        rays = fisheye.direction(px[:, 0] - cx, px[:, 1] - cy, distortion, fx)
+    else:
+        rays = np.c_[px, np.ones(2)] @ np.linalg.inv(cam.K).T
+    T_world_camera = np.array(cam.extrinsics["world"])
+    points = 70.0 * rays @ T_world_camera[:3, :3].T + T_world_camera[:3, 3]
+
+    # OpenCV inverts the fisheye's polynomial by iteration.
+    assert cam.pixels(points) == pytest.approx(px, abs=1e-5)
+
+
+def test_labels_from_before_track_ids_still_read(tmp_path: Path) -> None:
+    index = np.zeros((48, 64), dtype=int)
+    index[20:24, 30:34] = 2
+    old = added(index, [target(1), target(2)]).model_dump(mode="json")
+    del old["instants"]
+    for found in old["annotations"] + old["dropped"]:
+        del found["track_id"], found["in_frame_share"]
+    (tmp_path / labels.FILENAME).write_text(json.dumps(old))
+
+    read = labels.Labels.read(tmp_path)
+
+    assert (read.annotations[0].name, read.annotations[0].track_id) == ("t2", None)
+    assert (read.dropped[0].name, read.instants) == ("t1", [])
+
+
+def test_a_target_keeps_its_track_id_in_view_and_out() -> None:
+    index = np.zeros((48, 64), dtype=int)
+    index[20:24, 30:34] = 2
+    truth = added(index, [target(1), target(2)])
+
+    assert [(a.name, a.track_id) for a in truth.annotations] == [("t2", 2)]
+    assert [(d.name, d.track_id) for d in truth.dropped] == [("t1", 1)]
+
+
+def test_two_bands_of_one_rig_join_into_one_instant_per_time() -> None:
+    def band(*rigs: str) -> labels.Labels:
+        part = labels.Labels()
+        for rig in rigs:
+            for time_s in (0.0, 0.1):
+                taken = part.add(
+                    camera(),
+                    time_s,
+                    np.zeros((48, 64), int),
+                    FLAT,
+                    [],
+                    RADIUS_M,
+                    faint={},
+                )
+                still = np.eye(4)
+                part.add_instant(rig, time_s, [taken], still, still, [], RADIUS_M)
+        return part
+
+    whole = labels.concat({"eo": band("bow", "port"), "ir": band("bow")})
+
+    assert [(i.rig, i.time_s, i.image_ids) for i in whole.instants] == [
+        ("bow", 0.0, [1, 5]),
+        ("bow", 0.1, [2, 6]),
+        ("port", 0.0, [3]),
+        ("port", 0.1, [4]),
+    ]

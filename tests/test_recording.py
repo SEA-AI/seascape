@@ -454,6 +454,8 @@ def test_the_labels_hold_the_folder_s_frames_by_video_and_counter(run: Path) -> 
             bbox=(1, 2, 3, 4),
             segmentation=RunLengths(size=(HEIGHT, WIDTH), counts=[0, 1]),
             area=1,
+            track_id=1,
+            in_frame_share=1.0,
             name="target",
             range_m=100.0,
             waterline_range_m=99.0,
@@ -464,6 +466,9 @@ def test_the_labels_hold_the_folder_s_frames_by_video_and_counter(run: Path) -> 
         )
         for i, image in enumerate(truth.images)
     ]
+    still = np.eye(4)
+    for rig, image_ids in (("port", [1]), ("port", [2]), ("bow", [9])):
+        truth.add_instant(rig, 0.0, image_ids, still, still, [], RADIUS_M)
     truth.write(run)
     recording.export(run)
     (into,) = run.glob("recordings/port/*")
@@ -474,6 +479,7 @@ def test_the_labels_hold_the_folder_s_frames_by_video_and_counter(run: Path) -> 
     assert [image["frame"] for image in images] == counters == [0, 1]
     assert {image["video"] for image in images} == {p.name for p in into.glob("*.mp4")}
     assert [a["image_id"] for a in recorded["annotations"]] == [1, 2]
+    assert [i["image_ids"] for i in recorded["instants"]] == [[1], [2]]
     assert recorded["info"] == truth.info
 
 

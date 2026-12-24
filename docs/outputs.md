@@ -26,9 +26,34 @@ A target a viewer cannot tell from its surroundings gets no box or mask, as an o
 
 With `outputs.keep_if_any_sees`, a target that any camera of a band sees at an instant is boxed in every camera of that band that has it in frame.
 
-Every target left without a box is listed under `dropped`, with its image, range, bearing and reason: `no_pixels` (out of frame or hidden), or `low_contrast`, with its excess, box and area.
+Every target left without a box is listed under `dropped`, with its image, range, bearing and reason: `no_pixels` (out of frame, hidden or under a pixel), or `low_contrast`, with its excess, box and area.
 
 ![A ship too faint to box](visibility.png)
+
+`in_frame_share`, on dropped targets and annotations, is the share of the box around the whole target that the frame holds. At 0 the target is out of frame; above 0, a `no_pixels` target is hidden, or too small to cover a pixel. It is null where the target reaches behind the camera.
+
+`track_id` is the target's, the same in every camera, band and frame of one seed, boxed or dropped. In a merged `--variants` root each seed starts its ids again; the `file_name` of an instant's images tells its seed.
+
+`instants` is the truth to score fused boxes, tracks and ranges against. Each holds one rig at one time: the `image_ids` it took, its poses, `horizon_deg`, and under `targets` every target, in view or not. `position_m` from one instant to the next gives a target's velocity.
+
+- **World** is east, north, up in metres, its origin at sea level under the ownship's start. North is the ownship's heading of 0, which bearings turn clockwise from, in [0, 360).
+- **`T_world_ownship`** and **`T_world_head`** take a point in the ownship's axes (starboard, bow, up) and the head's (right, ahead, up) to world. A camera's pose is `T_world_head` times its `extrinsics["head"]` in `calibration.json`, in OpenCV's axes.
+- **Ranges and angles** in `instants` are from the head; an annotation's are from its camera.
+- **`left_deg`, `right_deg`, `bottom_deg`, `top_deg`** box the whole target, as if nothing hid it: bearings, `right_deg` below `left_deg` when it spans north, then elevations up from the horizontal, `bottom_deg` at the nearest waterline.
+- **`horizon_deg`** is the horizon's elevation, below 0, or null while a wave holds the head below the sea's mean level.
+
+Limitation: a turbine's box holds its blades where the first frame has them, and `top_deg` reads low within about 100 m of a ship over 100 m long.
+
+```python
+import json
+
+truth = json.load(open("out/labels.json"))
+boxed = {(a["image_id"], a["track_id"]) for a in truth["annotations"]}
+for instant in truth["instants"]:
+    for target in instant["targets"]:
+        seen = any((i, target["track_id"]) in boxed for i in instant["image_ids"])
+        print(instant["time_s"], target["track_id"], target["waterline_range_m"], seen)
+```
 
 `scenario.toml` beside `labels.json` is the scenario as rendered: `extends`, presets and `--set` resolved. At the same commit it renders the same scene again on its own. At a `--variants` root it is the run's template; each seed's draws are under `info.scenarios`.
 

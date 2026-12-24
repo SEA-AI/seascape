@@ -56,3 +56,17 @@ def sea_run_m(
 def horizon_m(height_m: float, refraction_k: float) -> float:
     """Distance to the horizon from `height_m`, tangent to the effective sphere."""
     return math.sqrt(2.0 * earth_radius_m(refraction_k) * height_m)
+
+
+def horizon_elevation_deg(height_m: float, radius_m: float) -> float | None:
+    """The elevation of the horizon from `height_m` above the sea, below 0 by the dip:
+    the slope of the tangent to `sea_z_m`'s parabola. None from below the sea's mean
+    level, as in a trough, where it has no tangent.
+
+    Args:
+        height_m: Of the eye.
+        radius_m: The effective radius, `earth_radius_m`.
+    """
+    if height_m < 0.0:
+        return None
+    return -math.degrees(math.atan(math.sqrt(2.0 * height_m / radius_m)))

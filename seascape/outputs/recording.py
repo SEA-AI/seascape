@@ -441,6 +441,7 @@ def _write_labels(
             "images": images,
             "annotations": [a for a in truth.annotations if a.image_id in ids],
             "dropped": [d for d in truth.dropped if d.image_id in ids],
+            "instants": [i for i in truth.instants if ids.issuperset(i.image_ids)],
         }
     ).model_dump(mode="json")
     for image in data["images"]:

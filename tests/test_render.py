@@ -15,7 +15,7 @@ import pytest
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
-from seascape import render
+from seascape import angles, render
 from seascape.blender import blend, compositor, scene, sea
 from seascape.blender.compositor import (
     FORMATS,
@@ -699,6 +699,53 @@ def test_each_box_holds_its_hull_centre_through_the_calibration(
         centre_px = _centre_px(found, frames[found.image_id])
         assert _holds(found.bbox, *centre_px), found.name
         assert found.waterline_range_m < found.range_m
+
+
+@pytest.mark.render
+def test_an_instants_whole_box_is_the_one_a_camera_draws(tmp_path: Path) -> None:
+    """A container ahead and one astern, on a rolled hull with a pitched rig:
+    containers, because a mast thinner than a pixel is in the whole box but not the
+    drawn one.
+    """
+    scenario = variant(
+        ownship={"roll_deg": 2.0, "pitch_deg": 0.5},
+        rig={"pitch_deg": -3.0},
+        objects=[target("container", 60.0, -4.0), target("container", 60.0, 170.0)],
+        outputs={"bands": ["eo", "ir"], "samples": {"eo": 1, "ir": 1}},
+    )
+
+    render.render(scenario, tmp_path)
+
+    truth = labels.Labels.read(tmp_path)
+    (instant,) = truth.instants
+    assert sorted(instant.image_ids) == sorted(i.id for i in truth.images)
+    ahead, astern = instant.targets
+    assert {a.track_id for a in truth.annotations} == {ahead.track_id}
+    assert {(d.track_id, d.in_frame_share) for d in truth.dropped} == {
+        (astern.track_id, 0.0)
+    }
+    cameras = {c.name: c for c in Calibration.read(tmp_path).cameras}
+    names = {image.id: image.camera for image in truth.images}
+    for found in truth.annotations:
+        assert found.in_frame_share == 1.0
+        camera = cameras[names[found.image_id]]
+        x, y, w, h = found.bbox
+        # The box's edges halfway along each, from COCO's pixel edges to centres.
+        edges = np.array(
+            [[x, y + h / 2], [x + w, y + h / 2], [x + w / 2, y], [x + w / 2, y + h]]
+        )
+        ahead_px = np.c_[edges - 0.5, np.ones(4)] @ np.linalg.inv(camera.K).T
+        rays = ahead_px @ np.array(camera.extrinsics["world"])[:3, :3].T
+        rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+        bearing = angles.bearing_deg(rays[:, 0], rays[:, 1]) % 360.0
+        up = angles.elevation_deg(rays[:, 2])
+        px_deg = camera.hfov_deg / camera.width_px
+        # A pixel for the raster, another for the edge's slope across the box.
+        assert (bearing[0], bearing[1], up[2]) == pytest.approx(
+            (ahead.left_deg, ahead.right_deg, ahead.top_deg), abs=2 * px_deg
+        ), camera.name
+        # The nearest waves hide or bare the waterline by a fraction of a metre.
+        assert up[3] == pytest.approx(ahead.bottom_deg, abs=2 * px_deg + 0.3)
 
 
 @pytest.mark.render

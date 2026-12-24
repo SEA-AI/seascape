@@ -14,9 +14,19 @@ from pydantic import Field, ValidationError
 
 from seascape.model import Model
 from seascape.outputs.calibration import Calibration, CameraCalibration
-from seascape.outputs.labels import Annotation, Category, Dropped, Image, Labels
+from seascape.outputs.labels import (
+    Annotation,
+    Category,
+    Dropped,
+    Image,
+    Instant,
+    Labels,
+    joined,
+)
 
 FILENAME = "truth.jsonl"
+# `Labels`' lists, which a `Step` holds what is new of.
+LISTS = ("images", "annotations", "dropped", "categories", "instants")
 
 
 class Step(Model):
@@ -29,6 +39,7 @@ class Step(Model):
     annotations: list[Annotation] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
     categories: list[Category] = Field(default_factory=list)
+    instants: list[Instant] = Field(default_factory=list)
 
 
 class Journal:
@@ -44,7 +55,7 @@ class Journal:
         self.path = folder / FILENAME
         self.written: list[Path] = []
         self._truth = truth
-        self._seen = (0, 0, 0, 0)  # images, annotations, dropped, categories
+        self._seen = dict.fromkeys(LISTS, 0)
         self._info_written = False
         # Not appended to: a folder's journal is its render's alone. Bytes, so the
         # locale's encoding never applies and only LF ends a line.
@@ -57,26 +68,20 @@ class Journal:
         labels the truth gained since the last frame.
         """
         truth = self._truth
-        images, annotations, dropped, categories = self._seen
+        gained: dict[str, Any] = {
+            name: getattr(truth, name)[seen:] for name, seen in self._seen.items()
+        }
         step = Step(
             info={} if self._info_written else truth.info,
             cameras=cameras,
             raw=raw,
-            images=truth.images[images:],
-            annotations=truth.annotations[annotations:],
-            dropped=truth.dropped[dropped:],
-            categories=truth.categories[categories:],
+            **gained,
         )
         self._file.write(step.model_dump_json().encode() + b"\n")
         # Flushed per frame, so a killed render leaves at most its last line torn.
         self._file.flush()
         self._info_written = self._info_written or bool(truth.info)
-        self._seen = (
-            len(truth.images),
-            len(truth.annotations),
-            len(truth.dropped),
-            len(truth.categories),
-        )
+        self._seen = {name: len(getattr(truth, name)) for name in LISTS}
 
     def __enter__(self) -> Self:
         return self
@@ -121,10 +126,9 @@ def _assemble(steps: list[Step]) -> tuple[Calibration, Labels]:
     for step in steps:
         cameras += step.cameras
         raw += step.raw
-        labels.images += step.images
-        labels.annotations += step.annotations
-        labels.dropped += step.dropped
-        labels.categories += step.categories
+        for name in LISTS:
+            getattr(labels, name).extend(getattr(step, name))
+    labels.instants = joined(labels.instants)
     return Calibration(cameras=cameras, raw=raw), labels
 
 

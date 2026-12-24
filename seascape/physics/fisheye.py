@@ -30,9 +30,23 @@ def radius_px(theta: np.ndarray, k: K, fx: float) -> np.ndarray:
         fx: Image radius per radian of the distorted angle, in pixels.
     """
     ahead = np.stack([np.tan(theta), np.zeros_like(theta)], axis=-1)
-    matrix = np.diag([fx, fx, 1.0])
-    image = cv2.fisheye.distortPoints(ahead.reshape(-1, 1, 2), matrix, np.array(k))
-    return image[..., 0].reshape(np.shape(theta))
+    image = project(ahead.reshape(-1, 2), k, np.diag([fx, fx, 1.0]))
+    return image[:, 0].reshape(np.shape(theta))
+
+
+def project(ahead: np.ndarray, k: K, matrix: np.ndarray) -> np.ndarray:
+    """Pixel columns and rows, (N, 2), of rays given as their points on the plane one
+    unit ahead, (N, 2).
+
+    Args:
+        ahead: x right and y down.
+        k: OpenCV's k1..k4, all 0 for an equidistant lens.
+        matrix: The camera's K, (3, 3).
+    """
+    if not len(ahead):  # which OpenCV refuses
+        return ahead
+    points = ahead.reshape(-1, 1, 2)
+    return cv2.fisheye.distortPoints(points, matrix, np.array(k)).reshape(-1, 2)
 
 
 def focal_px(hfov_rad: float, width_px: int, k: K) -> float:

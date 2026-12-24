@@ -11,6 +11,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from importlib.metadata import version
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,12 @@ from seascape.assets import manifest
 from seascape.blender import blend, scene, sea
 from seascape.blender.blend import node
 from seascape.blender.compositor import INDEX_ROLL, JPEG_QUALITY, unroll
-from seascape.blender.vessels import heading_deg, waterline_crossings, waterline_m
+from seascape.blender.vessels import (
+    Outline,
+    heading_deg,
+    in_world,
+    outline,
+)
 from seascape.config import (
     Camera,
     Crop,
@@ -158,13 +164,13 @@ def _cut(name: str, width_px: int, height_px: int, crop: Crop | None) -> None:
 
 
 def _targets(
-    built: scene.Built, crossings: Mapping[str, np.ndarray]
+    built: scene.Built, outlines: Mapping[str, Outline]
 ) -> list[labels.Target]:
     """Each target as the frame shows it.
 
     Args:
         built: The scene, at the frame's time.
-        crossings: Each hull's `waterline_crossings`, by name.
+        outlines: Each hull's `outline`, by name.
     """
     return [
         labels.Target(
@@ -174,7 +180,8 @@ def _targets(
             category=manifest()[asset].category,
             supercategory=manifest()[asset].supercategory,
             centre_m=tuple(root.matrix_world.translation.xy),
-            waterline_m=waterline_m(root, crossings[root.name]),
+            waterline_m=in_world(root, outlines[root.name].waterline)[:, :2],
+            topsides_m=in_world(root, outlines[root.name].topsides),
             heading_deg=heading_deg(root) % 360.0,
             dims_m=(root["length_m"], root["beam_m"], root["height_m"]),
             engine_off_min=root["engine_off_min"],
@@ -377,15 +384,14 @@ def render(
                 for m in mounts
             }
             # Once: reading a hull's meshes costs more than a frame's other labels.
-            crossings = {
-                root.name: waterline_crossings(root)
-                for roots in built.targets.values()
-                for root in roots
+            outlines = {
+                root.name: outline(root)
+                for root in chain.from_iterable(built.targets.values())
             }
             for frame, time_s in enumerate(outputs.times_s):
                 sc.frame_set(frame)
                 # Reads matrix_world, which moves with the frame.
-                targets = _targets(built, crossings)
+                targets = _targets(built, outlines)
                 shot, raw = [], []
                 for mount in mounts:
                     taken, source, files = _shoot(
@@ -410,10 +416,11 @@ def render(
                 if outputs.keep_if_any_sees:
                     presents = [labels.present(i, targets) for _, _, i, _ in shot]
                     faints = labels.agreed(faints, presents)
+                taken_by: dict[str, list[int]] = {}
                 for (mount, camera, index, image), low in zip(
                     shot, faints, strict=True
                 ):
-                    truth.add(
+                    image_id = truth.add(
                         camera,
                         time_s,
                         index,
@@ -422,6 +429,19 @@ def render(
                         radius_m,
                         mount.camera,
                         faint=low,
+                    )
+                    taken_by.setdefault(mount.rig_name, []).append(image_id)
+                T_world_ownship = built.ownship_pose(time_s)
+                for rig, image_ids in taken_by.items():
+                    T_world_head = T_world_ownship @ built.head_poses[rig](time_s)
+                    truth.add_instant(
+                        rig,
+                        time_s,
+                        image_ids,
+                        T_world_ownship,
+                        T_world_head,
+                        targets,
+                        radius_m,
                     )
                 frames.append([camera for _, camera, _, _ in shot], raw)
     if not written:

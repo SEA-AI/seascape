@@ -58,8 +58,8 @@ from seascape.blender.vessels import (
     Hulls,
     _vessel,
     heading_deg,
-    waterline_crossings,
-    waterline_m,
+    in_world,
+    outline,
 )
 from seascape.config import (
     Band,
@@ -984,14 +984,38 @@ def test_a_hull_moved_keeps_the_waterline_it_was_read_with() -> None:
     """`render` reads the crossings once and moves them with the hull."""
     root, _ = _vessel("zodiac", condition=Condition(), hulls=Hulls(SCENARIO.sky, None))
     bpy.context.view_layer.update()
-    crossings = waterline_crossings(root)
+    crossings = outline(root).waterline
     root.location = (30.0, -12.0, 0.4)
     root.rotation_euler = (0.1, -0.05, 1.2)
     bpy.context.view_layer.update()
-    again = waterline_crossings(root)
-    assert waterline_m(root, crossings) == pytest.approx(
-        waterline_m(root, again), abs=1e-4
+    again = outline(root).waterline
+    assert in_world(root, crossings) == pytest.approx(in_world(root, again), abs=1e-4)
+
+
+@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.parametrize("asset", ["yacht", "irwin_38"], ids=["plain", "skinned"])
+def test_a_hull_s_topsides_bound_its_every_vertex_above_the_water(asset: str) -> None:
+    """From any side, they reach as far as the vertices and the waterline do."""
+    root, _ = _vessel(asset, condition=Condition(), hulls=Hulls(SCENARIO.sky, None))
+    bpy.context.view_layer.update()
+    drawn = bpy.context.evaluated_depsgraph_get()
+    dry = np.array(
+        [
+            at
+            for part in mesh_objects([root])
+            for vertex in part.evaluated_get(drawn).data.vertices
+            if (at := part.matrix_world @ vertex.co).z > 0.0
+        ]
     )
+    crossings, bounds = outline(root)
+    rng = np.random.default_rng(0)
+    toward = rng.normal(size=(3, 200))
+    toward /= np.linalg.norm(toward, axis=0)
+    # bmesh holds float32: 1e-4 m is far above its error over a hull's length.
+    assert (bounds @ toward).max(axis=0) == pytest.approx(
+        (np.concatenate([dry, crossings]) @ toward).max(axis=0), abs=1e-4
+    )
+    assert bounds[:, 2].min() == pytest.approx(0.0, abs=1e-4)
 
 
 @pytest.mark.usefixtures("empty_blend")
@@ -1016,7 +1040,8 @@ def test_a_lighter_draught_raises_the_hull_and_its_waterline() -> None:
     # Both hulls stand at the origin, so their waterlines are comparable as they are.
     # Wall-sided amidships, it keeps its beam; its bulb and stern change its length.
     (beam_m, length_m), (raised_beam_m, raised_length_m) = (
-        np.ptp(waterline_m(a, waterline_crossings(a)), axis=0) for a in (level, raised)
+        np.ptp(in_world(a, outline(a).waterline)[:, :2], axis=0)
+        for a in (level, raised)
     )
     assert raised_beam_m == pytest.approx(beam_m, abs=0.1)
     assert abs(raised_length_m - length_m) > 1.0, "the waterline stayed where it was"
