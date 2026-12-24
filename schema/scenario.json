@@ -1213,11 +1213,11 @@
     },
     "Land": {
       "additionalProperties": false,
-      "description": "An island, or a coast when it is wider than the view. It can hide the horizon,\nwhich the labels keep.",
+      "description": "An island, or a coast when it is wider than the view.\n\nIts own frame, `land`: +X right and +Y ahead along `bearing_deg`, +Z up, about\n`centre_m` on the sea.",
       "properties": {
         "range_m": {
           "title": "Range M",
-          "description": "From the ownship at the start to where its near shore can reach.",
+          "description": "From the ownship at the start to the nearest its shore can be.",
           "anyOf": [
             {
               "exclusiveMinimum": 0.0,
@@ -1348,8 +1348,8 @@
           "default": 15.0,
           "anyOf": [
             {
-              "exclusiveMinimum": 0.0,
               "maximum": 60.0,
+              "minimum": 5.0,
               "type": "number"
             },
             {
@@ -1371,7 +1371,7 @@
         },
         "tree_cover": {
           "title": "Tree Cover",
-          "description": "Share of its ground under forest.",
+          "description": "Share under forest of its ground clear of the sea's spray.",
           "default": 0.8,
           "anyOf": [
             {

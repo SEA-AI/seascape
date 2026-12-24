@@ -386,7 +386,8 @@ def render(
     parallel: bool,
 ) -> None:
     """Write one image per camera and frame, and their labels. With --variants, a seed
-    whose hulls meet is skipped for the next, and the labels merge into one file.
+    whose hulls meet or run aground is skipped for the next, and the labels merge into
+    one file.
     """
     if parallel and variants > 1:
         raise click.UsageError("--parallel renders one variant")
@@ -421,7 +422,7 @@ def render(
             else:
                 raise click.ClickException(
                     f"{len(folders)} of {variants} variants in {len(tries)} seeds: "
-                    "hulls meet in the rest"
+                    "hulls meet or run aground in the rest"
                 )
         written.append(labels.merge(into, folders).write(into))
     for path in written:

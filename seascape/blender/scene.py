@@ -111,8 +111,8 @@ def _viewport(far_m: float) -> None:
 
 
 def _sightline_m(scenario: Scenario, tops_m: list[float]) -> float:
-    """Past the camera's horizon plus the tallest top's own, every hull and island is
-    below the horizon.
+    """Past the camera's horizon plus the highest top's, every hull and island is below
+    the horizon.
     """
     if not tops_m:
         return 0.0
@@ -175,8 +175,8 @@ def ownship_afloat(scenario: Scenario, path: Path) -> Callable[[float], np.ndarr
 def _refuse_meetings(
     scenario: Scenario, solid: list[bpy.types.Object], ownship: bpy.types.Object
 ) -> None:
-    """Raise if any of the hulls `solid`, or the ownship, bare rig or not, meets
-    another hull or land.
+    """Raise if two of the hulls `solid` meet, or if one of them or the ownship meets
+    land.
     """
     frames = len(scenario.outputs.times_s)
     if meeting := overlaps(solid, frames):

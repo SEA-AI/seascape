@@ -18,7 +18,7 @@ def fractal(
     """A periodic Brownian surface over `shape`, of zero mean and unit variance.
 
     Args:
-        shape: Samples along and across.
+        shape: Samples each way.
         cell_m: Between samples, both ways.
         outer_m: The longest relief: the spectrum is flat past it.
         rng: Its draws.
@@ -40,17 +40,18 @@ def island(
     cell_m: float,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """An island about its centre: samples along its width (N,), across its depth (M,),
-    and its height over the sea there (N, M), under water outside the ellipse of
-    `width_m` by `depth_m` and `height_m` at its summit.
+    """An island in its own frame: its samples' x (N,) and y (M,), and its height over
+    the sea there (N, M). It peaks at `height_m` and is under water outside the ellipse
+    of `width_m` along x by `depth_m` along y.
     """
-    n, m = (int(np.ceil(size / cell_m)) + 1 for size in (width_m, depth_m))
-    along = np.linspace(-width_m / 2, width_m / 2, n)
-    across = np.linspace(-depth_m / 2, depth_m / 2, m)
+    # Odd, so one sample is the centre, where the dome stands clear of the noise.
+    n, m = (2 * int(np.ceil(size / cell_m / 2)) + 1 for size in (width_m, depth_m))
+    x_m = np.linspace(-width_m / 2, width_m / 2, n)
+    y_m = np.linspace(-depth_m / 2, depth_m / 2, m)
     # The noise is periodic: a longer tile keeps one shore from repeating the other.
     noise = fractal((2 * n, 2 * m), cell_m, min(width_m, depth_m), rng)[:n, :m]
-    dome = 1.0 - (2 * along[:, None] / width_m) ** 2 - (2 * across / depth_m) ** 2
+    dome = 1.0 - (2 * x_m[:, None] / width_m) ** 2 - (2 * y_m / depth_m) ** 2
     # The noise only takes away, so no shore lies outside the ellipse, and never all of
     # the summit, so some land always stands.
     eroded = dome - EROSION * np.clip(0.5 + noise / 4, 0.0, 1.0)
-    return along, across, eroded * height_m / eroded.max()
+    return x_m, y_m, eroded * height_m / eroded.max()

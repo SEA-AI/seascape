@@ -345,13 +345,15 @@ class Sky(Model):
 
 
 class Land(Model):
-    """An island, or a coast when it is wider than the view. It can hide the horizon,
-    which the labels keep.
+    """An island, or a coast when it is wider than the view.
+
+    Its own frame, `land`: +X right and +Y ahead along `bearing_deg`, +Z up, about
+    `centre_m` on the sea.
     """
 
     range_m: float = Field(
         gt=0.0,
-        description="From the ownship at the start to where its near shore can reach.",
+        description="From the ownship at the start to the nearest its shore can be.",
     )
     bearing_deg: float = Field(
         description="Of its middle, clockwise from world +Y, the ownship's bow at the "
@@ -363,10 +365,17 @@ class Land(Model):
         gt=0.0, le=500.0, description="Of its summit over the sea, trees aside."
     )
     tree_height_m: float = Field(
-        default=15.0, gt=0.0, le=60.0, description="Mean height of its conifers."
+        default=15.0,
+        # FAO, Global Forest Resources Assessment: a forest's trees pass 5 m.
+        ge=5.0,
+        le=60.0,
+        description="Mean height of its conifers.",
     )
     tree_cover: float = Field(
-        default=0.8, ge=0.0, le=1.0, description="Share of its ground under forest."
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+        description="Share under forest of its ground clear of the sea's spray.",
     )
 
     @property
@@ -376,11 +385,18 @@ class Land(Model):
         east, north, _ = away * angles.direction(self.bearing_deg, 0.0)
         return float(east), float(north)
 
+    @property
+    def R_world_land(self) -> np.ndarray:
+        """(2, 2), in the horizontal plane."""
+        return angles.turned(self.bearing_deg, 0.0)[:2, :2]
+
     def reaches(self, east_m: float, north_m: float, within_m: float) -> bool:
         """Whether its shore can come `within_m` of a point in world."""
         at = np.subtract((east_m, north_m), self.centre_m)
-        ahead = angles.direction(self.bearing_deg, 0.0)[:2]
-        right = angles.direction(self.bearing_deg + 90.0, 0.0)[:2]
-        x = at @ right / (self.width_m / 2 + within_m)
-        y = at @ ahead / (self.depth_m / 2 + within_m)
-        return bool(math.hypot(x, y) < 1.0)
+        # A point's distance to a convex shape is the most it lies past the tangent
+        # facing any way. A tenth of a degree apart, they fall 0.1 m short on the
+        # flattest shore of a 16 km coast 400 m deep, which refuses a hull too many.
+        facing = angles.direction(np.arange(0.0, 360.0, 0.1), 0.0)[:, :2]
+        semi_axes_m = np.array([self.width_m, self.depth_m]) / 2
+        tangent_m = np.linalg.norm(facing @ self.R_world_land * semi_axes_m, axis=1)
+        return bool((facing @ at - tangent_m).max() < within_m)

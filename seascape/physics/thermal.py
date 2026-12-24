@@ -1,4 +1,4 @@
-"""Surface temperature of a vessel's thermal zones and of land, from an instant's heat
+"""Surface temperature of a vessel's thermal zones and of land, from a steady heat
 balance.
 
 Each zone is a material with its own LWIR emissivity, solar absorptance and coupling to
@@ -41,6 +41,7 @@ resistance and thermal transmittance, Annex A.
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal, assert_never, get_args
 
 import numpy as np
@@ -49,6 +50,7 @@ import numpy.typing as npt
 from seascape.physics import solar
 from seascape.physics.atmosphere import ATMOSPHERE, Atmosphere
 from seascape.physics.lwir import cloud_window_deficit_w_m2
+from seascape.physics.waves.spectrum import VON_KARMAN
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -67,7 +69,7 @@ type ZoneName = Literal[
     "wood_composite",  # timber, and a small craft's moulded GRP or carbon hull
 ]
 ZONE_NAMES: tuple[ZoneName, ...] = get_args(ZoneName.__value__)
-type Interior = Literal["none", "cabin", "engine_room", "exhaust"]
+type Interior = Literal["none", "cabin", "engine_room", "exhaust", "ground"]
 
 # CODATA 2018, exact from the defining constants.
 STEFAN_BOLTZMANN_W_M2K4 = 5.670374419e-8
@@ -138,49 +140,38 @@ def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
     return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
 
 
-# Monteith & Unsworth, Principles of Environmental Physics: a canopy h tall exchanges
-# momentum about 0.67 h up, over a roughness length of about 0.1 h. Judgement: h is
-# 15 m, and the scenario's wind blows 10 m above that level.
-_CANOPY_ROUGHNESS_M = 1.5
+# Judgement: the scenario's wind blows 10 m above the canopy's own level.
 _CANOPY_WIND_HEIGHT_M = 10.0
-_VON_KARMAN = 0.41
 # Air at 288 K and 1 atm: 1.225 kg m^-3 (ISO 2533) by 1005 J kg^-1 K^-1.
 _AIR_HEAT_CAPACITY_J_M3K = 1.225 * 1005.0
 
 
-def canopy_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
+def canopy_convection_w_m2k(
+    wind_m_s: npt.ArrayLike, tree_height_m: float
+) -> FloatArray:
     """The log law's conductance between a forest and the air, rho c_p k^2 u / ln^2(z /
-    z_0), over McAdams' still-air term.
+    z_0), over McAdams' still-air term. Monteith & Unsworth, Principles of Environmental
+    Physics: a canopy h tall exchanges momentum about 0.67 h up, over a roughness length
+    of about 0.1 h.
     """
-    log_law = (_VON_KARMAN / math.log(_CANOPY_WIND_HEIGHT_M / _CANOPY_ROUGHNESS_M)) ** 2
+    log_law = (
+        VON_KARMAN / math.log(_CANOPY_WIND_HEIGHT_M / (0.1 * tree_height_m))
+    ) ** 2
     wind = np.asarray(wind_m_s, dtype=np.float64)
     return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
 
 
-# Incropera & DeWitt Table A.3, granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3,
-# c_p 775 J kg^-1 K^-1.
-_ROCK_CONDUCTIVITY_W_MK = 2.79
-_ROCK_HEAT_CAPACITY_J_M3K = 2630.0 * 775.0
-_DAY_S = 86400.0
-
-
-def rock_exchange_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
-    """The wind's convection, and what the rock below draws of a daily cycle:
-    sqrt(omega k rho c_p), a semi-infinite solid's flux per kelvin of surface swing
-    (Carslaw & Jaeger, Conduction of Heat in Solids, section 2.6).
-
-    Limitation: the swing is about the air's temperature, and the flux in step with it,
-    where a real flux leads the surface by 3 h.
-    """
-    ground = math.sqrt(
-        2.0 * math.pi / _DAY_S * _ROCK_CONDUCTIVITY_W_MK * _ROCK_HEAT_CAPACITY_J_M3K
-    )
-    return wind_convection_w_m2k(wind_m_s) + ground
+# What rock draws of a daily cycle, per kelvin its surface swings: sqrt(omega k rho
+# c_p), a semi-infinite solid's flux (Carslaw & Jaeger, Conduction of Heat in Solids,
+# section 2.6). Granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3, c_p 775 J kg^-1
+# K^-1 (Incropera & DeWitt, Table A.3). Limitation: in step with the surface, where the
+# real flux leads it by 3 h.
+_U_ROCK_W_M2K = math.sqrt(2.0 * math.pi / 86400.0 * 2.79 * 2630.0 * 775.0)
 
 
 @dataclass(frozen=True)
 class Zone:
-    """A material on a vessel and what lies behind it.
+    """A material on a vessel or on land, and what lies behind it.
 
     `absorptance` is the one the balance uses; `absorptance_range` is what the material
     spans, white to dark where colour matters. `replace` it to paint a hull.
@@ -192,7 +183,7 @@ class Zone:
     interior: Interior
     # Interior air to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
-    # To the air, by its wind in m/s.
+    # W m^-2 K^-1 to the air, by its wind in m/s.
     convection: Callable[[float], FloatArray] = wind_convection_w_m2k
 
     def __post_init__(self) -> None:
@@ -267,15 +258,23 @@ ZONES: dict[ZoneName, Zone] = {
 
 # Bare shore. Gravel: 0.95 at 8-14 um (Raytek, emissivity table for non-metals).
 # Judgement: absorptance, grey rock.
-ROCK = Zone(0.95, (0.5, 0.9), 0.7, "none", 0.0, convection=rock_exchange_w_m2k)
-# Conifers. Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly
-# caught by the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um)
-# directional hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about
-# 0.9 of the sun, and about half of that leaves as vapour: Baldocchi et al., Global
-# Change Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
-# boreal conifers. They stay close to the air's temperature, where dense broadleaves run
-# 4.5 to 5 K over it (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
-CANOPY = Zone(0.98, (0.4, 0.55), 0.45, "none", 0.0, convection=canopy_convection_w_m2k)
+ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
+
+
+def canopy(tree_height_m: float) -> Zone:
+    """Conifers of that mean height.
+
+    Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly caught by
+    the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um) directional
+    hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about 0.9 of the
+    sun, and 0.38 to 0.48 of that leaves as vapour: Baldocchi et al., Global Change
+    Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
+    boreal conifers. They stay close to the air's temperature, where dense broadleaves
+    run 4.5 to 5 K over it (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
+    """
+    wind = partial(canopy_convection_w_m2k, tree_height_m=tree_height_m)
+    return Zone(0.98, (0.47, 0.56), 0.5, "none", 0.0, convection=wind)
+
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,
 # dry, 20 C: 0.92 (Optris, emissivity table for long-wave thermal cameras, after
@@ -373,6 +372,8 @@ class Environment:
             "cabin": self.t_cabin_k,
             "engine_room": self.t_engine_room_k,
             "exhaust": self.t_exhaust_k,
+            # Judgement: a day's mean, about the air's.
+            "ground": self.t_air_k,
         }[interior]
 
     def stopped(self, off_s: float) -> "Environment":

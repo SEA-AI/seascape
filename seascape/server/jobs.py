@@ -88,7 +88,7 @@ class Job:
     @property
     def folders(self) -> list[Path]:
         """One per variant: `render` names each by its seed, skipping a seed whose
-        hulls meet.
+        hulls meet or run aground.
         """
         if len(self.scenes) == 1:
             return [self.folder]

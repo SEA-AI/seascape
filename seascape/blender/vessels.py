@@ -478,29 +478,31 @@ class OverlapError(ValueError):
     """Two targets' hulls meet, or a hull meets land."""
 
 
+def _footprint_m(root: bpy.types.Object) -> float:
+    """The radius of a hull's footprint, half its larger horizontal extent about its
+    root; a bare rig's is 0.
+    """
+    return max(root.get("length_m", 0.0), root.get("beam_m", 0.0)) / 2
+
+
 def aground(
     roots: list[bpy.types.Object], land: Sequence[Land], frames: int
 ) -> list[str]:
-    """The hulls whose footprint, as `overlaps` takes it, can meet land in any frame.
-    A bare rig's is a point.
-    """
+    """The hulls whose footprints can meet land in any frame."""
     sc = bpy.context.scene
     found = set()
     for frame in range(frames if land else 0):
         sc.frame_set(frame)
         for root in roots:
             east, north, _ = root.matrix_world.translation
-            radius_m = max(root.get("length_m", 0.0), root.get("beam_m", 0.0)) / 2
-            if any(island.reaches(east, north, radius_m) for island in land):
+            if any(i.reaches(east, north, _footprint_m(root)) for i in land):
                 found.add(root.name)
     return sorted(found)
 
 
 def overlaps(roots: list[bpy.types.Object], frames: int) -> list[tuple[str, str]]:
-    """Pairs of hulls whose footprints meet in any frame: each a circle of half its
-    larger horizontal extent about its root, where the frame has moved it.
-    """
-    radius_m = {a.name: max(a["length_m"], a["beam_m"]) / 2 for a in roots}
+    """Pairs of hulls whose footprints meet in any frame."""
+    radius_m = {a.name: _footprint_m(a) for a in roots}
     sc = bpy.context.scene
     found = set()
     for frame in range(frames):

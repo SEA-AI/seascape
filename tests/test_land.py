@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from mathutils import Matrix
 
-from seascape.blender import blend, scene
+from seascape.blender import blend, scene, vessels
 from seascape.config import Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal
@@ -21,7 +21,6 @@ def _coast(**land: float) -> Land:
 
 
 def test_a_profile_of_the_ground_is_brownian() -> None:
-    # Turcotte 1997: a profile's power falls as wavenumber^-2.
     ground = terrain.fractal((1024, 1024), 1.0, 1024.0, np.random.default_rng(0))
     power = (np.abs(np.fft.rfft(ground, axis=0)) ** 2).mean(axis=1)
     k = np.arange(len(power))
@@ -30,12 +29,12 @@ def test_a_profile_of_the_ground_is_brownian() -> None:
     assert slope == pytest.approx(-2.0, abs=0.2)  # one draw's scatter
 
 
-@pytest.mark.parametrize("seed", range(5))
-def test_an_island_stands_inside_its_ellipse(seed: int) -> None:
-    along, across, up = terrain.island(
-        900.0, 300.0, 25.0, 5.0, np.random.default_rng(seed)
-    )
-    outside = np.hypot(along[:, None] / 450.0, across / 150.0) > 1.0
+@pytest.mark.parametrize(
+    ("width_m", "depth_m"), [(900.0, 300.0), (100.0, 5.0), (3.0, 3.0)]
+)
+def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> None:
+    x_m, y_m, up = terrain.island(width_m, depth_m, 25.0, 5.0, np.random.default_rng(0))
+    outside = np.hypot(2 * x_m[:, None] / width_m, 2 * y_m / depth_m) > 1.0
     assert up[outside].max() <= 0.0
     assert up.max() == pytest.approx(25.0)
 
@@ -57,13 +56,62 @@ def test_land_reaches_along_and_across_its_bearing(
     assert _coast(bearing_deg=45.0).reaches(east, north, 0.0) is near
 
 
+@pytest.mark.parametrize("bearing_deg", [0.0, 70.0])
+def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore(bearing_deg: float) -> None:
+    # The normal at a point of the shore leads straight away from it.
+    coast = _coast(bearing_deg=bearing_deg, width_m=9000.0, depth_m=400.0)
+    turn = np.radians([10.0, 60.0, 100.0, 170.0, 260.0, 345.0])
+    on = np.column_stack([4500.0 * np.cos(turn), 200.0 * np.sin(turn)])
+    normal = on / np.square([4500.0, 200.0])
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    ahead = np.array(
+        [math.sin(math.radians(bearing_deg)), math.cos(math.radians(bearing_deg))]
+    )
+    right = np.array([ahead[1], -ahead[0]])
+    for x, y in on + 100.0 * normal:
+        east, north = coast.centre_m + x * right + y * ahead
+        assert coast.reaches(east, north, 100.5)
+        assert not coast.reaches(east, north, 99.5)
+
+
+def test_a_hull_grounds_by_its_length() -> None:
+    root = blend.empty("ship")
+    root["length_m"], root["beam_m"] = 200.0, 10.0
+    for north_m, stranded in ((690.0, []), (710.0, ["ship"])):
+        root.location.y = north_m
+        assert vessels.aground([root], [_coast()], 1) == stranded
+
+
+def test_a_canopy_trades_heat_by_the_log_law() -> None:
+    # Worked by hand: over 15 m trees z_0 is 1.5 m, and 3 m/s at 10 m has a friction
+    # velocity of 0.4 x 3 / ln(10 / 1.5) = 0.633 m/s. The air's conductance is its
+    # square over the wind, 0.133 m/s, and its heat capacity 1231 J m^-3 K^-1.
+    windy, calm = (thermal.canopy_convection_w_m2k(v, 15.0) for v in (3.0, 0.0))
+    assert windy - calm == pytest.approx(164.0, rel=0.01)
+
+
+def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
+    # k T'' = i omega rho c T for granite, by finite differences over 3 m: its surface
+    # swings 1 K, its foot stays.
+    k, rho_c, step_m = 2.79, 2630.0 * 775.0, 0.005
+    n = 600
+    decay = 1j * 2.0 * np.pi / 86400.0 * rho_c * step_m**2 / k
+    system = np.diag(np.full(n, 2.0 + decay))
+    system -= np.diag(np.ones(n - 1), 1) + np.diag(np.ones(n - 1), -1)
+    drive = np.zeros(n)
+    drive[0] = 1.0
+    first = np.linalg.solve(system, drive)[0]
+    flux = k * (1.0 - first) / step_m + 0.5 * decay * k / step_m
+    assert thermal.ROCK.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
+
+
 def test_a_canopy_stays_near_the_air_in_the_sun() -> None:
     env = thermal.Environment(
         t_air_k=290.0, t_sea_k=288.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
     )
     canopy, rock = (
         float(thermal.lit_temperature_k(z, env, 1.0, 0.7)) - 290.0
-        for z in (thermal.CANOPY, thermal.ROCK)
+        for z in (thermal.canopy(15.0), thermal.ROCK)
     )
     # Under the 4.5 K Leuzinger & Koerner 2007 give the warmest broadleaves.
     assert 0.0 < canopy < 4.5 < rock
@@ -85,6 +133,50 @@ def _instances() -> list[tuple[bpy.types.Object, Matrix]]:
     ]
 
 
+def _corners(name: str) -> tuple[bpy.types.Mesh, np.ndarray]:
+    mesh = bpy.data.objects[name].data
+    return mesh, np.array([v.co for v in mesh.vertices])
+
+
+def test_the_ground_lies_where_the_land_says() -> None:
+    """Far and off axis, so the sea's curve and the bearing both show."""
+    land = _coast(range_m=8000.0, bearing_deg=60.0, tree_cover=0.0)
+    scene.build(variant(land=[land]), "eo")
+    _, corners = _corners("land_0")
+    up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
+    dry = corners[up > 0.0]
+    assert len(dry)
+    assert all(land.reaches(east, north, 0.0) for east, north, _ in dry)
+    assert up.max() == pytest.approx(20.0, abs=1e-2)  # float32 at 8 km
+    assert bpy.data.objects["land_0"].pass_index == 0
+
+
+def test_a_seed_draws_its_own_island() -> None:
+    drawn = []
+    for seed in (0, 1):
+        scene.build(variant(seed=seed, land=[_coast(tree_cover=0.0)]), "eo")
+        drawn.append(_corners("land_0")[1][:, 2].argmax())
+    assert drawn[0] != drawn[1]
+
+
+@pytest.mark.usefixtures("coast")
+def test_forest_covers_its_share_of_the_ground_above_the_spray() -> None:
+    mesh, corners = _corners("land_0")
+    up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
+    wooded, inland = (
+        np.array(found)
+        for found in zip(
+            *(
+                (p.material_index == 1, up[list(p.vertices)].min() > 1.5)
+                for p in mesh.polygons
+            ),
+            strict=True,
+        )
+    )
+    assert not wooded[~inland].any()
+    assert wooded[inland].mean() == pytest.approx(0.7, abs=0.01)
+
+
 @pytest.mark.usefixtures("coast")
 def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
     trees = _instances()
@@ -93,6 +185,9 @@ def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
     lean = [m.to_3x3().normalized().col[2].z for _, m in trees]
     assert up.min() > 0.0
     assert lean == pytest.approx(np.ones(len(trees)), abs=1e-5)
+    # Thousands of trees, uniform within 40% of the mean: it scatters under 1%.
+    tall = [m.to_scale().z for _, m in trees]
+    assert np.mean(tall) == pytest.approx(15.0, rel=0.02)
     assert {obj.pass_index for obj, _ in trees} == {0}
 
 
@@ -123,14 +218,18 @@ def test_sailing_onto_land_is_refused() -> None:
 
 
 def test_land_past_the_sea_is_inside_the_far_plane() -> None:
-    peak = _coast(range_m=30e3, height_m=400.0)
-    built = scene.build(variant(land=[peak]), "eo")
-    assert all(c.data.clip_end > 30e3 for c in built.cameras.values())
+    """The trees on a skerry stand over the horizon that hides its rock."""
+    built = scene.build(
+        variant(land=[_coast(range_m=30e3, height_m=3.0, tree_height_m=60.0)]), "eo"
+    )
+    assert all(c.data.clip_end > 30.2e3 for c in built.cameras.values())
 
 
 @pytest.mark.render
 def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> None:
-    """Level at mid-slope through a frame narrower than the island, the sun behind."""
+    """The camera looks level at mid-slope, the sun behind it, the island wider than the
+    frame.
+    """
 
     def kelvin(cover: float) -> float:
         scenario = variant(
@@ -151,5 +250,7 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
 
     air_k = variant().sky.t_air_k
     forest_k, rock_k = kelvin(1.0), kelvin(0.0)
-    assert forest_k == pytest.approx(air_k, abs=3.0)
-    assert rock_k > forest_k + 3.0
+    # Leuzinger & Koerner 2007's warmest broadleaves.
+    assert forest_k == pytest.approx(air_k, abs=4.5)
+    # Judgement: past the noise of a median over 576 pixels.
+    assert rock_k > forest_k + 1.0
