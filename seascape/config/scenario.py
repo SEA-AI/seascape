@@ -13,7 +13,7 @@ from seascape.assets import manifest
 from seascape.config.cameras import Band, Mount, Name, Rig
 from seascape.config.draws import substream
 from seascape.config.objects import MAX_HULLS, Farm, Object, Ownship, Targets, Turn
-from seascape.config.world import Sea, Sky
+from seascape.config.world import Land, Sea, Sky
 from seascape.model import Model, ScenarioWarning
 from seascape.physics import waves
 from seascape.physics.atmosphere import SURFACE_SEA_K
@@ -134,6 +134,7 @@ class Scenario(Model):
     objects: list[Object] = Field(
         default_factory=list, description="Vessels placed one by one."
     )
+    land: list[Land] = Field(default_factory=list, description="Islands and coasts.")
     farms: list[Farm] = Field(
         default_factory=list, description="Wind turbines, in rows or alone."
     )

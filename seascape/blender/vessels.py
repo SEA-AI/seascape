@@ -33,6 +33,7 @@ from seascape.blender.wear import CREVICE, dirty, mark
 from seascape.config import (
     Farm,
     Fishtail,
+    Land,
     Object,
     Outputs,
     Ownship,
@@ -474,7 +475,25 @@ def ride(
 
 
 class OverlapError(ValueError):
-    """Two targets' hulls meet."""
+    """Two targets' hulls meet, or a hull meets land."""
+
+
+def aground(
+    roots: list[bpy.types.Object], land: Sequence[Land], frames: int
+) -> list[str]:
+    """The hulls whose footprint, as `overlaps` takes it, can meet land in any frame.
+    A bare rig's is a point.
+    """
+    sc = bpy.context.scene
+    found = set()
+    for frame in range(frames if land else 0):
+        sc.frame_set(frame)
+        for root in roots:
+            east, north, _ = root.matrix_world.translation
+            radius_m = max(root.get("length_m", 0.0), root.get("beam_m", 0.0)) / 2
+            if any(island.reaches(east, north, radius_m) for island in land):
+                found.add(root.name)
+    return sorted(found)
 
 
 def overlaps(roots: list[bpy.types.Object], frames: int) -> list[tuple[str, str]]:

@@ -173,6 +173,25 @@ staggered = false      # true shifts every other row half a spacing
 
 `scenarios/turbine.toml`, `scenarios/wind-farm.toml` and `scenarios/floating-farm.toml` show one turbine, a grid and a staggered floating farm. A floating turbine stands as still as one on a monopile.
 
+## Land
+
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock under a conifer forest, its shape and trees drawn from the seed. It hides whatever is behind it, the horizon included, while `horizon_px` in `labels.json` stays where the open sea would have it.
+
+```toml
+[[land]]
+range_m = 900.0     # to where its near shore can reach
+bearing_deg = 0.0   # of its middle
+width_m = 5000.0    # across the line of sight
+depth_m = 500.0
+height_m = 25.0     # of its summit, trees aside
+tree_height_m = 15.0
+tree_cover = 0.8    # 0 is a bare skerry
+```
+
+A seed whose hulls run aground is skipped, as one whose hulls meet. In LWIR the forest stays close to the air's temperature and bare rock follows the sun. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry.
+
+Limitation: the wind and waves ignore land; set `sea.fetch_km` for sheltered water. There are no buildings, snow or broadleaved trees.
+
 ## Sequences
 
 `outputs.duration_s` turns a scenario into a clip. Targets make `speed_mps` along their heading, the ownship follows `[ownship.roll]`, `[ownship.pitch]` and `[ownship.heave]`, and the waves, and the gusts that roughen them, run downwind from `sea.wind_from_deg`. `scenarios/underway.toml` has all three:

@@ -1,4 +1,5 @@
-"""Surface temperature of a vessel's thermal zones, from a heat balance at the instant.
+"""Surface temperature of a vessel's thermal zones and of land, from an instant's heat
+balance.
 
 Each zone is a material with its own LWIR emissivity, solar absorptance and coupling to
 the space behind it. A facet of a zone settles where what it absorbs, sun and sky and
@@ -38,6 +39,7 @@ resistance and thermal transmittance, Annex A.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, assert_never, get_args
 
@@ -126,6 +128,35 @@ PAINT_ABSORPTANCE = (0.14, 0.97)
 GREY_PAINT_ABSORPTANCE = 0.65
 
 
+def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
+    """McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
+
+    Limitation: the fit was to plates whose loss included some radiation and free
+    convection, which the balance also counts, so it runs high and sunlit facets a
+    little cool.
+    """
+    return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
+
+
+# Monteith & Unsworth, Principles of Environmental Physics: a canopy h tall exchanges
+# momentum about 0.67 h up, over a roughness length of about 0.1 h. Judgement: h is
+# 15 m, and the scenario's wind blows 10 m above that level.
+_CANOPY_ROUGHNESS_M = 1.5
+_CANOPY_WIND_HEIGHT_M = 10.0
+_VON_KARMAN = 0.41
+# Air at 288 K and 1 atm: 1.225 kg m^-3 (ISO 2533) by 1005 J kg^-1 K^-1.
+_AIR_HEAT_CAPACITY_J_M3K = 1.225 * 1005.0
+
+
+def canopy_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
+    """The log law's conductance between a forest and the air, rho c_p k^2 u / ln^2(z /
+    z_0), over McAdams' still-air term.
+    """
+    log_law = (_VON_KARMAN / math.log(_CANOPY_WIND_HEIGHT_M / _CANOPY_ROUGHNESS_M)) ** 2
+    wind = np.asarray(wind_m_s, dtype=np.float64)
+    return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
+
+
 @dataclass(frozen=True)
 class Zone:
     """A material on a vessel and what lies behind it.
@@ -140,6 +171,8 @@ class Zone:
     interior: Interior
     # Interior air to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
+    # To the air, by its wind in m/s.
+    convection: Callable[[float], FloatArray] = wind_convection_w_m2k
 
     def __post_init__(self) -> None:
         low, high = self.absorptance_range
@@ -211,6 +244,18 @@ ZONES: dict[ZoneName, Zone] = {
     "wood_composite": Zone(0.895, (0.4, 0.8), 0.6, "none", 0.0),
 }
 
+# Bare shore. Gravel: 0.95 at 8-14 um (Raytek, emissivity table for non-metals).
+# Judgement: absorptance, grey rock. Limitation: rock stores the day's heat, and the
+# balance is steady, so it reads warm at noon and cool after dusk.
+ROCK = Zone(0.95, (0.5, 0.9), 0.7, "none", 0.0)
+# Conifers. Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly
+# caught by the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um)
+# directional hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about
+# 0.9 of the sun, and about half of that leaves as vapour: Baldocchi et al., Global
+# Change Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
+# boreal conifers. They stay close to the air's temperature, where dense broadleaves run
+# 4.5 to 5 K over it (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
+CANOPY = Zone(0.98, (0.4, 0.55), 0.45, "none", 0.0, convection=canopy_convection_w_m2k)
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,
 # dry, 20 C: 0.92 (Optris, emissivity table for long-wave thermal cameras, after
@@ -389,16 +434,6 @@ def sky_longwave_w_m2(
     return (1.0 - fog_cover) * sky + fog_cover * air
 
 
-def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
-    """McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
-
-    Limitation: the fit was to plates whose loss included some radiation and free
-    convection, which the balance also counts, so it runs high and sunlit facets a
-    little cool.
-    """
-    return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
-
-
 def balance_temperature_k(
     absorbed_w_m2: npt.ArrayLike,
     emissivity: npt.ArrayLike,
@@ -494,7 +529,7 @@ def lit_temperature_k(
     longwave = sky_view * sky + (1.0 - sky_view) * sea
 
     absorbed = zone.absorptance * solar + zone.emissivity * longwave
-    h = float(wind_convection_w_m2k(env.wind_m_s))
+    h = float(zone.convection(env.wind_m_s))
     g = h + zone.u_w_m2k
     t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
     return np.broadcast_to(

@@ -34,7 +34,7 @@ from seascape.config.loader import (
 )
 from seascape.config.objects import Farm, Fishtail, Move, Object, Ownship, Targets, Turn
 from seascape.config.scenario import RECORDED, ImageFormat, Outputs, Quality, Scenario
-from seascape.config.world import Sea, Sky, WarmLayer
+from seascape.config.world import Land, Sea, Sky, WarmLayer
 
 __all__ = [
     "BANDS",
@@ -48,6 +48,7 @@ __all__ = [
     "Fishtail",
     "Identity",
     "ImageFormat",
+    "Land",
     "Lens",
     "Microbolometer",
     "Mount",

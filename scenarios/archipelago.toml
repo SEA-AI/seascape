@@ -1,0 +1,62 @@
+#:schema ../schema/scenario.json
+
+# Inshore among islands, the horizon hidden behind land in part or in whole.
+extends = "randomized.toml"
+
+[rigs.bow]
+# Judgement: a small ferry's or a leisure boat's roof.
+height_m = { uniform = [2.0, 8.0] }
+
+[sea]
+# Judgement: sheltered water.
+wind_speed_mps = { uniform = [1.0, 10.0] }
+fetch_km = { log_uniform = [0.5, 10.0] }
+
+[sea.swell]
+# Judgement: what is left of one behind the islands.
+height_m = { uniform = [0.01, 0.1] }
+
+# The far shore, wider than any frame.
+[[land]]
+range_m = { log_uniform = [1200.0, 5000.0] }
+bearing_deg = { uniform = [-20.0, 20.0] }
+width_m = { uniform = [9000.0, 16000.0] }
+depth_m = { uniform = [400.0, 1200.0] }
+height_m = { log_uniform = [8.0, 60.0] }
+tree_height_m = { uniform = [8.0, 22.0] }
+tree_cover = { uniform = [0.5, 1.0] }
+
+# Two islands and a skerry before it.
+[[land]]
+range_m = { log_uniform = [600.0, 3000.0] }
+bearing_deg = { uniform = [-40.0, 0.0] }
+width_m = { log_uniform = [150.0, 1500.0] }
+depth_m = { uniform = [100.0, 400.0] }
+height_m = { log_uniform = [4.0, 30.0] }
+tree_height_m = { uniform = [6.0, 20.0] }
+tree_cover = { uniform = [0.3, 1.0] }
+
+[[land]]
+range_m = { log_uniform = [600.0, 3000.0] }
+bearing_deg = { uniform = [0.0, 40.0] }
+width_m = { log_uniform = [150.0, 1500.0] }
+depth_m = { uniform = [100.0, 400.0] }
+height_m = { log_uniform = [4.0, 30.0] }
+tree_height_m = { uniform = [6.0, 20.0] }
+tree_cover = { uniform = [0.3, 1.0] }
+
+[[land]]
+range_m = { log_uniform = [300.0, 1500.0] }
+bearing_deg = { uniform = [-25.0, 25.0] }
+width_m = { log_uniform = [30.0, 200.0] }
+depth_m = { uniform = [20.0, 80.0] }
+height_m = { uniform = [1.0, 5.0] }
+tree_cover = 0.0
+
+[[objects]]
+asset = { choice = ["yacht", "lobster_yacht", "zodiac", "irwin_38", "cruising_sloop", "lateral_mark", "pillar_buoy"] }
+range_m = { uniform = [60.0, 280.0] }
+bearing_deg = { uniform = [-12.0, 12.0] }
+heading_deg = { uniform = [0.0, 360.0] }
+paint_absorptance = { uniform = [0.14, 0.97] }
+wear = { uniform = [0.1, 1.0] }

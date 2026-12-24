@@ -1,9 +1,10 @@
-"""The sea and the sky."""
+"""The sea, the sky and the land."""
 
 import math
 import warnings
 from typing import Annotated, Any
 
+import numpy as np
 from pydantic import (
     Field,
     WithJsonSchema,
@@ -341,3 +342,45 @@ class Sky(Model):
             raise ValueError("a photographed sun without a disc has no direction")
         east, north, up = angles.direction(self.sun_bearing_deg, self.sun_elevation_deg)
         return float(east), float(north), float(up)
+
+
+class Land(Model):
+    """An island, or a coast when it is wider than the view. It can hide the horizon,
+    which the labels keep.
+    """
+
+    range_m: float = Field(
+        gt=0.0,
+        description="From the ownship at the start to where its near shore can reach.",
+    )
+    bearing_deg: float = Field(
+        description="Of its middle, clockwise from world +Y, the ownship's bow at the "
+        "start."
+    )
+    width_m: float = Field(gt=0.0, le=20e3, description="Across the line of sight.")
+    depth_m: float = Field(gt=0.0, le=5e3, description="Along the line of sight.")
+    height_m: float = Field(
+        gt=0.0, le=500.0, description="Of its summit over the sea, trees aside."
+    )
+    tree_height_m: float = Field(
+        default=15.0, gt=0.0, le=60.0, description="Mean height of its conifers."
+    )
+    tree_cover: float = Field(
+        default=0.8, ge=0.0, le=1.0, description="Share of its ground under forest."
+    )
+
+    @property
+    def centre_m(self) -> tuple[float, float]:
+        """World east and north."""
+        away = self.range_m + self.depth_m / 2
+        east, north, _ = away * angles.direction(self.bearing_deg, 0.0)
+        return float(east), float(north)
+
+    def reaches(self, east_m: float, north_m: float, within_m: float) -> bool:
+        """Whether its shore can come `within_m` of a point in world."""
+        at = np.subtract((east_m, north_m), self.centre_m)
+        ahead = angles.direction(self.bearing_deg, 0.0)[:2]
+        right = angles.direction(self.bearing_deg + 90.0, 0.0)[:2]
+        x = at @ right / (self.width_m / 2 + within_m)
+        y = at @ ahead / (self.depth_m / 2 + within_m)
+        return bool(math.hypot(x, y) < 1.0)

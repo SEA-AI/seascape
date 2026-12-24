@@ -1,7 +1,7 @@
 """Build a Blender scene from a scenario. Nothing here renders."""
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import chain
 
@@ -12,6 +12,7 @@ from seascape.blender import sea
 from seascape.blender.blend import empty
 from seascape.blender.compositor import respond, set_output
 from seascape.blender.heat import surroundings
+from seascape.blender.land import add_land
 from seascape.blender.rigs import View, add_rigs, stabilise, views
 from seascape.blender.sky import add_haze, add_world, sea_light
 from seascape.blender.vessels import (
@@ -20,6 +21,7 @@ from seascape.blender.vessels import (
     OverlapError,
     add_ownship,
     add_vessels,
+    aground,
     overlaps,
     ride,
 )
@@ -108,12 +110,10 @@ def _viewport(far_m: float) -> None:
                     space.clip_end = far_m
 
 
-def _sightline_m(scenario: Scenario, roots: Iterable[bpy.types.Object]) -> float:
-    """Past the camera's horizon plus the tallest hull's own, every hull is below the
-    horizon.
+def _sightline_m(scenario: Scenario, tops_m: list[float]) -> float:
+    """Past the camera's horizon plus the tallest top's own, every hull and island is
+    below the horizon.
     """
-    # Stored at import, blade up: measured now, a rotor's top follows its spin.
-    tops_m = [root["height_m"] for root in roots]
     if not tops_m:
         return 0.0
     heave = scenario.ownship.heave
@@ -172,6 +172,19 @@ def ownship_afloat(scenario: Scenario, path: Path) -> Callable[[float], np.ndarr
     return waterline_pose(path, at_sea_level, hull, wind + swell, tall)
 
 
+def _refuse_meetings(
+    scenario: Scenario, solid: list[bpy.types.Object], ownship: bpy.types.Object
+) -> None:
+    """Raise if any of the hulls `solid`, or the ownship, bare rig or not, meets
+    another hull or land.
+    """
+    frames = len(scenario.outputs.times_s)
+    if meeting := overlaps(solid, frames):
+        raise OverlapError(f"hulls inside each other: {meeting}")
+    if stranded := aground([*solid, ownship], scenario.land, frames):
+        raise OverlapError(f"hulls aground: {stranded}")
+
+
 def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     """Replace the current Blender session's contents with a scenario.
 
@@ -223,9 +236,11 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     T_waterline_ownship = lifted(scenario.ownship.rise_m)
     waterline = waterline_pose(path, up_m, hull, wind + swell, tall)
     solid = [a.root for a in afloat] + list(chain(*turbines.values()))
-    if meeting := overlaps(solid, len(outputs.times_s)):
-        raise OverlapError(f"hulls inside each other: {meeting}")
-    far_m = max(far_m, _sightline_m(scenario, chain(*targets.values())))
+    _refuse_meetings(scenario, solid, vessel)
+    summits_m = add_land(scenario, radius_m, heat)
+    # Stored at import, blade up: measured now, a rotor's top follows its spin.
+    tops_m = [root["height_m"] for root in chain(*targets.values())]
+    far_m = max(far_m, _sightline_m(scenario, tops_m + summits_m))
     for camera in rigs.cameras.values():
         camera.data.clip_end = far_m
     seen = views(scenario, band, rigs.cameras)
