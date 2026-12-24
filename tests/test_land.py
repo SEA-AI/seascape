@@ -1,6 +1,5 @@
 import math
 from collections import Counter
-from itertools import combinations
 from pathlib import Path
 
 import bpy
@@ -139,12 +138,11 @@ def test_the_ground_lies_where_the_land_says() -> None:
 
 
 def test_every_seed_and_island_draws_its_own_shape() -> None:
-    drawn = []
+    shapes = set()
     for seed in (0, 1):
         scene.build(variant(seed=seed, land=[_coast(tree_cover=0.0)] * 2), "eo")
-        drawn += [np.sort(_corners(f"land_{i}")[1][:, 2]) for i in (0, 1)]
-    for one, other in combinations(drawn, 2):
-        assert not np.array_equal(one, other)
+        shapes |= {_corners(f"land_{i}")[1].tobytes() for i in (0, 1)}
+    assert len(shapes) == 4
 
 
 def test_the_ground_ends_deep_and_past_its_ellipse() -> None:
