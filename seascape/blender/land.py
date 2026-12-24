@@ -109,11 +109,13 @@ def _ground(
     x_m, y_m, height = terrain.island(
         land.width_m, land.depth_m, land.height_m, CELL_M, rng
     )
+    # A cell of seabed all round: the island's own edge touches its shore, and would
+    # show between waves.
+    height = np.pad(height, 1, constant_values=-SEABED_M)
+    x_m, y_m = (np.pad(v, 1, "reflect", reflect_type="odd") for v in (x_m, y_m))
     p_land = np.stack(np.meshgrid(x_m, y_m, indexing="ij"), axis=-1).reshape(-1, 2)
     plan = land.centre_m + p_land @ land.R_world_land.T
     n, m = height.shape
-    # The rim touches the shore, and would show between waves.
-    height[[0, -1], :] = height[:, [0, -1]] = -SEABED_M
     up = np.maximum(height.ravel(), -SEABED_M)
     corner = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
     faces = corner[:, None] + np.array([0, m, m + 1, 1])

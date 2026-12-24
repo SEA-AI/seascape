@@ -145,14 +145,16 @@ def test_every_seed_and_island_draws_its_own_shape() -> None:
     assert len(summits) == 4
 
 
-def test_the_rim_of_the_ground_lies_deep() -> None:
-    """Where the island's rectangle touches its ellipse, the shore could reach it."""
+def test_the_ground_ends_deep_and_past_its_ellipse() -> None:
+    """A rim on the ellipse would show between waves, or cut the shore if sunk."""
     skerry = _coast(width_m=100.0, depth_m=50.0, height_m=1.0, tree_cover=0.0)
     scene.build(variant(land=[skerry]), "eo")
     mesh, corners = _corners("land_0")
     sides = Counter(key for face in mesh.polygons for key in face.edge_keys)
     rim = np.unique([key for key, faces in sides.items() if faces == 1])
     assert corners[rim, 2].max() < -4.5
+    assert np.ptp(corners[:, 0]) > 101.0
+    assert np.ptp(corners[:, 1]) > 51.0
 
 
 @pytest.mark.usefixtures("coast")
