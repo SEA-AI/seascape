@@ -122,9 +122,11 @@ def _ground(
     faces = faces[(up[faces] > -SEABED_M).any(axis=1)]
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(
-        np.column_stack([plan, up + earth.sea_z_m(*plan.T, radius_m)]), [], faces
+        np.column_stack([plan, up + earth.sea_z_m(*plan.T, radius_m)]),
+        [],
+        faces,
+        shade_flat=False,
     )
-    mesh.shade_smooth()
     stands = terrain.fractal(height.shape, CELL_M, STAND_M, rng).ravel()
     inland = (up[faces] > SPRAY_M).all(axis=1)
     order = np.argsort(np.where(inland, stands[faces].mean(axis=1), np.inf))
