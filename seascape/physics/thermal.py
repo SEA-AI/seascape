@@ -157,6 +157,27 @@ def canopy_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
     return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
 
 
+# Incropera & DeWitt Table A.3, granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3,
+# c_p 775 J kg^-1 K^-1.
+_ROCK_CONDUCTIVITY_W_MK = 2.79
+_ROCK_HEAT_CAPACITY_J_M3K = 2630.0 * 775.0
+_DAY_S = 86400.0
+
+
+def rock_exchange_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
+    """The wind's convection, and what the rock below draws of a daily cycle:
+    sqrt(omega k rho c_p), a semi-infinite solid's flux per kelvin of surface swing
+    (Carslaw & Jaeger, Conduction of Heat in Solids, section 2.6).
+
+    Limitation: the swing is about the air's temperature, and the flux in step with it,
+    where a real flux leads the surface by 3 h.
+    """
+    ground = math.sqrt(
+        2.0 * math.pi / _DAY_S * _ROCK_CONDUCTIVITY_W_MK * _ROCK_HEAT_CAPACITY_J_M3K
+    )
+    return wind_convection_w_m2k(wind_m_s) + ground
+
+
 @dataclass(frozen=True)
 class Zone:
     """A material on a vessel and what lies behind it.
@@ -245,9 +266,8 @@ ZONES: dict[ZoneName, Zone] = {
 }
 
 # Bare shore. Gravel: 0.95 at 8-14 um (Raytek, emissivity table for non-metals).
-# Judgement: absorptance, grey rock. Limitation: rock stores the day's heat, and the
-# balance is steady, so it reads warm at noon and cool after dusk.
-ROCK = Zone(0.95, (0.5, 0.9), 0.7, "none", 0.0)
+# Judgement: absorptance, grey rock.
+ROCK = Zone(0.95, (0.5, 0.9), 0.7, "none", 0.0, convection=rock_exchange_w_m2k)
 # Conifers. Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly
 # caught by the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um)
 # directional hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about
