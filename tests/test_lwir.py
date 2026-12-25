@@ -182,7 +182,7 @@ def test_a_path_of_no_length_keeps_all_its_light() -> None:
 
 
 def test_below_the_table_the_power_law_meets_it() -> None:
-    first = lwir._depth_table(lwir._PATH_CSV)[atmosphere.ATMOSPHERE][0][0]
+    first = lwir._depth_table(lwir._PATH_CSV, lwir.HAZE)[atmosphere.ATMOSPHERE][0][0]
     below, above = lwir.path_optical_depth([first * 0.999, first * 1.001], 42.0)
     assert below == pytest.approx(above, rel=1e-2)
 
@@ -209,6 +209,28 @@ def test_under_a_kilometre_the_path_is_lowtrans_advection_fog() -> None:
     assert wmo - clear == pytest.approx((-math.log(FOG_1KM) - clear) * lwir.MOR_PER_VIS)
 
 
+# LOWTRAN 7, midlatitude_winter over 1848.8 m at a VIS of 10 km: maritime aerosol
+# (IHAZE 4) and rural (IHAZE 1).
+MARITIME_10KM, RURAL_10KM = 0.698957, 0.740998
+
+
+def test_the_haze_is_the_one_asked_for() -> None:
+    vis_km = 10.0 * lwir.MOR_PER_VIS
+    kept = [
+        math.exp(-lwir.path_optical_depth(1848.8, vis_km, "midlatitude_winter", haze))
+        for haze in ("maritime", "rural")
+    ]
+    # The values above keep six digits.
+    assert kept == pytest.approx([MARITIME_10KM, RURAL_10KM], rel=1e-5)
+
+
+def test_fog_hides_a_path_alike_whatever_the_haze() -> None:
+    sea, land = (
+        lwir.path_optical_depth(500.0, 0.5, haze=haze) for haze in ("maritime", "rural")
+    )
+    assert land == sea
+
+
 def test_mist_runs_from_haze_to_fog_without_a_step() -> None:
     probes = (aerosol.HAZE_KM * 1.001, aerosol.HAZE_KM * 0.999, 1.2, aerosol.FOG_KM)
     edge = [lwir.path_optical_depth(501.381, v) for v in probes]
@@ -229,7 +251,7 @@ def test_fog_takes_lwir_about_as_fast_as_visible_light_and_haze_does_not() -> No
 
 
 def test_a_fog_denser_than_the_table_is_held_at_its_densest() -> None:
-    densest = lwir._depth_table(lwir._PATH_CSV)[atmosphere.ATMOSPHERE][1][-1]
+    densest = lwir._depth_table(lwir._PATH_CSV, lwir.HAZE)[atmosphere.ATMOSPHERE][1][-1]
     held, below = (lwir.path_optical_depth(100.0, v) for v in (1 / densest, 0.01))
     assert held == below
 
@@ -237,8 +259,8 @@ def test_a_fog_denser_than_the_table_is_held_at_its_densest() -> None:
 def test_every_atmosphere_has_a_sky_a_haze_a_path_and_a_surface_air() -> None:
     names = set(get_args(atmosphere.Atmosphere.__value__))
     assert set(lwir._sky_table(lwir._SKY_CSV)[1]) == names
-    assert set(lwir._depth_table(lwir._HAZE_CSV)) == names
-    assert set(lwir._depth_table(lwir._PATH_CSV)) == names
+    assert set(lwir._depth_table(lwir._HAZE_CSV, lwir.HAZE)) == names
+    assert set(lwir._depth_table(lwir._PATH_CSV, lwir.HAZE)) == names
     assert set(lwir._cloud_table()) == names
     assert set(lwir._sky_table(lwir._CIRRUS_CSV)[1]) == names
     assert set(atmosphere.SURFACE_AIR_K) == names

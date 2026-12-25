@@ -187,6 +187,13 @@ class Sky(Model):
         description="Meteorological optical range at 550 nm; None is no aerosol. "
         f"Under {aerosol.FOG_KM:g} km it is fog, in both bands.",
     )
+    haze_type: lwir.Haze = Field(
+        default=lwir.HAZE,
+        description="What the haze is made of: maritime, the open sea's salt droplets, "
+        "or rural, air off the land's finer particles, which hide and glow less in "
+        "LWIR at the same visibility. EO, and fog under "
+        f"{aerosol.FOG_KM:g} km, ignore it.",
+    )
     atmosphere: Atmosphere = Field(
         default=ATMOSPHERE,
         description="LOWTRAN 7's model atmosphere, or the North Sea's, for the LWIR "
@@ -356,8 +363,8 @@ class Land(Model):
     `centre_m` on the sea.
     """
 
-    # Limitation: the wind and the waves ignore it until the fetch depends on the
-    # bearing, and `previs` leaves it out until it draws `terrain.island`.
+    # Limitation: the wind, the waves and `previs` ignore it:
+    # https://github.com/SEA-AI/seascape/issues/628.
 
     range_m: float = Field(
         gt=0.0,

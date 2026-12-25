@@ -367,7 +367,10 @@ def _optical_depth(
         return scalar(tree, "MULTIPLY", path, sky.extinction_per_m, name="haze_beta")
     ranges = _haze_ranges_m(far_m)
     image = curve_image(
-        "haze_depth", lwir.path_optical_depth(ranges, sky.visibility_km, sky.atmosphere)
+        "haze_depth",
+        lwir.path_optical_depth(
+            ranges, sky.visibility_km, sky.atmosphere, sky.haze_type
+        ),
     )
     span = far_m / HAZE_NEAR_M
 
@@ -409,7 +412,12 @@ def _table_sky(sky: Sky, elevation: np.ndarray) -> np.ndarray:
 
 def _hazed(sky: Sky, radiance: np.ndarray, elevation: np.ndarray) -> np.ndarray:
     return aerosol.sky_radiance(
-        radiance, elevation, sky.visibility_km, sky.t_air_k, sky.atmosphere
+        radiance,
+        elevation,
+        sky.visibility_km,
+        sky.t_air_k,
+        sky.atmosphere,
+        sky.haze_type,
     )
 
 
