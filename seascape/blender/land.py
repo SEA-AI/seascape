@@ -173,7 +173,7 @@ def _painted() -> Look:
 
 def _radiating(tree_height_m: float, heat: Heat) -> Look:
     """What an LWIR camera sees, under trees of that mean height."""
-    # Limitation: birches keep a conifer's heat balance.
+    # Judgement: birches keep a conifer's heat balance.
     canopy = thermal.canopy(tree_height_m)
     crown = partial(
         canopy_skin,
@@ -263,8 +263,9 @@ def _cracks(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     warp = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.3})
     bent = vector(tree, "ADD", where, vector(tree, "SCALE", warp.outputs["Color"], 3.0))
-    # Workaround: a texture's mapping turns what it scales; a point's would leave every
-    # joint along the world's axes.
+    # A Texture mapping turns what it scales; a Point one would leave every joint along
+    # the world's axes:
+    # https://docs.blender.org/manual/en/latest/render/shader_nodes/vector/mapping.html
     laid = node(
         tree,
         "ShaderNodeMapping",
@@ -483,7 +484,7 @@ def _plant(
         )
     ground = node(group, "NodeGroupInput").outputs["Geometry"]
     wooded = _named(group, FOREST)
-    # Limitation: a cell's corners can stand either side of the shore, so it is read at
+    # Numerics: a cell's corners can stand either side of the shore, so it is read at
     # each stem.
     dry = _named(group, HEIGHT).op("GREATER_THAN", terrain.SPRAY_M)
     joined = group.nodes.new("GeometryNodeJoinGeometry")

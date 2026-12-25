@@ -33,7 +33,7 @@ def canopy_skin(
     Limitation: the sky around the sun stands for the sun itself, so a shadow has a wide
     edge, and a tree further than `shade_m` casts none.
     """
-    # Workaround: Cycles takes the surface's own normal for one left on the socket, so
+    # Measured: Cycles takes the surface's own normal for one left on the socket, so
     # the sun's direction is linked.
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN

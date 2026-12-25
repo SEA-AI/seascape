@@ -1,4 +1,5 @@
 import math
+from typing import get_args
 
 import numpy as np
 import pytest
@@ -8,8 +9,8 @@ from seascape.physics import aerosol, lwir
 # The extinction at 0.5 km: 5% contrast over the visibility.
 BETA_500M = math.log(20) / 500.0
 
-# lowtran_haze.csv, north_sea at 90 degrees: what 2 km maritime haze passes overhead.
-HAZE_2KM_ZENITH = 0.782024
+# lowtran_haze.csv, north_sea at 90 degrees: what 2 km haze passes overhead.
+HAZE_2KM_ZENITH: dict[lwir.Haze, float] = {"maritime": 0.782024, "rural": 0.823091}
 
 ELEVATIONS = np.radians([0.0, 10.0, 30.0, 90.0])
 
@@ -29,11 +30,23 @@ def test_fog_glows_at_the_air_along_the_horizon_and_thins_overhead() -> None:
     assert clear[1] < zenith < air
 
 
-def test_haze_overhead_is_lowtran_s() -> None:
-    depth = aerosol.depth(math.pi / 2, aerosol.HAZE_KM, "north_sea")
-    assert depth == pytest.approx(-math.log(HAZE_2KM_ZENITH), rel=1e-6)
-    assert aerosol.depth(math.pi / 2, 1.5, "north_sea") > depth
-    assert aerosol.depth(ELEVATIONS, None) == pytest.approx(0.0)
+@pytest.mark.parametrize("haze", get_args(lwir.Haze.__value__))
+def test_haze_overhead_is_lowtran_s(haze: lwir.Haze) -> None:
+    depth = aerosol.depth(math.pi / 2, aerosol.HAZE_KM, "north_sea", haze)
+    assert depth == pytest.approx(-math.log(HAZE_2KM_ZENITH[haze]), rel=1e-6)
+    assert aerosol.depth(math.pi / 2, 1.5, "north_sea", haze) > depth
+    assert aerosol.depth(ELEVATIONS, None, haze=haze) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("visibility_km", [10.0, 1.2])
+def test_a_sky_glows_less_through_haze_off_the_land(visibility_km: float) -> None:
+    elevation = ELEVATIONS[1:]
+    clear = lwir.sky_radiance(elevation, 283.0)
+    sea, land = (
+        aerosol.sky_radiance(clear, elevation, visibility_km, 283.0, haze=haze)
+        for haze in ("maritime", "rural")
+    )
+    assert (land < sea).all()
 
 
 def test_fog_is_its_layer_of_drops_alone() -> None:
