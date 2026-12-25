@@ -179,6 +179,14 @@ def test_noise_on_a_uniform_frame_gains_at_most_the_cap(setting: Agc) -> None:
     assert grey.std() < 1.05 * dde * setting.max_gain * t_k.std() * agc.CENTIKELVIN
 
 
+def test_one_noisy_pixel_leaves_a_smooth_frame_its_greys() -> None:
+    t_k = np.linspace(285.0, 290.0, 512)[:, None] * np.ones((1, 640))
+    smooth = agc.Agc(Agc(**WEIGHTED))(t_k)
+    t_k[256, 320] += 2.0
+    noisy = agc.Agc(Agc(**WEIGHTED))(t_k)
+    assert np.ptp(noisy[:200]) > 0.8 * np.ptp(smooth[:200])
+
+
 def test_without_a_linear_share_two_temperatures_take_two_greys() -> None:
     """The counts between them hold no slope, and must not make the curve NaN."""
     t_k = np.repeat([[290.0, 310.0]], 10, axis=0)

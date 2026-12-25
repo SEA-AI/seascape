@@ -103,6 +103,8 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
     stand, undergrowth = (
         _grown(mix if wooded else {}, grown) for mix in (trees.STAND, trees.BUSHES)
     )
+    forests_m2 = sum(land.forest_m2 for land in scenario.land)
+    closest_bush_m = math.sqrt(forests_m2 / trees.BUSHES_MAX)
     tops_m = []
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
         shape = substream(scenario.seed, f"land/{i}/ground")
@@ -129,10 +131,7 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
                 ),
                 Layer(
                     found=_wood(f"bushes_{i}", undergrowth, look),
-                    spacing_m=max(
-                        trees.BUSH_SPACING * tall_m,
-                        math.sqrt(land.forest_m2 / trees.BUSHES_MAX),
-                    ),
+                    spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
                     size_m=(
                         trees.BUSH_SPREAD[0] * tall_m,
                         trees.BUSH_SPREAD[1] * tall_m,
