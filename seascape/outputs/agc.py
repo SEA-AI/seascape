@@ -40,6 +40,9 @@ def kelvin(path: Path) -> np.ndarray | None:
 
 # Numerics: whole counts leave a smooth frame about this much detail.
 ROUNDING_COUNTS = 1.0
+# Judgement: what a smooth pixel still counts as, so a few noisy ones cannot take every
+# grey from a frame that is smooth but for them.
+SMOOTH_COUNTS = 0.01
 
 type Layers = tuple[np.ndarray, np.ndarray | None]
 
@@ -72,9 +75,7 @@ def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
         # smooth sky takes fewer greys, and frames of even texture equalise as plateau
         # does. A camera's noise is detail too.
         detail = np.concatenate([np.abs(high).ravel() for high in details])
-        detail = np.maximum(detail - ROUNDING_COUNTS, 0.0)
-        if detail.any():
-            weights = detail
+        weights = np.maximum(detail - ROUNDING_COUNTS, SMOOTH_COUNTS)
     return _plateau(c, weights, setting)
 
 
