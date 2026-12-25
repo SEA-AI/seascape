@@ -158,6 +158,19 @@ def canopy_convection_w_m2k(
     return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
 
 
+def sheltered_wind_m_s(wind_m_s: float) -> float:
+    """What the open sea's wind, 10 m up, is among houses or trees, 4 m up.
+
+    The wind about 60 m up is the same over both, and falls from there by each surface's
+    log law (Stepek & Wijnant, KNMI, 2011, after Wieringa). Roughness lengths, by
+    Davenport's classes in the WMO's Guide to Instruments, WMO-No. 8: 0.2 mm for open
+    sea and 1 m for a suburb or a wood. Judgement: 4 m for the middle of the walls and
+    roof.
+    """
+    sea = math.log(60.0 / 2e-4) / math.log(10.0 / 2e-4)
+    return wind_m_s * sea * math.log(4.0 / 1.0) / math.log(60.0 / 1.0)
+
+
 # What rock draws of a daily cycle, per kelvin its surface swings: sqrt(omega k rho
 # c_p), a semi-infinite solid's flux (Carslaw & Jaeger, Conduction of Heat in Solids,
 # section 2.6). Granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3, c_p 775 J kg^-1

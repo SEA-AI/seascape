@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from mathutils import Matrix, Vector
 
-from seascape.blender import blend, heat, land, scene, vessels
+from seascape.blender import blend, heat, houses, land, scene, vessels
 from seascape.config import Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal, trees
@@ -225,6 +225,48 @@ def test_boulders_lie_clear_of_the_wood(tree_cover: float) -> None:
     assert forest[near].mean() < 0.2
     across = [max(o.dimensions) * m.to_scale().x for o, m in found]
     assert max(across) <= land.BOULDER_M[1] * (1 + 1e-5)
+
+
+def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
+    scene.build(variant(land=[_coast(tree_cover=1.0, houses=40)]), "eo")
+    stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
+    assert len(stood) == 40
+    assert {o.pass_index for o in stood} == {0}
+    at = np.array([o.location for o in stood])
+    _, corners = _corners("land_0")
+    up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
+    house_up = at[:, 2] - earth.sea_z_m(*at[:, :2].T, RADIUS_M)
+    assert house_up.min() > land.SPRAY_M
+    assert house_up.mean() < 0.75 * up[up > land.SPRAY_M].mean()
+    apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    assert apart.min() >= land.HOUSE_SPACING_M
+    roots = [m.translation[:2] for o, m in _instances() if o.name.startswith("trees")]
+    trunks = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
+    # A tree can stand up to a grid's cell inside the yard.
+    assert trunks.min() > 0.5 * land.YARD_M
+
+
+def test_houses_past_the_dry_ground_are_left_out() -> None:
+    skerry = _coast(width_m=60.0, depth_m=30.0, height_m=4.0, houses=1000)
+    scene.build(variant(land=[skerry, _coast(height_m=0.5, houses=5)]), "eo")
+    stood = Counter(o.name[:12] for o in bpy.data.objects if o.name[:6] == "house_")
+    assert 0 < stood["house_land_0"] < 1000
+    assert stood["house_land_1"] == 0
+
+
+def test_a_house_faces_outwards_and_ends_under_its_top() -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for mesh in houses.houses("house", None, np.random.default_rng(0)):
+        middle = Vector((0.0, 0.0, 1.0))
+        assert all((f.center - middle).dot(f.normal) > 0.0 for f in mesh.polygons)
+        assert 2.0 < max(v.co.z for v in mesh.vertices) <= houses.TOP_M
+
+
+def test_houses_shelter_each_other_from_the_wind() -> None:
+    # By hand: 8 m/s 10 m over the sea is 8 x 12.61 / 10.82 = 9.32 m/s at 60 m, and
+    # among houses 9.32 x 1.386 / 4.094 = 3.16 m/s at 4 m.
+    assert thermal.sheltered_wind_m_s(8.0) == pytest.approx(3.16, abs=0.01)
 
 
 def test_the_labelled_horizon_lies_behind_the_land(coast: scene.Built) -> None:

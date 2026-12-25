@@ -38,8 +38,12 @@ SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
 SHADE_M = 30.0
 # Judgement: what shades a leaf from the sun is mostly its own crown, metres across.
 CROWN_M = 3.0
-# Judgement: a patch of lichen, moss or bare ground is about a metre across.
-PATCH_PER_M = 0.7
+# Judgement: a patch of lichen, moss or bare ground is a few metres across.
+PATCH_PER_M = 0.3
+# Judgement: a stand of one age and species is some tens of metres across, and sets half
+# of how warm its trees are; the rest is each tree's own.
+STAND_PER_M = 0.02
+STAND_SHARE = 0.5
 
 
 def thermal_skin(name: str, t_k: float, sky: Sky) -> bpy.types.Material:
@@ -114,6 +118,12 @@ def surroundings(scenario: Scenario) -> Heat:
     return Heat(env, scenario.sea.t_sea_k, sun)
 
 
+def sheltered(heat: Heat) -> Heat:
+    """`heat` out of the sea's wind, among trees or houses."""
+    calm = thermal.sheltered_wind_m_s(heat.env.wind_m_s)
+    return heat._replace(env=replace(heat.env, wind_m_s=calm))
+
+
 def zone_skin(
     zone_name: thermal.ZoneName,
     heat: Heat,
@@ -186,14 +196,17 @@ def canopy_skin(
 ) -> bpy.types.NodeSocket:
     """A crown's skin: `zone` at its heat balance under the sun its `normal` meets, less
     what the forest hides of the sky around the sun, scattering the sky it does not
-    emit. Each tree lies somewhere in `zone`'s range.
+    emit. Each tree lies somewhere in `zone`'s range, near its stand's.
     """
-    own = tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
-    # Linked, as Cycles takes the surface's own normal for one left on the socket.
-    open_sky = (
-        1.0 if heat.sun is None else _open_sky(tree, combine(tree, *heat.sun), CROWN_M)
+    planted = tree.nodes.new("ShaderNodeObjectInfo").outputs
+    stand = node(
+        tree,
+        "ShaderNodeTexNoise",
+        {"Vector": planted["Location"], "Scale": STAND_PER_M, "Detail": 2.0},
     )
-    emission = _ranged(tree, zone, heat, name, normal, open_sky, own)
+    stands = Num(tree, spread(tree, stand.outputs["Factor"]))
+    own = stands.madd(STAND_SHARE, Num(tree, planted["Random"]) * (1.0 - STAND_SHARE))
+    emission = _ranged(tree, zone, heat, name, normal, _sunny(tree, heat, CROWN_M), own)
     return _reflecting(tree, emission, zone.emissivity, None)
 
 
@@ -204,9 +217,9 @@ def ground_skin(
     heat: Heat,
     name: str,
 ) -> bpy.types.NodeSocket:
-    """Ground's skin: `zone` at its heat balance, less the share of the sky what stands
-    on it hides: over the hours the ground takes to settle, the sun crosses that sky.
-    It lies in patches over `zone`'s range.
+    """Ground's skin: `zone` at its heat balance, less what stands on it hides of the
+    sky around the sun: over the hours the ground takes to settle, the sun crosses that
+    sky. It lies in patches over `zone`'s range.
     """
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     patches = node(
@@ -215,16 +228,18 @@ def ground_skin(
         {"Vector": where, "Scale": PATCH_PER_M, "Detail": 6.0, "Roughness": 0.7},
     )
     share = spread(tree, patches.outputs["Factor"])
-    emission = _ranged(tree, zone, heat, name, normal, _open_sky(tree, normal), share)
+    emission = _ranged(
+        tree, zone, heat, name, normal, _sunny(tree, heat, SHADE_M), share
+    )
     return _reflecting(tree, emission, zone.emissivity, None)
 
 
-def _open_sky(
-    tree: bpy.types.NodeTree,
-    towards: bpy.types.NodeSocket,
-    reach_m: float = SHADE_M,
-) -> bpy.types.NodeSocket:
-    """The share of the sky around `towards` nothing hides."""
+def _sunny(tree: bpy.types.NodeTree, heat: Heat, reach_m: float) -> Operand:
+    """The share of the sky around the sun that nothing within `reach_m` hides."""
+    if heat.sun is None:
+        return 1.0
+    # Linked, as Cycles takes the surface's own normal for one left on the socket.
+    towards = combine(tree, *heat.sun)
     sky = node(
         tree,
         "ShaderNodeAmbientOcclusion",

@@ -9,6 +9,7 @@ import bmesh
 import bpy
 import numpy as np
 
+from seascape import angles
 from seascape.blender.blend import (
     Num,
     Operand,
@@ -21,7 +22,8 @@ from seascape.blender.blend import (
     spread,
     vector,
 )
-from seascape.blender.heat import Heat, canopy_skin, ground_skin
+from seascape.blender.heat import Heat, canopy_skin, ground_skin, sheltered
+from seascape.blender.houses import TOP_M, houses
 from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
 
@@ -31,8 +33,11 @@ CELL_M = 5.0
 SEABED_M = 5.0
 # Judgement: bare rock the sea and its spray keep clear of trees.
 SPRAY_M = 0.8
-# Judgement: a ledge's height.
-LEDGE_M = 2.0
+# Judgement: a ledge's height, how much of it is the drop to the next, and how far the
+# rock's relief bends it off the level.
+LEDGE_M = 1.5
+DROP = 0.35
+RELIEF_M = 6.0
 # Judgement: granite's joints, m along, apart and deep, how much of a joint its crack
 # takes, and the crack's depth.
 JOINT_M = (5.0, 2.0, 1.0)
@@ -40,6 +45,10 @@ CRACK = 0.04
 CRACK_M = 0.12
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
+# Judgement: trees give up the lowest ground first, waves and ice having stripped its
+# soil: how high that reaches, and how far it outweighs the stands.
+STRIPPED_M = 4.0
+STRIPPED = 3.0
 # Judgement: the closest stems, over their mean height.
 TREE_SPACING = 0.27
 # Judgement: a mixed-age stand's shortest and tallest over its mean.
@@ -48,7 +57,7 @@ TREE_SPREAD = (0.55, 1.45)
 # density strays past the wood of an island all forest.
 BUSH_SPREAD = (0.08, 0.45)
 BUSH_SPACING = 0.16
-BUSH_STRAY = 0.12
+BUSH_STRAY = 0.4
 # Judgement: how far a stem or a boulder leans, rad.
 LEAN = 0.05
 # Judgement: how many different trees of each species to grow; in spring, so some are
@@ -56,11 +65,18 @@ LEAN = 0.05
 STAND = {"pine": 6, "spruce": 3, "birch": 2, "bare": 1}
 BUSHES = {"spruce": 1, "birch": 2, "bare": 1, "pine": 1}
 # Judgement: boulders, m across, and the closest two.
-BOULDER_M = (0.3, 2.2)
+BOULDER_M = (0.3, 3.5)
 BOULDER_SPACING_M = 2.5
 # Judgement: the share of the closest boulders that lie there.
-BOULDER_COVER = 0.5
+BOULDER_COVER = 0.7
 BOULDERS = 5
+# Judgement: how many houses make a village, how far one spreads, the closest two, how
+# high over the sea most stand and how far each keeps the trees.
+VILLAGE = 40
+VILLAGE_M = 80.0
+HOUSE_SPACING_M = 12.0
+HOUSE_RISE_M = 8.0
+YARD_M = 6.0
 # 1 at an island's vertices where trees stand, else 0.
 FOREST = "forest"
 # An island's height over the sea at its vertices, m.
@@ -148,6 +164,8 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
         )
         shape = substream(scenario.seed, f"land/{i}/ground")
         island = _ground(f"land_{i}", land, radius_m, ground, shape)
+        if land.houses:
+            _settle(island, land, heat, substream(scenario.seed, f"land/{i}/houses"))
         if land.tree_cover:
             looks = substream(scenario.seed, f"land/{i}/trees")
             tall = land.tree_height_m
@@ -176,7 +194,8 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
                 ),
             ]
         _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
-        tops_m.append(land.height_m + TREE_SPREAD[1] * land.tree_height_m)
+        tree_m = TREE_SPREAD[1] * land.tree_height_m
+        tops_m.append(land.height_m + max(tree_m, TOP_M if land.houses else 0.0))
     return tops_m
 
 
@@ -193,12 +212,13 @@ def _surfaces(land: Land, heat: Heat | None) -> Look:
             {k: partial(_matte, ends=ends) for k, ends in BARK_RGB.items()},
         )
     canopy = thermal.canopy(land.tree_height_m)
+    lee = sheltered(heat) if land.tree_cover or land.houses else heat
     skin = partial(canopy_skin, zone=canopy, heat=heat, name="canopy")
-    rock = partial(ground_skin, zone=thermal.ROCK, heat=heat, name="rock")
+    rock = partial(ground_skin, zone=thermal.ROCK, heat=lee, name="rock")
     return Look(
         rock,
         rock,
-        partial(ground_skin, zone=thermal.SOIL, heat=heat, name="floor"),
+        partial(ground_skin, zone=thermal.SOIL, heat=lee, name="floor"),
         dict.fromkeys(LEAF_RGB, skin),
         dict.fromkeys(LEAF_RGB, partial(_shaded, skin=skin)),
     )
@@ -229,7 +249,16 @@ def _floor(
     # Judgement: the border strays by tufts and boulders, a metre or so across.
     tufts = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 1.0})
     share = Num(tree, attribute(tree, FOREST).outputs["Factor"])
+    # Judgement: turf and heath fill hollows metres across in half of the bare rock.
+    hollows = node(
+        tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.15, "Detail": 4.0}
+    )
+    turf = Num(tree, hollows.outputs["Factor"]).op("GREATER_THAN", 0.5)
+    above = Num(tree, attribute(tree, HEIGHT).outputs["Factor"]).op(
+        "GREATER_THAN", STRIPPED_M / 2
+    )
     wooded = (share + tufts.outputs["Factor"]).op("GREATER_THAN", 1.0)
+    wooded = wooded.op("MAXIMUM", turf * above)
     normal = _ledges(tree)
     return mix_shader(tree, wooded.socket, rock(tree, normal), forest(tree, normal))
 
@@ -245,9 +274,14 @@ def _ledges(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     lumps = node(
         tree,
         "ShaderNodeTexNoise",
-        {"Vector": where, "Scale": 0.2, "Detail": 8.0, "Roughness": 0.62},
+        {"Vector": where, "Scale": 0.06, "Detail": 5.0, "Roughness": 0.45},
     )
-    height = lumps.outputs["Factor"]
+    up = Num(tree, attribute(tree, HEIGHT).outputs["Factor"])
+    ledges = up.madd(
+        1.0 / LEDGE_M, Num(tree, lumps.outputs["Factor"]) * (RELIEF_M / LEDGE_M)
+    )
+    drop = ramp(tree, ledges.op("FRACT"), (1.0 - DROP, 0.0), (1.0, 1.0))
+    height = ledges.op("FLOOR") + Num(tree, drop)
     bump = node(tree, "ShaderNodeBump", {"Height": height, "Distance": LEDGE_M})
     cut = node(
         tree,
@@ -411,6 +445,7 @@ def _ground(
     )
     stands = terrain.fractal(height.shape, CELL_M, STAND_M, rng).ravel()
     inland = height.ravel() > SPRAY_M
+    stands += STRIPPED * np.exp(-up / STRIPPED_M)
     order = np.argsort(np.where(inland, stands, np.inf))
     forest = np.zeros(len(stands), dtype=np.float32)
     forest[order[: round(land.tree_cover * inland.sum())]] = 1.0
@@ -422,6 +457,50 @@ def _ground(
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj
+
+
+def _settle(
+    island: bpy.types.Object, land: Land, heat: Heat | None, rng: np.random.Generator
+) -> None:
+    """Stand the land's houses in villages by its shore, facing the sea, and clear the
+    trees around each.
+    """
+    mesh = island.data
+    at = np.array([v.co for v in mesh.vertices])
+    up, forest = (np.empty(len(at), np.float32) for _ in range(2))
+    mesh.attributes[HEIGHT].data.foreach_get("value", up)
+    mesh.attributes[FOREST].data.foreach_get("value", forest)
+    dry = np.flatnonzero(up > SPRAY_M)
+    if not len(dry):
+        return
+    low = np.exp(-up[dry] / HOUSE_RISE_M)
+    centres = at[rng.choice(dry, math.ceil(land.houses / VILLAGE), p=low / low.sum())]
+    away = np.linalg.norm(at[dry, None, :2] - centres[None, :, :2], axis=2).min(axis=1)
+    # Ordered as if drawn one by one, each by its weight (Efraimidis & Spirakis,
+    # Information Processing Letters 97, 2006).
+    log_weight = -up[dry] / HOUSE_RISE_M - 0.5 * (away / VILLAGE_M) ** 2
+    order = dry[np.argsort(np.log(rng.exponential(size=len(dry))) - log_weight)]
+    lee = None if heat is None else sheltered(heat)
+    kinds = houses(f"houses_{island.name}", lee, rng)
+    free = np.ones(len(at), bool)
+    left = land.houses
+    for i in order:
+        if not left:
+            break
+        if not free[i]:
+            continue
+        left -= 1
+        site = at[i]
+        apart = np.linalg.norm(at[:, :2] - site[:2], axis=1)
+        free &= apart >= HOUSE_SPACING_M
+        forest[apart < YARD_M] = 0.0
+        kind = kinds[rng.integers(len(kinds))]
+        house = bpy.data.objects.new(f"house_{island.name}", kind)
+        house.location = site
+        # Judgement: about square to the line of sight.
+        house.rotation_euler.z = angles.yaw(land.bearing_deg) + rng.normal(scale=0.4)
+        bpy.context.scene.collection.objects.link(house)
+    mesh.attributes[FOREST].data.foreach_set("value", forest)
 
 
 def _trees(
