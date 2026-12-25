@@ -153,8 +153,8 @@ def ruled(image: np.ndarray, layout: Layout, true: bool = False) -> np.ndarray:
 
 
 def _frames(folder: Path, cameras: list[CameraCalibration]) -> Iterator[np.ndarray]:
-    """Each camera's frame, 8-bit BGR, every thermal one through one transfer curve,
-    so a temperature is one grey on both sides of a seam.
+    """Each camera's frame, 8-bit BGR, the thermal ones toned together: through one
+    transfer curve a temperature is one grey on both sides of a seam.
     """
     temps = {c.name: agc.kelvin(folder / c.image) for c in cameras}
     thermal = {name: t_k for name, t_k in temps.items() if t_k is not None}
@@ -163,13 +163,12 @@ def _frames(folder: Path, cameras: list[CameraCalibration]) -> Iterator[np.ndarr
         setting, *others = [every[name] for name in thermal]
         if any(other != setting for other in others):
             raise ValueError("a panorama's cameras need one agc, to share one curve")
-        curve = agc.transfer(list(thermal.values()), setting)
+        greys = agc.together(list(thermal.values()), setting)
+        thermal = dict(zip(thermal, greys, strict=True))
     for camera in cameras:
         path = folder / camera.image
         image = (
-            cv2.cvtColor(
-                agc.grey(thermal[camera.name], curve, setting), cv2.COLOR_GRAY2BGR
-            )
+            cv2.cvtColor(thermal[camera.name], cv2.COLOR_GRAY2BGR)
             if camera.name in thermal
             else cv2.imread(str(path), cv2.IMREAD_COLOR)
         )

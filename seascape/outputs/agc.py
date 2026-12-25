@@ -7,7 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from seascape.config import Agc as Setting
+from seascape.config import Agc as Flir
+from seascape.config import Clahe, Toning
 
 # The unit radiometric thermal cameras write, so real and rendered frames read alike.
 CENTIKELVIN = 100
@@ -35,17 +36,32 @@ def kelvin(path: Path) -> np.ndarray | None:
 type Layers = tuple[np.ndarray, np.ndarray | None]
 
 
-def transfer(frames: Sequence[np.ndarray], setting: Setting) -> np.ndarray:
+def transfer(frames: Sequence[np.ndarray], setting: Flir) -> np.ndarray:
     """The grey of every 16-bit count, for these frames together."""
     return _transfer([_layers(t_k, setting) for t_k in frames], setting)
 
 
-def grey(t_k: np.ndarray, curve: np.ndarray, setting: Setting) -> np.ndarray:
+def grey(t_k: np.ndarray, curve: np.ndarray, setting: Flir) -> np.ndarray:
     """8-bit grey through a `transfer` curve."""
     return _grey(_layers(t_k, setting), curve, setting)
 
 
-def _layers(t_k: np.ndarray, setting: Setting) -> Layers:
+def together(frames: Sequence[np.ndarray], setting: Toning) -> list[np.ndarray]:
+    """Frames of one moment in 8-bit grey, through one curve where `setting` has one."""
+    if isinstance(setting, Clahe):
+        return [_clahe(t_k, setting) for t_k in frames]
+    curve = transfer(frames, setting)
+    return [grey(t_k, curve, setting) for t_k in frames]
+
+
+def _clahe(t_k: np.ndarray, setting: Clahe) -> np.ndarray:
+    tiles = max(1, round(max(t_k.shape) / setting.tile_px))
+    equalised = cv2.createCLAHE(setting.clip, (tiles, tiles)).apply(counts(t_k))
+    stretched = np.zeros(t_k.shape, np.uint8)
+    return cv2.normalize(equalised, stretched, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
+
+
+def _layers(t_k: np.ndarray, setting: Flir) -> Layers:
     """A frame in counts, split into background and detail where the AGC splits it."""
     c = counts(t_k)
     if not setting.information_based:
@@ -56,7 +72,7 @@ def _layers(t_k: np.ndarray, setting: Setting) -> Layers:
     return low, c - low
 
 
-def _transfer(frames: list[Layers], setting: Setting) -> np.ndarray:
+def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
     c = np.concatenate([np.rint(low).ravel() for low, _ in frames]).astype(np.int64)
     weights = np.ones(c.size)
     details = [high for _, high in frames if high is not None]
@@ -70,7 +86,7 @@ def _transfer(frames: list[Layers], setting: Setting) -> np.ndarray:
     return _plateau(c, weights, setting)
 
 
-def _plateau(c: np.ndarray, weights: np.ndarray, setting: Setting) -> np.ndarray:
+def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     """Each count's slope is the blend of its clipped histogram share and the linear
     ramp, scaled up until the curve fills 0-255 but never steeper than the max gain.
     A curve that cannot fill the range, as a bland frame's cannot, is centred on it.
@@ -99,7 +115,7 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Setting) -> np.ndarray
     return np.interp(np.arange(COUNTS), low + np.arange(level.size), level)
 
 
-def _grey(frame: Layers, curve: np.ndarray, setting: Setting) -> np.ndarray:
+def _grey(frame: Layers, curve: np.ndarray, setting: Flir) -> np.ndarray:
     """The background takes the curve, squeezed inside the detail headroom; detail
     goes on top at the curve's slope there, times DDE.
     """
@@ -118,16 +134,19 @@ class Agc:
     time as a thermal camera damps its AGC, so a sequence does not flicker.
 
     A still is a sequence of one. Without a step between frames, each frame takes its
-    own curve.
+    own curve. CLAHE takes each frame on its own.
     """
 
-    def __init__(self, setting: Setting, step_s: float = math.inf) -> None:
+    def __init__(self, setting: Toning, step_s: float = math.inf) -> None:
         self._setting = setting
-        self._keep = math.exp(-step_s / setting.tau_s)
+        if isinstance(setting, Flir):
+            self._keep = math.exp(-step_s / setting.tau_s)
         self._curve: np.ndarray | None = None
 
     def __call__(self, t_k: np.ndarray) -> np.ndarray:
         """The next frame, `t_k`, in 8-bit grey."""
+        if isinstance(self._setting, Clahe):
+            return _clahe(t_k, self._setting)
         frame = _layers(t_k, self._setting)
         curve = _transfer([frame], self._setting)
         if self._curve is not None:

@@ -7,13 +7,14 @@ import cv2
 import numpy as np
 import pytest
 
-from seascape.config import PRESETS, Agc, Camera
+from seascape.config import PRESETS, Agc, Camera, Clahe
 from seascape.outputs import agc
 
-# What a scenario gets: the factory default and every preset.
+# What a scenario gets: the factory default and every preset of FLIR's.
 SHIPPED = {"factory": Agc()} | {
     path.stem: Agc.model_validate(tomllib.loads(path.read_text()))
     for path in sorted((PRESETS / "agc").glob("*.toml"))
+    if path.stem != "clahe"
 }
 shipped = pytest.mark.parametrize("setting", SHIPPED.values(), ids=SHIPPED.keys())
 
@@ -142,6 +143,28 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     for _ in range(200):
         tone(after)
     assert tone(after).tolist() == agc.Agc(setting)(after).tolist()
+
+
+def test_clahe_gives_each_tile_its_own_curve() -> None:
+    """290 K is the hottest of the tiles at the bottom left and the coldest of those at
+    the top right.
+    """
+    up = np.linspace(0.0, 10.0, 256)[:, None]
+    t_k = np.where(np.arange(256) < 128, 280.0 + up, 290.0 + up)
+    grey = agc.Agc(Clahe(kind="clahe", tile_px=128))(t_k).astype(int)
+    assert (grey.min(), grey.max()) == (0, 255)
+    assert grey[-1, 0] > grey[0, -1] + 50
+
+
+def test_cameras_toned_together_share_a_curve_but_under_clahe() -> None:
+    warm, cold = column(290.0, 300.0), column(270.0, 290.0)
+    setting = Agc(information_based=False)
+    a, b = agc.together([warm, cold], setting)
+    assert a[0] == b[1]
+    clahe = Clahe(kind="clahe")
+    a, b = agc.together([warm, cold], clahe)
+    assert a.tolist() == agc.Agc(clahe)(warm).tolist()
+    assert b.tolist() == agc.Agc(clahe)(cold).tolist()
 
 
 def test_an_eo_camera_takes_no_agc() -> None:

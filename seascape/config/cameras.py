@@ -193,6 +193,32 @@ class Agc(Model):
     )
 
 
+class Clahe(Model):
+    """Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,
+    1994, ch. VIII.5), as OpenCV runs it on the 16-bit counts, then stretched over
+    0-255: how a host makes 8-bit grey of a camera's raw stream. Each tile takes its own
+    curve, so a temperature is not one grey over the frame.
+    """
+
+    kind: Literal["clahe"] = Field(description="In place of FLIR's AGC.")
+    # The OpenCV documentation's default is 40, for 8-bit images; the host's own is 4.
+    clip: float = Field(
+        default=4.0,
+        gt=0.0,
+        description="The most pixels one count takes, over a tile's mean per count.",
+    )
+    tile_px: int = Field(
+        default=160,
+        gt=0,
+        description="The width of a tile, rounded to fit the frame's longer side a "
+        "whole number of times; its height splits the frame as many times.",
+    )
+
+
+# What turns a thermal frame into grey.
+type Toning = Agc | Clahe
+
+
 class Processing(Model):
     """The camera's ISP. All but exposure_ev and tone need a sensor."""
 
@@ -264,7 +290,7 @@ class Camera(Model):
     lens: Lens = Field(default_factory=Lens)
     processing: Processing = Field(default_factory=Processing)
     microbolometer: Microbolometer = Field(default_factory=Microbolometer)
-    agc: Agc = Field(
+    agc: Toning = Field(
         default_factory=Agc,
         description="How an ir jpg, and the montage, panorama and video of an ir "
         "png, turn temperature into grey.",

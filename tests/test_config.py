@@ -16,7 +16,9 @@ from seascape.assets import manifest, skies
 from seascape.config import (
     BANDS,
     PRESETS,
+    Agc,
     Camera,
+    Clahe,
     Crop,
     Farm,
     Microbolometer,
@@ -447,7 +449,14 @@ def test_an_agc_preset_takes_overrides() -> None:
         BASELINE, ['rigs.bow.cameras.ir.agc = { preset = "night", max_gain = 2.0 }']
     )
     (setting,) = [m.camera.agc for m in scenario.mounts if m.name == "bow_ir"]
-    assert (setting.smoothing, setting.max_gain) == (5000.0, 2.0)
+    night = tomllib.loads((PRESETS / "agc" / "night.toml").read_text())
+    assert setting == Agc(**night | {"max_gain": 2.0})
+
+
+def test_a_camera_takes_clahe_in_place_of_flirs_agc() -> None:
+    scenario = load(BASELINE, ['rigs.bow.cameras.ir.agc = { preset = "clahe" }'])
+    (setting,) = [m.camera.agc for m in scenario.mounts if m.name == "bow_ir"]
+    assert setting == Clahe(kind="clahe")
 
 
 @pytest.mark.parametrize("stops", [-127.0, 127.0])
