@@ -482,7 +482,7 @@ def choppy() -> Scenario:
 
 @pytest.mark.parametrize(
     ("across_m", "shown"),
-    [pytest.param(0.1, 0.5, id="fine"), pytest.param(0.2, 0.2, id="coarse")],
+    [pytest.param(0.1, 0.65, id="fine"), pytest.param(0.2, 0.3, id="coarse")],
 )
 def test_the_roughness_takes_the_slope_the_mesh_is_too_coarse_to_show(
     choppy: Scenario, across_m: float, shown: float
@@ -508,13 +508,13 @@ def test_the_roughness_takes_the_slope_the_mesh_is_too_coarse_to_show(
     )
     rendered = np.square(facets[:2] / facets[2]).sum(axis=0).mean()
     assert rendered == pytest.approx(expected, rel=0.1)
-    assert expected < 2 * shown * whole, "a mesh this coarse must lose slope"
+    assert expected < shown * whole, "a mesh this coarse must lose slope"
 
 
 def test_a_grazing_view_keeps_the_waves_its_pixel_is_narrower_than() -> None:
     """2 deg down from a small boat's 5 m, a pixel is 10 cm wide and 3 m long. The
     front of each short wave hides the next, so the frame shows the slopes of the
-    displaced surface; faded by the pixel's length, most would be gone.
+    waves half a metre and longer; faded by the pixel's length, most would be gone.
     """
     scene.build(SCENARIO, "ir")
     height_m, down, fov, px = 5.0, math.radians(2.0), math.radians(4.0), (96, 24)
@@ -533,7 +533,8 @@ def test_a_grazing_view_keeps_the_waves_its_pixel_is_narrower_than() -> None:
     ahead = turn @ np.stack([across, up, -np.ones_like(up)]).reshape(3, -1)
     ahead /= np.linalg.norm(ahead, axis=0)
     wide_m = height_m / math.sin(down) * fov / px[0]
-    tall, _ = sea.displaced((SCENARIO.wind_waves(), SCENARIO.swell_waves()))
+    field = SCENARIO.wind_waves() + SCENARIO.swell_waves()
+    tall = tuple(w for w in field if 2 * math.pi / w.k_rad_m >= 0.5)
     shape = gerstner.filtered(tall, wide_m, diced_mesh().faded)
     eye = np.repeat([[0.0], [0.0], [height_m]], ahead.shape[1], axis=1)
     *rest, met = gerstner.hit(shape, eye, ahead, 0.0, 0.05)

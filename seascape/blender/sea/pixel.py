@@ -32,6 +32,9 @@ class _Pixel(NamedTuple):
 def _pixel_width(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     """A pixel's width at the surface, of the scene's perspective camera at the render's
     resolution, Resolution % included.
+
+    Limitation: the frame's angle over its width. A wide pinhole's centre pixel is
+    wider, tan(a / 2) / (a / 2) times: 1.05 at 45 degrees, 1.15 at 70.
     """
     camera = tree.nodes.new("ShaderNodeCameraData")
     across = scalar(tree, "MULTIPLY", camera.outputs["View Distance"], 0.0)

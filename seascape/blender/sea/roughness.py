@@ -204,7 +204,7 @@ def _unresolved(
             )
             axes = [(up - shown_up, cross - shown_cross) for up, cross in axes]
         along, across = (
-            ((up - cross).madd(on_up, cross) * 2.0).op("MAXIMUM", 0.0).socket
+            ((up - cross).madd(on_up, cross) * 2.0).socket
             for (up, cross), on_up in zip(axes, (cos2, 1.0 - cos2), strict=True)
         )
         return along, across

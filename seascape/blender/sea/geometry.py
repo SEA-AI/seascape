@@ -60,6 +60,14 @@ def sea_reach_m(scenario: Scenario) -> float:
     return SEA_MARGIN * horizon_m(height_m, scenario.sea.refraction_k) + run_m
 
 
+def _diced_rad(view: View) -> float:
+    """How far round a camera the sea is diced finely. Cycles coarsens what a pinhole
+    leaves off-screen; a fisheye has no off-screen.
+    """
+    fisheye = view.mount.camera.lens.fisheye is not None
+    return 2 * math.pi if fisheye else view.angle_x_rad
+
+
 def mesh(views: Sequence[View], reach_m: float) -> Mesh:
     """The mesh the sea's longer waves move: as fine as `MESH_BUDGET` lets every camera
     have it.
@@ -68,7 +76,7 @@ def mesh(views: Sequence[View], reach_m: float) -> Mesh:
         views: The cameras' angles and pixels.
         reach_m: Half the grid's width, whose cells are halved down to the edge.
     """
-    heaviest = max((v.angle_x_rad / v.pixel_rad**2 for v in views), default=0.0)
+    heaviest = max((_diced_rad(v) / v.pixel_rad**2 for v in views), default=0.0)
     cell_m = 2 * reach_m / SEA_CELLS
     return Mesh(
         shortest_m=DISPLACED_MIN_M,
