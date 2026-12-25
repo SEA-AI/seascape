@@ -351,11 +351,6 @@ class Sky(Model):
         return float(east), float(north), float(up)
 
 
-# Judgement: the places for trees on an island, were none of it eroded. About one in
-# four holds one, and Cycles takes 1.9 GB per million.
-PLACES_MAX = 6e6
-
-
 class Land(Model):
     """An island, or a coast when it is wider than the view.
 
@@ -393,16 +388,10 @@ class Land(Model):
         description="Share under forest of its ground clear of the sea's spray.",
     )
 
-    @model_validator(mode="after")
-    def _forest_fits_in_memory(self) -> "Land":
-        spacing_m = trees.SPACING * self.tree_height_m
-        places = self.forest_m2 / spacing_m**2
-        if places > PLACES_MAX:
-            raise ValueError(
-                f"the forest has room for {places:.1e} trees, over {PLACES_MAX:.0e}: "
-                "take less width_m, depth_m or tree_cover, or taller trees"
-            )
-        return self
+    @property
+    def tree_places(self) -> float:
+        """The places for trees in its forest, were none of it eroded."""
+        return self.forest_m2 / (trees.SPACING * self.tree_height_m) ** 2
 
     @property
     def forest_m2(self) -> float:
