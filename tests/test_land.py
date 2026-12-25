@@ -41,11 +41,9 @@ def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> 
 @pytest.mark.parametrize("species", trees.SPECIES)
 def test_a_crown_is_lit_from_outside(species: str) -> None:
     tree = trees.conifer(trees.SPECIES[species], np.random.default_rng(0))
-    out, facing = (
-        tree.points[tree.faces[-5000:, 0]],
-        tree.normals[tree.faces[-5000:, 0]],
-    )
-    away = (out[:, :2] * facing[:, :2]).sum(axis=1) > 0.0
+    sprays = tree.faces[-trees.SPRAYS :, 0]
+    out, facing = tree.points[sprays, :2], tree.normals[sprays, :2]
+    away = (out * facing).sum(axis=1) > 0.0
     # A spray's corner can hang past the trunk, and its needles stray.
     assert away.mean() > 0.9
     assert tree.points[:, 2].max() == pytest.approx(1.0, abs=0.02)
