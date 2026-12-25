@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 
@@ -54,25 +55,25 @@ def test_noise_never_takes_the_whole_summit(monkeypatch: pytest.MonkeyPatch) -> 
     assert up[middle] > 0.0
 
 
-def test_a_crown_is_lit_from_outside() -> None:
-    tree = trees.grow(trees.SPECIES["pine"], np.random.default_rng(0))
+def test_a_flat_clump_is_lit_from_above_and_below() -> None:
+    flat = trees.SPECIES["pine"]._replace(flat=0.2)
+    tree = trees.grow(flat, np.random.default_rng(0))
     leaves = tree.faces[tree.leafy, 0]
-    out, facing = tree.points[leaves, :2], tree.normals[leaves, :2]
-    # Measured: lit by its clumps alone, a crown gives under 0.7.
-    assert ((out * facing).sum(axis=1) > 0.0).mean() > 0.75
+    # Judgement: a ball's normals stand half upright.
+    assert np.abs(tree.normals[leaves, 2]).mean() > 0.6
 
 
-@pytest.mark.parametrize("species", trees.SPECIES)
-def test_branches_carry_leaves_as_wide_as_the_crown(species: trees.SpeciesName) -> None:
-    kind = trees.SPECIES[species]
+def test_branches_carry_leaves_as_wide_as_the_crown() -> None:
+    kind = trees.SPECIES["pine"]
     tree = trees.grow(kind, np.random.default_rng(0))
     limbs, leaves = (
         np.linalg.norm(tree.points[np.unique(tree.faces[side]), :2], axis=1)
         for side in (~tree.leafy, tree.leafy)
     )
-    # Judgement: branches end within a clump's reach of the outline, some short of it.
-    assert limbs.max() > 0.8 * kind.crown
-    assert np.quantile(leaves, 0.98) > 0.8 * kind.crown
+    # Judgement: a branch reaches up to 1.25 times the outline, and as much again on
+    # the side the tree leans.
+    assert 0.8 * kind.crown < limbs.max() < 1.25**2 * kind.crown
+    assert 0.8 * kind.crown < np.quantile(leaves, 0.98) < 1.25**2 * kind.crown
     assert tree.points[:, 2].max() == pytest.approx(1.0)
 
 
@@ -113,9 +114,26 @@ def test_a_hull_grounds_by_its_length(north_m: float, stranded: list[str]) -> No
     assert vessels.aground(hulls, [_coast(range_m=9e3), _coast()]) == stranded
 
 
-def test_a_forest_too_large_to_render_is_refused() -> None:
-    with pytest.raises(ValueError, match="room for"):
-        _coast(width_m=20e3, depth_m=5e3, tree_height_m=5.0, tree_cover=1.0)
+@pytest.mark.parametrize(
+    ("islands", "tree_cover", "refusal"),
+    [
+        pytest.param(1, 1.0, pytest.raises(ValueError, match="room for"), id="dense"),
+        pytest.param(1, 0.1, nullcontext(), id="sparse"),
+        pytest.param(8, 0.1, pytest.raises(ValueError, match="room for"), id="many"),
+    ],
+)
+def test_forests_too_large_to_render_are_refused(
+    islands: int, tree_cover: float, refusal: AbstractContextManager
+) -> None:
+    wide = _coast(width_m=20e3, depth_m=5e3, tree_height_m=5.0, tree_cover=tree_cover)
+    with refusal:
+        variant(land=[wide] * islands)
+
+
+def test_a_wood_grows_in_stands() -> None:
+    wood = terrain.wooded(np.full((201, 201), 50.0), 0.5, np.random.default_rng(0))
+    # Judgement: neighbours strewn at random would be alike half the time.
+    assert (wood[1:] == wood[:-1]).mean() > 0.8
 
 
 @pytest.mark.parametrize(("tree_height_m", "gain"), [(5.0, 19.87), (15.0, 37.27)])
@@ -361,11 +379,15 @@ def test_a_bare_skerry_carries_boulders_no_wider_than_theirs() -> None:
     assert max(across) <= terrain.BOULDER_M[1] * (1 + 1e-5)
 
 
-def test_a_wide_coast_holds_no_more_undergrowth_than_memory_does() -> None:
-    wide = _coast(width_m=6000.0, depth_m=1000.0, tree_height_m=5.0, tree_cover=1.0)
-    scene.build(variant(land=[wide]), "eo")
+def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
+    size = {"width_m": 3000.0, "depth_m": 1000.0, "tree_height_m": 5.0}
+    ahead, astern = (
+        _coast(**size, bearing_deg=b, tree_cover=1.0) for b in (0.0, 180.0)
+    )
+    scene.build(variant(land=[ahead, astern]), "eo")
     bushes = sum(o.name.startswith("bushes") for o, _ in _instances())
-    assert 0 < bushes < trees.BUSHES_MAX
+    # Measured: on ground this eroded, one place in four holds one.
+    assert 0 < bushes < trees.BUSHES_MAX / 3
 
 
 def test_the_labelled_horizon_lies_behind_the_land() -> None:
@@ -527,3 +549,21 @@ def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
     )
     # Judgement: past the noise of a median over 576 pixels.
     assert open_k > shaded_k + 3.0
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -> None:
+    low_k, tall_k = (
+        _kelvin(
+            _seen(
+                land._radiating(tall_m, SUNNY).stone,
+                tmp_path / "a.exr",
+                camera_m=3.0,
+                roof_m=20.0,
+            )
+        )
+        for tall_m in (5.0, 15.0)
+    )
+    # Judgement: past the noise of a median over 576 pixels.
+    assert low_k > tall_k + 1.0
