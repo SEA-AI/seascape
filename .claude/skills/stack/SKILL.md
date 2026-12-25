@@ -1,6 +1,6 @@
 ---
 name: stack
-description: Gives this repo's idiom for Python, numpy and image arrays, pydantic models, bpy node trees and datablocks, and the CLI; not PR stacks, which are `gh-stack`'s. Use before writing or changing such code, even mid-task; it overrides general Python guidance where they differ. `review-pr` runs it as one reviewer. Whether code should exist and where it lives is `architecture`'s, its comments `prose`'s, its tests `tests`'.
+description: Gives this repo's idiom for Python, numpy and image arrays, pydantic models, bpy node trees and datablocks, and the CLI; not PR stacks, which are `gh-stack`'s. Use before writing or changing such code, even mid-task; it overrides general Python guidance where they differ. Whether code should exist and where it lives is `architecture`'s, its comments `prose`'s, its tests `tests`'.
 ---
 
 # Stack
