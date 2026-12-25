@@ -34,4 +34,4 @@ Edit and push only when handing over a PR you wrote, or when asked to fix; until
 
 - For each finding but a keep, apply its Fix or give a one-line reason a reader can check for rejecting it.
 - Run the tests the fixes touch, then push with the `gh-stack` skill (`gh skill install github/gh-stack`).
-- After a fix that changes code, run only correctness and tests again, on the final diff.
+- After a fix that changes code, run only correctness and tests again, on the final diff, and frames when the fix meets its condition.
