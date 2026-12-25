@@ -1,7 +1,6 @@
 #:schema ../schema/scenario.json
 
-# A Sentry off a wooded coast on a clear, calm spring day, its thermal frames in the grey
-# a host makes of the raw stream.
+# A Sentry off a wooded coast on a clear, calm spring day.
 extends = "open-sea.toml"
 
 [rigs.bow]

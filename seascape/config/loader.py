@@ -395,8 +395,8 @@ def load(
     return instantiate(resolve(path, overrides, files=files))
 
 
-# Judgement: enough redraws that a variant whose hulls meet rarely runs out of seeds.
-# Seeds `render --variants` tries per variant before it gives up on hulls that meet.
+# Judgement: enough redraws that a variant rarely runs out of seeds.
+# Seeds `render --variants` tries per variant before it gives up.
 TRIES_PER_VARIANT = 10
 
 

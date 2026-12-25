@@ -15,8 +15,10 @@ CENTIKELVIN = 100
 COUNTS = np.iinfo(np.uint16).max + 1
 # Judgement: FLIR publishes no spatial extent for the Boson's detail filter.
 SMOOTHING_PX = 5
-# SEA.AI's own pipeline, for the frames it records in 16-bit. OpenCV rounds the clip to
-# whole pixels a count: on a 640 x 512 frame 4 is 1, and so is all under 6.5.
+# Measured: SEA.AI's own settings for the frames it records in 16-bit, which rebuild the
+# 8-bit of 27 recorded Boson frames to a mean error under 3 grey levels. OpenCV
+# truncates the clip to whole pixels a count, at least 1: on a 640 x 512 frame 4 acts as
+# 1, and so does all under 6.4.
 CLAHE_CLIP, CLAHE_TILE_PX = 4.0, 160
 
 
@@ -37,24 +39,6 @@ def kelvin(path: Path) -> np.ndarray | None:
 
 
 type Layers = tuple[np.ndarray, np.ndarray | None]
-
-
-def transfer(frames: Sequence[np.ndarray], setting: Flir) -> np.ndarray:
-    """The grey of every 16-bit count, for these frames together."""
-    return _transfer([_layers(t_k, setting) for t_k in frames], setting)
-
-
-def grey(t_k: np.ndarray, curve: np.ndarray, setting: Flir) -> np.ndarray:
-    """8-bit grey through a `transfer` curve."""
-    return _grey(_layers(t_k, setting), curve, setting)
-
-
-def together(frames: Sequence[np.ndarray], setting: Toning) -> list[np.ndarray]:
-    """Frames of one moment in 8-bit grey, through one curve where `setting` has one."""
-    if isinstance(setting, Clahe):
-        return [_clahe(t_k) for t_k in frames]
-    curve = transfer(frames, setting)
-    return [grey(t_k, curve, setting) for t_k in frames]
 
 
 def _clahe(t_k: np.ndarray) -> np.ndarray:
@@ -133,6 +117,27 @@ def _grey(frame: Layers, curve: np.ndarray, setting: Flir) -> np.ndarray:
     return np.rint(np.clip(background + detail, 0, 255)).astype(np.uint8)
 
 
+class _Flir:
+    """FLIR's AGC, its curve damped from one call to the next."""
+
+    def __init__(self, setting: Flir, step_s: float) -> None:
+        self._setting = setting
+        self._keep = math.exp(-step_s / setting.tau_s)
+        self._curve: np.ndarray | None = None
+
+    def __call__(self, frames: Sequence[np.ndarray]) -> list[np.ndarray]:
+        split = [_layers(t_k, self._setting) for t_k in frames]
+        curve = _transfer(split, self._setting)
+        if self._curve is not None:
+            curve = self._keep * self._curve + (1 - self._keep) * curve
+        self._curve = curve
+        return [_grey(frame, curve, self._setting) for frame in split]
+
+
+def _each_by_clahe(frames: Sequence[np.ndarray]) -> list[np.ndarray]:
+    return [_clahe(t_k) for t_k in frames]
+
+
 class Agc:
     """8-bit grey from one camera's frames in order, its transfer curve damped over
     time as a thermal camera damps its AGC, so a sequence does not flicker.
@@ -142,19 +147,17 @@ class Agc:
     """
 
     def __init__(self, setting: Toning, step_s: float = math.inf) -> None:
-        self._setting = setting
-        self._keep = (
-            0.0 if isinstance(setting, Clahe) else math.exp(-step_s / setting.tau_s)
+        self._tone = (
+            _each_by_clahe if isinstance(setting, Clahe) else _Flir(setting, step_s)
         )
-        self._curve: np.ndarray | None = None
 
     def __call__(self, t_k: np.ndarray) -> np.ndarray:
         """The next frame, `t_k`, in 8-bit grey."""
-        if isinstance(self._setting, Clahe):
-            return _clahe(t_k)
-        frame = _layers(t_k, self._setting)
-        curve = _transfer([frame], self._setting)
-        if self._curve is not None:
-            curve = self._keep * self._curve + (1 - self._keep) * curve
-        self._curve = curve
-        return _grey(frame, curve, self._setting)
+        (grey,) = self.together([t_k])
+        return grey
+
+    def together(self, frames: Sequence[np.ndarray]) -> list[np.ndarray]:
+        """Frames of the next moment in 8-bit grey, through one curve where the AGC has
+        one.
+        """
+        return self._tone(frames)
