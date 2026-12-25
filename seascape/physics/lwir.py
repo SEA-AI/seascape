@@ -74,6 +74,11 @@ MOR_PER_VIS = math.log(20) / math.log(50)
 # WMO's fog: a visibility under 1 km (WMO No. 8, 2018).
 FOG_KM = 1.0
 
+# LOWTRAN 7's IHAZE 4 and 1: the sea's salt droplets, or finer dust and soluble
+# particles off the land.
+type Haze = Literal["maritime", "rural"]
+HAZE: Haze = "maritime"
+
 
 # Judgement: the thermal window the `data/lowtran_*.csv` tables are summed over, so the
 # tables and the curves integrate one band.
@@ -595,17 +600,19 @@ def haze_depth(
     elev_rad: npt.ArrayLike,
     visibility_km: float | None,
     atmosphere: Atmosphere = ATMOSPHERE,
+    haze: Haze = HAZE,
 ) -> FloatArray:
-    """The maritime haze's optical depth looking up, linear in 1 / visibility, which is
-    how LOWTRAN scales it.
+    """The haze's optical depth looking up, linear in 1 / visibility, which is how
+    LOWTRAN scales it.
 
     Args:
         elev_rad: Elevation of the line of sight.
         visibility_km: Meteorological optical range; None is no aerosol. Under the
             table's shortest the depth holds.
         atmosphere: The model atmosphere whose tables are read.
+        haze: The aerosol.
     """
-    elev, inverse, depth = _depth_table(_HAZE_CSV)[atmosphere]
+    elev, inverse, depth = _depth_table(_HAZE_CSV, haze)[atmosphere]
     x = 0.0 if visibility_km is None else min(1 / visibility_km, inverse[-1])
     column = np.array([np.interp(x, inverse, row) for row in depth])
     return np.interp(np.asarray(elev_rad, dtype=np.float64), np.radians(elev), column)
@@ -613,14 +620,17 @@ def haze_depth(
 
 @functools.cache
 def _depth_table(
-    csv: str,
+    csv: str, haze: Haze
 ) -> dict[str, tuple[FloatArray, FloatArray, FloatArray]]:
-    """Per profile of a LOWTRAN transmittance table: (its first column, 1 / visibility
-    km with 0 for no aerosol, optical depth), the optical depth shaped (rows,
-    visibility) and the visibilities ascending.
+    """Per profile of a LOWTRAN transmittance table under `haze`: (its first column,
+    1 / visibility km with 0 for no aerosol, optical depth), the optical depth shaped
+    (rows, visibility) and the visibilities ascending.
     """
-    columns = header(csv)[1:]
-    # "vis_2km" is maritime haze and "fog_1km" advection fog, on one axis.
+    # "maritime_2km" is haze and "fog_1km" advection fog, on one axis.
+    names = header(csv)[1:]
+    kinds = ("none", haze, "fog")
+    kept = [i for i, c in enumerate(names) if c.partition("_")[0] in kinds]
+    columns = [names[i] for i in kept]
     km = [c.partition("_")[2].removesuffix("km") for c in columns]
     mor_km = [float(k) * MOR_PER_VIS if k else math.inf for k in km]  # "none" has no km
     inverse = 1 / np.array(mor_km)
@@ -634,7 +644,7 @@ def _depth_table(
     tables = {}
     for name, rows in _by_profile(csv).items():
         # An opaque cell is as deep as a float goes.
-        depth = -np.log(np.maximum(rows[:, 1:], np.finfo(np.float64).tiny))
+        depth = -np.log(np.maximum(rows[:, 1:][:, kept], np.finfo(np.float64).tiny))
         if fogs:
             clear = depth[:, columns.index("none")]
             drops = (depth[:, thinnest] - clear) * inverse[-1] / inverse[thinnest]
@@ -648,16 +658,17 @@ def path_optical_depth(
     range_m: npt.ArrayLike,
     visibility_km: float | None,
     atmosphere: Atmosphere = ATMOSPHERE,
+    haze: Haze = HAZE,
 ) -> FloatArray:
     """-ln of the band transmittance along a horizontal path near the sea.
 
     Linear in 1 / visibility, which is how aerosol extinction scales, and in log range.
-    The aerosol is the table's maritime haze, then advection fog, whose drops take LWIR
-    about as fast as visible light. A visibility below the table's shortest is held at
-    it. Short of the table it follows the power law of its first two rows: band depth
-    grows as a power of the path, not linearly, while the strongest lines saturate.
+    The aerosol is `haze`, then advection fog, whose drops take LWIR about as fast as
+    visible light. A visibility below the table's shortest is held at it. Short of the
+    table it follows the power law of its first two rows: band depth grows as a power of
+    the path, not linearly, while the strongest lines saturate.
     """
-    ranges, inverse, depth = _depth_table(_PATH_CSV)[atmosphere]
+    ranges, inverse, depth = _depth_table(_PATH_CSV, haze)[atmosphere]
     x = 0.0 if visibility_km is None else 1 / visibility_km
     x = float(np.clip(x, inverse[0], inverse[-1]))
     at = np.array([np.interp(x, inverse, row) for row in depth])
