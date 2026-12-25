@@ -147,13 +147,13 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
 
 def test_clahe_gives_each_tile_its_own_curve() -> None:
     """290 K is the hottest of the tiles at the bottom left and the coldest of those at
-    the top right.
+    the top right. One curve over the frame would give it one grey.
     """
-    up = np.linspace(0.0, 10.0, 256)[:, None]
-    t_k = np.where(np.arange(256) < 128, 280.0 + up, 290.0 + up)
-    grey = agc.Agc(Clahe(kind="clahe", tile_px=128))(t_k).astype(int)
+    up = np.linspace(0.0, 10.0, 512)[:, None]
+    t_k = np.where(np.arange(640) < 320, 280.0 + up, 290.0 + up)
+    grey = agc.Agc(Clahe(kind="clahe"))(t_k).astype(int)
     assert (grey.min(), grey.max()) == (0, 255)
-    assert grey[-1, 0] > grey[0, -1] + 50
+    assert grey[-1, 0] > grey[0, -1] + 10
 
 
 def test_cameras_toned_together_share_a_curve_but_under_clahe() -> None:

@@ -2,7 +2,7 @@
   "$defs": {
     "Agc": {
       "additionalProperties": false,
-      "description": "FLIR's AGC: one equalisation, with or without its information-based mode, and\na share of linear ramp. Defaults are a Boson+'s factory settings, Product\nDatasheet 102-2013-45 Rev 100 \u00a76.8; the presets in `presets/agc` are FLIR's for its\nBoson-based M364C LR.",
+      "description": "FLIR's AGC: one equalisation, with or without its information-based mode, and\na share of linear ramp. Defaults are a Boson+'s factory settings, Product\nDatasheet 102-2013-45 Rev 100 \u00a76.8; the presets in `presets/agc`, but\n`clahe`, are FLIR's for its Boson-based M364C LR.",
       "properties": {
         "information_based": {
           "title": "Information Based",
@@ -544,7 +544,7 @@
     },
     "Clahe": {
       "additionalProperties": false,
-      "description": "Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,\n1994, ch. VIII.5), as OpenCV runs it on the 16-bit counts, then stretched over\n0-255: how a host makes 8-bit grey of a camera's raw stream. Each tile takes its own\ncurve, so a temperature is not one grey over the frame.",
+      "description": "Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,\n1994, ch. VIII.5) of the raw counts, as a recorder that keeps them makes its 8-bit.\nEach tile takes its own curve, so a temperature is not one grey over the frame.",
       "properties": {
         "kind": {
           "title": "Kind",
@@ -553,58 +553,6 @@
             {
               "const": "clahe",
               "type": "string"
-            },
-            {
-              "$ref": "#/$defs/Uniform"
-            },
-            {
-              "$ref": "#/$defs/LogUniform"
-            },
-            {
-              "$ref": "#/$defs/Triangular"
-            },
-            {
-              "$ref": "#/$defs/Integer"
-            },
-            {
-              "$ref": "#/$defs/Choice"
-            }
-          ]
-        },
-        "clip": {
-          "title": "Clip",
-          "description": "The most pixels one count takes, over a tile's mean per count.",
-          "default": 4.0,
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0.0,
-              "type": "number"
-            },
-            {
-              "$ref": "#/$defs/Uniform"
-            },
-            {
-              "$ref": "#/$defs/LogUniform"
-            },
-            {
-              "$ref": "#/$defs/Triangular"
-            },
-            {
-              "$ref": "#/$defs/Integer"
-            },
-            {
-              "$ref": "#/$defs/Choice"
-            }
-          ]
-        },
-        "tile_px": {
-          "title": "Tile Px",
-          "description": "The width of a tile, rounded to fit the frame's longer side a whole number of times; its height splits the frame as many times.",
-          "default": 160,
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "type": "integer"
             },
             {
               "$ref": "#/$defs/Uniform"
@@ -4814,7 +4762,7 @@
       "type": "string"
     },
     "Toning": {
-      "anyOf": [
+      "oneOf": [
         {
           "$ref": "#/$defs/Agc"
         },

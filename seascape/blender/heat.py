@@ -176,12 +176,12 @@ def canopy_skin(
     normal: bpy.types.NodeSocket,
     zone: thermal.Zone,
     heat: Heat,
-    open_sky: Operand = 1.0,
+    name: str,
 ) -> bpy.types.NodeSocket:
-    """A forest's skin: `zone` at its heat balance, scattering the sky it does not
-    emit. It settles by the sun its `normal` meets, times `open_sky`.
+    """A forest's skin: `zone` at its heat balance under the sun its `normal` meets,
+    scattering the sky it does not emit. Its own shade is in its absorptance.
     """
-    emission = _emission(tree, zone, heat, tree.name, normal, open_sky)
+    emission = _emission(tree, zone, heat, name, normal)
     return _reflecting(tree, emission, zone.emissivity, None)
 
 
@@ -190,10 +190,10 @@ def ground_skin(
     normal: bpy.types.NodeSocket,
     zone: thermal.Zone,
     heat: Heat,
+    name: str,
 ) -> bpy.types.NodeSocket:
     """`canopy_skin` for ground, less the share of the sky what stands on it hides: over
-    the hours the ground takes to settle, the sun crosses that sky. A canopy's own
-    shade is in its absorptance.
+    the hours the ground takes to settle, the sun crosses that sky.
     """
     sky = node(
         tree,
@@ -201,7 +201,8 @@ def ground_skin(
         {"Normal": normal, "Distance": SHADE_M},
         samples=1,
     )
-    return canopy_skin(tree, normal, zone, heat, sky.outputs["AO"])
+    emission = _emission(tree, zone, heat, name, normal, sky.outputs["AO"])
+    return _reflecting(tree, emission, zone.emissivity, None)
 
 
 def _emission(

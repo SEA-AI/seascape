@@ -15,6 +15,9 @@ CENTIKELVIN = 100
 COUNTS = np.iinfo(np.uint16).max + 1
 # Judgement: FLIR publishes no spatial extent for the Boson's detail filter.
 SMOOTHING_PX = 5
+# SEA.AI's own pipeline, for the frames it records in 16-bit. OpenCV rounds the clip to
+# whole pixels a count: on a 640 x 512 frame 4 is 1, and so is all under 6.5.
+CLAHE_CLIP, CLAHE_TILE_PX = 4.0, 160
 
 
 def counts(t_k: np.ndarray) -> np.ndarray:
@@ -49,14 +52,14 @@ def grey(t_k: np.ndarray, curve: np.ndarray, setting: Flir) -> np.ndarray:
 def together(frames: Sequence[np.ndarray], setting: Toning) -> list[np.ndarray]:
     """Frames of one moment in 8-bit grey, through one curve where `setting` has one."""
     if isinstance(setting, Clahe):
-        return [_clahe(t_k, setting) for t_k in frames]
+        return [_clahe(t_k) for t_k in frames]
     curve = transfer(frames, setting)
     return [grey(t_k, curve, setting) for t_k in frames]
 
 
-def _clahe(t_k: np.ndarray, setting: Clahe) -> np.ndarray:
-    tiles = max(1, round(max(t_k.shape) / setting.tile_px))
-    equalised = cv2.createCLAHE(setting.clip, (tiles, tiles)).apply(counts(t_k))
+def _clahe(t_k: np.ndarray) -> np.ndarray:
+    tiles = max(1, round(max(t_k.shape) / CLAHE_TILE_PX))
+    equalised = cv2.createCLAHE(CLAHE_CLIP, (tiles, tiles)).apply(counts(t_k))
     stretched = np.zeros(t_k.shape, np.uint8)
     return cv2.normalize(equalised, stretched, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
 
@@ -139,14 +142,15 @@ class Agc:
 
     def __init__(self, setting: Toning, step_s: float = math.inf) -> None:
         self._setting = setting
-        if isinstance(setting, Flir):
-            self._keep = math.exp(-step_s / setting.tau_s)
+        self._keep = (
+            0.0 if isinstance(setting, Clahe) else math.exp(-step_s / setting.tau_s)
+        )
         self._curve: np.ndarray | None = None
 
     def __call__(self, t_k: np.ndarray) -> np.ndarray:
         """The next frame, `t_k`, in 8-bit grey."""
         if isinstance(self._setting, Clahe):
-            return _clahe(t_k, self._setting)
+            return _clahe(t_k)
         frame = _layers(t_k, self._setting)
         curve = _transfer([frame], self._setting)
         if self._curve is not None:

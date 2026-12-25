@@ -65,7 +65,7 @@ An LWIR jpg is what a thermal camera shows: 8-bit grey through the camera's `agc
 
 The AGC defaults to a FLIR Boson+'s factory settings, information-based equalisation: detail takes the greys a smooth sea or sky would. `agc = { preset = "night" }` takes one of FLIR's presets for its Boson-based M364C LR (`day`, `night`, `high_contrast`, `dock`); a field beside it, set or drawn, overrides the preset. `information_based = false` is plain plateau equalisation, and `linear_fraction = 1` a linear stretch, which leaves a frame with a hot exhaust a few greys.
 
-`agc = { preset = "clahe" }` replaces it with what a host makes of the camera's raw 16-bit stream: OpenCV's CLAHE, stretched over 0-255. Take it when the frames stand in for ones made that way. Its curve changes from tile to tile, so a panorama shows its seams.
+`agc = { preset = "clahe" }` replaces it with what a host makes of the camera's raw 16-bit stream: OpenCV's CLAHE, stretched over 0-255. Take it when the frames stand in for ones made that way. Its curve changes from tile to tile and frame to frame, so a panorama shows its seams and a clip can flicker.
 
 `seascape montage` lays a render out for review, one row per band, each frame captioned with its camera. It reads the images already written, so it needs no Blender and a layout can be redone without re-rendering:
 

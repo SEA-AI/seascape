@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from mathutils import Matrix
 
-from seascape.blender import blend, heat, scene, vessels
+from seascape.blender import blend, heat, land, scene, vessels
 from seascape.config import Land
 from seascape.outputs.labels import horizon_px
-from seascape.physics import earth, lwir, terrain, thermal
+from seascape.physics import earth, lwir, terrain, thermal, trees
 from tests.scenarios import variant
 
 RADIUS_M = earth.earth_radius_m(variant().sea.refraction_k)
@@ -36,6 +36,19 @@ def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> 
     outside = np.hypot(2 * x_m[:, None] / width_m, 2 * y_m / depth_m) > 1.0
     assert up[outside].max() <= 0.0
     assert up.max() == pytest.approx(25.0)
+
+
+@pytest.mark.parametrize("species", trees.SPECIES)
+def test_a_crown_is_lit_from_outside(species: str) -> None:
+    tree = trees.conifer(trees.SPECIES[species], np.random.default_rng(0))
+    out, facing = (
+        tree.points[tree.faces[-5000:, 0]],
+        tree.normals[tree.faces[-5000:, 0]],
+    )
+    away = (out[:, :2] * facing[:, :2]).sum(axis=1) > 0.0
+    # A spray's corner can hang past the trunk, and its needles stray.
+    assert away.mean() > 0.9
+    assert tree.points[:, 2].max() == pytest.approx(1.0, abs=0.02)
 
 
 def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore() -> None:
@@ -171,19 +184,18 @@ def test_forest_covers_its_share_of_the_dry_ground() -> None:
 
 @pytest.mark.usefixtures("coast")
 def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
-    trees = _instances()
-    roots = np.array([m.translation for _, m in trees])
+    planted = _instances()
+    roots = np.array([m.translation for _, m in planted])
     up = roots[:, 2] - [earth.sea_z_m(x, y, RADIUS_M) for x, y, _ in roots]
-    lean = [m.to_3x3().normalized().col[2].z for _, m in trees]
+    lean = [m.to_3x3().normalized().col[2].z for _, m in planted]
     assert up.min() > 0.0
-    assert lean == pytest.approx(np.ones(len(trees)), abs=1e-5)
-    # Stems 0.22 of the mean height apart.
+    assert lean == pytest.approx(np.ones(len(planted)), abs=1e-5)
     apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
-    assert apart.min() >= 3.29
+    assert apart.min() > 0.999 * land.TREE_SPACING * 15.0
     # Thousands of trees, uniform within 70% of the mean: it scatters under 1%.
-    tall = [m.to_scale().z for _, m in trees]
+    tall = [m.to_scale().z for _, m in planted]
     assert np.mean(tall) == pytest.approx(15.0, rel=0.02)
-    assert {obj.pass_index for obj, _ in trees} == {0}
+    assert {obj.pass_index for obj, _ in planted} == {0}
 
 
 def test_the_labelled_horizon_lies_behind_the_land(coast: scene.Built) -> None:
@@ -268,7 +280,9 @@ def test_ground_the_trees_shade_stays_cooler(tmp_path: Path) -> None:
         rock = bpy.data.materials.new("rock")
         rock.node_tree.nodes.clear()
         normal = rock.node_tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
-        skin = heat.ground_skin(rock.node_tree, normal, thermal.ROCK, surroundings)
+        skin = heat.ground_skin(
+            rock.node_tree, normal, thermal.ROCK, surroundings, "rock"
+        )
         blend.node(rock.node_tree, "ShaderNodeOutputMaterial", {"Surface": skin})
         bpy.context.object.data.materials.append(rock)
         if roofed:

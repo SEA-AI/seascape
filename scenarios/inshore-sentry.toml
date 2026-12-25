@@ -11,6 +11,7 @@ cameras.t1.agc = { preset = "clahe" }
 cameras.t2.agc = { preset = "clahe" }
 
 [sky]
+# Judgement: a northern spring day, clearer than the default.
 sun_elevation_deg = 48.0
 sun_bearing_deg = 150.0
 atmosphere = "subarctic_summer"

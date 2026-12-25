@@ -5,6 +5,7 @@ from collections.abc import Callable
 from functools import partial
 
 import bpy
+import cv2
 import numpy as np
 
 from seascape.blender.blend import (
@@ -18,7 +19,7 @@ from seascape.blender.blend import (
 )
 from seascape.blender.heat import Heat, canopy_skin, ground_skin
 from seascape.config import Land, Scenario, substream
-from seascape.physics import earth, terrain, thermal
+from seascape.physics import earth, terrain, thermal, trees
 
 # Judgement: finer than a stand; the trees, not the facets, draw the skyline.
 CELL_M = 5.0
@@ -30,32 +31,12 @@ SPRAY_M = 0.3
 RELIEF_M = 1.0
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
-# Judgement: a crown a fifth as wide as its tree is tall, as boreal pine and spruce
-# grow, and the closest stems, in crowns.
-CROWN_RATIO = 0.2
-TREE_SPACING = 1.1 * CROWN_RATIO
+# Judgement: the closest stems, over their mean height.
+TREE_SPACING = 0.22
 # Judgement: a mixed-age stand's shortest and tallest over its mean.
 TREE_SPREAD = (0.3, 1.7)
-# Judgement: a trunk's width at its foot over its tree's height.
-TRUNK_RATIO = 0.02
-# A crown's outline, height and radius over its tree's height and crown's radius: a
-# spruce's spire, and a pine's round crown on a bare trunk.
-SPECIES = {
-    "spruce": ((0.02, 0.0), (0.06, 1.0), (0.4, 0.75), (0.7, 0.4), (1.0, 0.0)),
-    "pine": ((0.3, 0.0), (0.4, 0.7), (0.7, 1.1), (0.9, 0.75), (1.0, 0.0)),
-}
-# Judgement: a crown is sprays of needles, each a triangle this long over its tree's
-# height, enough of them to hide the trunk. They hang mostly in its outer half, where
-# the light is.
-SPRAYS, SPRAY_LENGTH = 5000, 0.025
-# Judgement: how far a spray's needles stray from facing out of the crown.
-NEEDLES = 0.2
-# Judgement: a crown's whorls, a whorl's branches, and how far past its outline or short
-# of it each ends.
-WHORLS, BRANCHES, BRANCH_REACH = 12, 6, (0.5, 1.3)
-TRUNK_SIDES = 5
 VARIANTS = 3
-# The share of trees at each of an island's vertices.
+# 1 at an island's vertices where trees stand, else 0.
 FOREST = "forest"
 # Visible reflectance, linear RGB. Judgement: a conifer stand's few percent, greenest,
 # and weathered granite's quarter.
@@ -89,8 +70,8 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
             looks = substream(scenario.seed, f"land/{i}/trees")
             places = substream(scenario.seed, f"land/{i}/planting")
             leaves = _material(f"foliage_{i}", partial(_crown, foliage=foliage))
-            trees = _trees(f"trees_{i}", leaves, looks)
-            _plant(island, land, trees, int(places.integers(2**31)))
+            planted = _trees(f"trees_{i}", leaves, looks)
+            _plant(island, land, planted, int(places.integers(2**31)))
         tops_m.append(land.height_m + TREE_SPREAD[1] * land.tree_height_m)
     return tops_m
 
@@ -102,9 +83,9 @@ def _surfaces(land: Land, heat: Heat | None) -> tuple[Surface, Surface, Surface]
         return partial(_matte, ends=ROCK_RGB), green, green
     canopy = thermal.canopy(land.tree_height_m)
     return (
-        partial(ground_skin, zone=thermal.ROCK, heat=heat),
-        partial(ground_skin, zone=canopy, heat=heat),
-        partial(canopy_skin, zone=canopy, heat=heat),
+        partial(ground_skin, zone=thermal.ROCK, heat=heat, name="rock"),
+        partial(ground_skin, zone=canopy, heat=heat, name="floor"),
+        partial(canopy_skin, zone=canopy, heat=heat, name="canopy"),
     )
 
 
@@ -203,9 +184,7 @@ def _ground(
         shade_flat=False,
     )
     stands = terrain.fractal(height.shape, CELL_M, STAND_M, rng).ravel()
-    around = np.pad(height, 1, constant_values=-SEABED_M)
-    lowest = np.lib.stride_tricks.sliding_window_view(around, (3, 3)).min(axis=(2, 3))
-    inland = lowest.ravel() > SPRAY_M
+    inland = cv2.erode(height, np.ones((3, 3))).ravel() > SPRAY_M
     order = np.argsort(np.where(inland, stands, np.inf))
     forest = np.zeros(len(stands), dtype=np.float32)
     forest[order[: round(land.tree_cover * inland.sum())]] = 1.0
@@ -220,43 +199,16 @@ def _trees(
     name: str, foliage: bpy.types.Material, rng: np.random.Generator
 ) -> bpy.types.Collection:
     """Trees 1 m tall to instance, in a collection the scene does not hold."""
-    trees = bpy.data.collections.new(name)
-    turn = np.linspace(0.0, 2.0 * np.pi, TRUNK_SIDES, endpoint=False)
-    trunk = np.column_stack([np.cos(turn), np.sin(turn), np.zeros(TRUNK_SIDES)])
-    foot = trunk * TRUNK_RATIO / 2
-    ring = np.arange(TRUNK_SIDES)
-    bark = np.column_stack([ring, np.roll(ring, -1), np.full(TRUNK_SIDES, TRUNK_SIDES)])
-    sprays = TRUNK_SIDES + 1 + np.arange(3 * SPRAYS).reshape(-1, 3)
-    z = np.linspace(0.0, 1.0, 101)
-    for species, outline in SPECIES.items():
-        wide = CROWN_RATIO / 2 * np.interp(z, *np.transpose(outline))
+    found = bpy.data.collections.new(name)
+    for species, outline in trees.SPECIES.items():
         for i in range(VARIANTS):
-            up = rng.choice(z, SPRAYS, p=wide / wide.sum())
-            around = rng.uniform(0.0, 2.0 * np.pi, SPRAYS)
-            reach = rng.uniform(*BRANCH_REACH, (WHORLS, BRANCHES))
-            branch = (
-                (up * (WHORLS - 1)).astype(int),
-                (around / (2 * np.pi) * BRANCHES).astype(int),
-            )
-            out = np.interp(up, z, wide) * reach[branch]
-            out *= np.sqrt(rng.uniform(size=SPRAYS))
-            middle = np.column_stack([out * np.cos(around), out * np.sin(around), up])
-            corner = rng.standard_normal((SPRAYS, 3, 3))
-            corner *= SPRAY_LENGTH / 2 / np.linalg.norm(corner, axis=2, keepdims=True)
-            top = [0.0, 0.0, up.max()]
-            points = np.vstack([foot, top, (middle[:, None] + corner).reshape(-1, 3)])
+            points, faces, normals = trees.conifer(outline, rng)
             mesh = bpy.data.meshes.new(f"{species}_{i}")
-            mesh.from_pydata(points, [], np.vstack([bark, sprays]), shade_flat=False)
-            # A spray's needles face every way, so it settles as the crown's side does,
-            # not as a flat plate.
-            facing = np.column_stack([np.cos(around), np.sin(around), up])
-            facing += rng.normal(scale=NEEDLES, size=facing.shape)
-            facing = np.vstack([foot, [[0, 0, 1]], np.repeat(facing, 3, axis=0)])
-            facing /= np.linalg.norm(facing, axis=1)[:, None]
-            mesh.normals_split_custom_set_from_vertices(facing)
+            mesh.from_pydata(points, [], faces, shade_flat=False)
+            mesh.normals_split_custom_set_from_vertices(normals)
             mesh.materials.append(foliage)
-            trees.objects.link(bpy.data.objects.new(mesh.name, mesh))
-    return trees
+            found.objects.link(bpy.data.objects.new(mesh.name, mesh))
+    return found
 
 
 def _plant(

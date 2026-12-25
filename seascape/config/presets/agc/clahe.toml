@@ -1,3 +1,3 @@
-# OpenCV CLAHE of the raw counts, clip 4 on tiles of 160 px. It rebuilds the 8-bit of 27
-# recorded Boson frames from their 16-bit within 3 grey levels.
+# Rebuilds the 8-bit of 27 recorded Boson frames from their 16-bit, to a mean error under
+# 3 grey levels.
 kind = "clahe"
