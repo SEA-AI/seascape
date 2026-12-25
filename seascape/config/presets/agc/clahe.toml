@@ -1,3 +1,2 @@
-# Rebuilds the 8-bit of 27 recorded Boson frames from their 16-bit, to a mean error under
-# 3 grey levels.
+# As a preset it replaces the AGC a scenario extends; `kind` alone would merge into it.
 kind = "clahe"

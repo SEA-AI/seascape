@@ -5,9 +5,31 @@ after Weber & Penn, Creation and Rendering of Realistic Trees, SIGGRAPH 1995: br
 leave a trunk by a species' own angle and length, and carry the leaves.
 """
 
-from typing import NamedTuple
+from collections.abc import Mapping
+from typing import Literal, NamedTuple
 
 import numpy as np
+
+type SpeciesName = Literal["pine", "spruce", "birch", "bare"]
+type Rgba = tuple[float, float, float, float]
+
+# Judgement: the closest stems, over their mean height.
+SPACING = 0.27
+# Judgement: a mixed-age stand's shortest and tallest over its mean.
+SPREAD = (0.55, 1.45)
+# Judgement: undergrowth's heights and closest stems, over the trees' mean height.
+BUSH_SPREAD = (0.08, 0.45)
+BUSH_SPACING = 0.16
+# Judgement: undergrowth's places on an island. More of them than this take more memory
+# than the trees do.
+BUSHES_MAX = 1e6
+# Judgement: how much of its density undergrowth keeps past the wood of an island all
+# forest.
+BUSH_STRAY = 0.12
+# Judgement: how many different trees of each species a wood repeats. It is spring, so
+# some are bare.
+STAND: Mapping[SpeciesName, int] = {"pine": 6, "spruce": 3, "birch": 2, "bare": 1}
+BUSHES: Mapping[SpeciesName, int] = {"spruce": 1, "birch": 2, "bare": 1, "pine": 1}
 
 GOLDEN_RAD = np.pi * (3.0 - np.sqrt(5.0))
 SIDES = 5
@@ -32,9 +54,29 @@ class Species(NamedTuple):
     clumps: int  # per branch
     leaves: int
     leaf: float  # a leaf's or a spray's length
+    # Visible reflectance, linear RGB, of the darkest and the lightest tree.
+    leaf_rgb: tuple[Rgba, Rgba]
+    bark_rgb: tuple[Rgba, Rgba]
+    passed: float  # a leaf's transmittance over all it does not absorb
 
 
-SPECIES = {
+_BIRCH = Species(
+    outline=((0.1, 0.2), (0.22, 0.7), (0.5, 1.0), (0.75, 0.75), (0.92, 0.35), (1, 0)),
+    crown=0.22,
+    branches=34,
+    rise=0.7,
+    rise_top=1.6,
+    clump=0.06,
+    flat=0.9,
+    along=(0.35, 1.0),
+    clumps=4,
+    leaves=26_000,
+    leaf=0.013,
+    leaf_rgb=((0.1, 0.12, 0.02, 1.0), (0.24, 0.25, 0.04, 1.0)),
+    bark_rgb=((0.1, 0.1, 0.09, 1.0), (0.3, 0.3, 0.28, 1.0)),
+    passed=0.45,
+)
+SPECIES: Mapping[SpeciesName, Species] = {
     "pine": Species(
         outline=(
             (0.15, 0.2),
@@ -54,6 +96,9 @@ SPECIES = {
         clumps=3,
         leaves=34_000,
         leaf=0.013,
+        leaf_rgb=((0.028, 0.045, 0.022, 1.0), (0.07, 0.09, 0.04, 1.0)),
+        bark_rgb=((0.1, 0.06, 0.04, 1.0), (0.22, 0.12, 0.07, 1.0)),
+        passed=0.15,
     ),
     "spruce": Species(
         outline=(
@@ -62,7 +107,7 @@ SPECIES = {
             (0.4, 0.75),
             (0.7, 0.42),
             (0.9, 0.15),
-            (1.0, 0.0),
+            (1, 0),
         ),
         crown=0.16,
         branches=70,
@@ -74,53 +119,29 @@ SPECIES = {
         clumps=4,
         leaves=26_000,
         leaf=0.013,
+        leaf_rgb=((0.018, 0.034, 0.016, 1.0), (0.04, 0.062, 0.026, 1.0)),
+        bark_rgb=((0.06, 0.05, 0.04, 1.0), (0.12, 0.1, 0.08, 1.0)),
+        passed=0.1,
     ),
-    "birch": Species(
-        outline=(
-            (0.1, 0.2),
-            (0.22, 0.7),
-            (0.5, 1.0),
-            (0.75, 0.75),
-            (0.92, 0.35),
-            (1.0, 0.0),
-        ),
-        crown=0.22,
-        branches=34,
-        rise=0.7,
-        rise_top=1.6,
-        clump=0.06,
-        flat=0.9,
-        along=(0.35, 1.0),
-        clumps=4,
-        leaves=26_000,
-        leaf=0.013,
-    ),
-    # Not yet in leaf: all twigs.
-    "bare": Species(
-        outline=(
-            (0.1, 0.2),
-            (0.22, 0.7),
-            (0.5, 1.0),
-            (0.75, 0.75),
-            (0.92, 0.35),
-            (1.0, 0.0),
-        ),
+    "birch": _BIRCH,
+    # Not yet in leaf: its leaves are twigs.
+    "bare": _BIRCH._replace(
         crown=0.2,
         branches=40,
-        rise=0.7,
-        rise_top=1.6,
-        clump=0.06,
         flat=1.0,
-        along=(0.35, 1.0),
-        clumps=4,
         leaves=16_000,
         leaf=0.012,
+        leaf_rgb=((0.08, 0.075, 0.06, 1.0), (0.15, 0.14, 0.115, 1.0)),
+        bark_rgb=((0.12, 0.11, 0.1, 1.0), (0.25, 0.23, 0.2, 1.0)),
+        passed=0.0,
     ),
 }
 
 
 class Tree(NamedTuple):
-    """Triangles 1 m tall, their foot at the origin, and the way each corner is lit."""
+    """Triangles 1 m tall, foot at the origin, +Z up the trunk, and the way each corner
+    is lit.
+    """
 
     points: np.ndarray  # (N, 3)
     faces: np.ndarray  # (M, 3)
@@ -154,7 +175,10 @@ def _limbs(
 
 
 def grow(species: Species, rng: np.random.Generator) -> Tree:
-    """One tree of `species`, no two alike."""
+    """One tree of `species`, no two alike.
+
+    Judgement: every number here, by eye, as `Species`.
+    """
     n = species.branches
     outline = np.transpose(species.outline)
     low = outline[0, 0]
@@ -191,7 +215,7 @@ def grow(species: Species, rng: np.random.Generator) -> Tree:
 
     pick = rng.choice(len(size), species.leaves, p=size**2 / (size**2).sum())
     own = _unit(rng.standard_normal((species.leaves, 3)))
-    # Mostly the clump's skin; its underside is bare.
+    # Most leaves near a clump's surface, few under it.
     depth = rng.uniform(size=species.leaves) ** 0.33
     own[:, 2] = np.where(own[:, 2] < -0.3, -own[:, 2], own[:, 2])
     offset = own * (depth * size[pick])[:, None] * [1.0, 1.0, species.flat]
@@ -201,7 +225,8 @@ def grow(species: Species, rng: np.random.Generator) -> Tree:
 
     axis = where * [1.0, 1.0, 0.0]
     axis[:, 2] = 0.5 * species.crown * (where[:, 2] - low)
-    lit = (1.0 - CROWN_SHARE) * own + CROWN_SHARE * _unit(axis)
+    faced = _unit(own / [1.0, 1.0, species.flat])
+    lit = (1.0 - CROWN_SHARE) * faced + CROWN_SHARE * _unit(axis)
     lit = _unit(lit + rng.normal(scale=SCATTER, size=lit.shape))
 
     first = len(limbs[0])

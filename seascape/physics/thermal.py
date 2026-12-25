@@ -1,5 +1,4 @@
-"""Surface temperature of a vessel's thermal zones and of land, from a steady heat
-balance.
+"""Surface temperature of a vessel's thermal zones and of land, from a heat balance.
 
 Each zone is a material with its own LWIR emissivity, solar absorptance and coupling to
 the space behind it. A facet of a zone settles where what it absorbs, sun and sky and
@@ -39,9 +38,7 @@ resistance and thermal transmittance, Annex A.
 """
 
 import math
-from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Literal, assert_never, get_args
 
 import numpy as np
@@ -130,40 +127,50 @@ PAINT_ABSORPTANCE = (0.14, 0.97)
 GREY_PAINT_ABSORPTANCE = 0.65
 
 
-def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
-    """McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
+# McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
+_STILL_AIR_W_M2K = 5.7
+_PLATE_GAIN_J_M3K = 3.8
+
+
+def wind_convection_w_m2k(
+    wind_m_s: npt.ArrayLike, gain_j_m3k: float = _PLATE_GAIN_J_M3K
+) -> FloatArray:
+    """McAdams' still-air term, and `gain_j_m3k` for each m/s of wind: his for a flat
+    plate, or `canopy_gain_j_m3k`.
 
     Limitation: the fit was to plates whose loss included some radiation and free
     convection, which the balance also counts, so it runs high and sunlit facets a
     little cool.
     """
-    return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
+    return _STILL_AIR_W_M2K + gain_j_m3k * np.asarray(wind_m_s, dtype=np.float64)
 
 
 # Air at 288 K and 1 atm: 1.225 kg m^-3 (ISO 2533) by 1005 J kg^-1 K^-1.
 _AIR_HEAT_CAPACITY_J_M3K = 1.225 * 1005.0
 
 
-def canopy_convection_w_m2k(
-    wind_m_s: npt.ArrayLike, tree_height_m: float
-) -> FloatArray:
-    """The log law's conductance between a forest and the air, rho c_p k^2 u / ln^2(z /
-    z_0), over McAdams' still-air term. Monteith & Unsworth, Principles of Environmental
+def canopy_gain_j_m3k(tree_height_m: float) -> float:
+    """The log law's conductance between a forest and the air for each m/s of wind,
+    rho c_p k^2 / ln^2(z / z_0). Monteith & Unsworth, Principles of Environmental
     Physics: a canopy h tall exchanges momentum about 0.67 h up, over a roughness length
     of about 0.1 h. Judgement: the scenario's wind blows 10 m over the treetops.
     """
     z_m, roughness_m = 10.0 + 0.33 * tree_height_m, 0.1 * tree_height_m
-    log_law = (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
-    wind = np.asarray(wind_m_s, dtype=np.float64)
-    return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
+    return _AIR_HEAT_CAPACITY_J_M3K * (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
 
 
-# What rock draws of a daily cycle, per kelvin its surface swings: sqrt(omega k rho
-# c_p), a semi-infinite solid's flux (Carslaw & Jaeger, Conduction of Heat in Solids,
-# section 2.6). Granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3, c_p 775 J kg^-1
-# K^-1 (Incropera & DeWitt, Table A.3). Limitation: in step with the surface, where the
-# real flux leads it by 3 h.
-_U_ROCK_W_M2K = math.sqrt(2.0 * math.pi / 86400.0 * 2.79 * 2630.0 * 775.0)
+def _daily_u_w_m2k(k_w_mk: float, rho_kg_m3: float, c_p_j_kgk: float) -> float:
+    """What a deep solid draws of a daily cycle, per kelvin its surface swings:
+    sqrt(omega k rho c_p) (Carslaw & Jaeger, Conduction of Heat in Solids, section 2.6).
+
+    Limitation: in step with the surface, where the real flux leads it by 3 h.
+    """
+    return math.sqrt(2.0 * math.pi / 86400.0 * k_w_mk * rho_kg_m3 * c_p_j_kgk)
+
+
+# Granite at 300 K, and soil (Incropera & DeWitt, Table A.3).
+_U_ROCK_W_M2K = _daily_u_w_m2k(2.79, 2630.0, 775.0)
+_U_SOIL_W_M2K = _daily_u_w_m2k(0.52, 2050.0, 1840.0)
 
 
 @dataclass(frozen=True)
@@ -171,7 +178,8 @@ class Zone:
     """A material on a vessel or on land, and what lies behind it.
 
     `absorptance` is the one the balance uses; `absorptance_range` is what the material
-    spans, white to dark where colour matters. `replace` it to paint a hull.
+    spans, white to dark where colour matters. `replace` it to paint a hull; land runs
+    over the whole range, by tree or by patch.
     """
 
     emissivity: float  # broadband, LWIR
@@ -180,8 +188,8 @@ class Zone:
     interior: Interior
     # Interior to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
-    # W m^-2 K^-1 to the air, by its wind in m/s.
-    convection: Callable[[float], FloatArray] = wind_convection_w_m2k
+    # What each m/s of wind adds to its W m^-2 K^-1 to the air.
+    wind_gain_j_m3k: float = _PLATE_GAIN_J_M3K
 
     def __post_init__(self) -> None:
         low, high = self.absorptance_range
@@ -258,30 +266,21 @@ ZONES: dict[ZoneName, Zone] = {
 ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
 
 
-# What moist soil draws of a daily cycle, as `_U_ROCK_W_M2K`: k 0.52 W m^-1 K^-1, rho
-# 2050 kg m^-3, c_p 1840 J kg^-1 K^-1 (Incropera & DeWitt, Table A.3, soil).
-_U_SOIL_W_M2K = math.sqrt(2.0 * math.pi / 86400.0 * 0.52 * 2050.0 * 1840.0)
-
-# A forest's floor: soil, dry, 20 C, 0.92 (Optris, as `GRIME_EMISSIVITY`). Judgement: it
-# absorbs 0.8 of the sun, and from a fifth of that, dry litter, to two thirds, wet moss,
-# leaves as vapour.
-SOIL = Zone(0.92, (0.27, 0.64), 0.45, "ground", _U_SOIL_W_M2K)
-
-
 def canopy(tree_height_m: float) -> Zone:
     """Trees of that mean height.
 
     Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly caught by
     the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um) directional
-    hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about 0.9 of the
-    sun, and 0.38 to 0.48 of that leaves as vapour: Baldocchi et al., Global Change
-    Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
-    boreal conifers. That is a stand's mean, 0.5. Judgement: one tree keeps half as much
-    or half as much again, as conifers' and open broadleaves' crowns run 0.3 to 2.7 K
-    over the air (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
+    hemispherical reflectance of leaves", PE&RS 54, 1988). Absorptance is net of vapour:
+    about 0.9 of the sun, less the 0.38 to 0.48 of it that evaporates water, from
+    Baldocchi et al., Global Change Biology 6 (suppl. 1) 69, 2000, table 4, sensible
+    over latent heat of 1.1-1.6 in boreal conifers. That is a stand's mean, 0.5.
+    Judgement: one tree keeps 0.6 to 1.4 times as much. Leuzinger & Koerner, Agric. For.
+    Meteorol. 146 29, 2007, give conifers' and open broadleaves' crowns 0.3 to 2.7 K
+    over the air, and dense broadleaves' 4.5 to 5 K.
     """
-    wind = partial(canopy_convection_w_m2k, tree_height_m=tree_height_m)
-    return Zone(0.98, (0.25, 0.75), 0.5, "none", 0.0, convection=wind)
+    gain = canopy_gain_j_m3k(tree_height_m)
+    return Zone(0.98, (0.3, 0.7), 0.5, "none", 0.0, gain)
 
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,
@@ -296,6 +295,16 @@ GRIME_EMISSIVITY = 0.92
 RUST_ABSORPTANCE = 0.75
 GRIME_ABSORPTANCE = 0.8
 SOOT_ABSORPTANCE = PAINT_ABSORPTANCE[1]
+
+# A forest's floor, soil as grime is. Judgement: a fifth of the sun it absorbs leaves as
+# vapour from dry litter, two thirds from wet moss, and the mean of both.
+SOIL = Zone(
+    GRIME_EMISSIVITY,
+    (GRIME_ABSORPTANCE / 3.0, GRIME_ABSORPTANCE * 0.8),
+    GRIME_ABSORPTANCE * 17.0 / 30.0,
+    "ground",
+    _U_SOIL_W_M2K,
+)
 
 type WearLayer = Literal["grime", "rust", "soot"]
 WEAR_LAYERS: tuple[WearLayer, ...] = get_args(WearLayer.__value__)
@@ -558,7 +567,7 @@ def lit_temperature_k(
     longwave = sky_view * sky + (1.0 - sky_view) * sea
 
     absorbed = zone.absorptance * solar + zone.emissivity * longwave
-    h = float(zone.convection(env.wind_m_s))
+    h = float(wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k))
     g = h + zone.u_w_m2k
     t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
     return np.broadcast_to(

@@ -12,14 +12,12 @@ from seascape.blender import wear
 from seascape.blender.blend import (
     Num,
     Operand,
-    combine,
     curve_image,
     lookup,
     mix_shader,
     node,
     scalar,
     separate,
-    spread,
     vector,
 )
 from seascape.blender.sky import cloud_fraction
@@ -34,13 +32,6 @@ from seascape.physics import aerosol, lwir, thermal
 # rougher than a mirror.
 SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
 
-# Judgement: past a tall tree's height, what stands around hides little sky.
-SHADE_M = 30.0
-# Judgement: what shades a leaf from the sun is mostly its own crown, metres across.
-CROWN_M = 3.0
-# Judgement: a patch of lichen, moss or bare ground is about a metre across.
-PATCH_PER_M = 0.7
-
 
 def thermal_skin(name: str, t_k: float, sky: Sky) -> bpy.types.Material:
     """A painted hull: eps of it emitted, the remaining 1 - eps reflected from the sky.
@@ -51,7 +42,7 @@ def thermal_skin(name: str, t_k: float, sky: Sky) -> bpy.types.Material:
     tree = material.node_tree
     tree.nodes.clear()
     emissivity = thermal.ZONES["paint_hull"].emissivity
-    skin = _reflecting(tree, _sunlit_emission(tree, t_k, sky), emissivity, None)
+    skin = reflecting(tree, _sunlit_emission(tree, t_k, sky), emissivity, None)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 
@@ -163,8 +154,8 @@ def zone_skin(
     tree = material.node_tree
     tree.nodes.clear()
 
-    clean = _emission(tree, zone, heat, name)
-    skin = _reflecting(tree, clean, zone.emissivity, zone_name)
+    clean = emission(tree, zone, heat, name)
+    skin = reflecting(tree, clean, zone.emissivity, zone_name)
     water = _water(tree, heat) if wet or wear_material is not None else None
     if wear_material is not None:
         assert water is not None
@@ -177,90 +168,24 @@ def zone_skin(
     return material
 
 
-def canopy_skin(
-    tree: bpy.types.NodeTree,
-    normal: bpy.types.NodeSocket,
-    zone: thermal.Zone,
-    heat: Heat,
-    name: str,
-) -> bpy.types.NodeSocket:
-    """A crown's skin: `zone` at its heat balance under the sun its `normal` meets, less
-    what the forest hides of the sky around the sun, scattering the sky it does not
-    emit. Each tree lies somewhere in `zone`'s range.
-    """
-    own = tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
-    # Linked, as Cycles takes the surface's own normal for one left on the socket.
-    open_sky = (
-        1.0 if heat.sun is None else _open_sky(tree, combine(tree, *heat.sun), CROWN_M)
-    )
-    emission = _ranged(tree, zone, heat, name, normal, open_sky, own)
-    return _reflecting(tree, emission, zone.emissivity, None)
-
-
-def ground_skin(
-    tree: bpy.types.NodeTree,
-    normal: bpy.types.NodeSocket,
-    zone: thermal.Zone,
-    heat: Heat,
-    name: str,
-) -> bpy.types.NodeSocket:
-    """Ground's skin: `zone` at its heat balance, less the share of the sky what stands
-    on it hides: over the hours the ground takes to settle, the sun crosses that sky.
-    It lies in patches over `zone`'s range.
-    """
-    where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
-    patches = node(
-        tree,
-        "ShaderNodeTexNoise",
-        {"Vector": where, "Scale": PATCH_PER_M, "Detail": 6.0, "Roughness": 0.7},
-    )
-    share = spread(tree, patches.outputs["Factor"])
-    emission = _ranged(tree, zone, heat, name, normal, _open_sky(tree, normal), share)
-    return _reflecting(tree, emission, zone.emissivity, None)
-
-
-def _open_sky(
-    tree: bpy.types.NodeTree,
-    towards: bpy.types.NodeSocket,
-    reach_m: float = SHADE_M,
-) -> bpy.types.NodeSocket:
-    """The share of the sky around `towards` nothing hides."""
-    sky = node(
-        tree,
-        "ShaderNodeAmbientOcclusion",
-        {"Normal": towards, "Distance": reach_m},
-        samples=1,
-    )
-    return sky.outputs["AO"]
-
-
-def _ranged(
-    tree: bpy.types.NodeTree,
-    zone: thermal.Zone,
-    heat: Heat,
-    name: str,
-    normal: bpy.types.NodeSocket,
-    open_sky: Operand,
-    share: Operand,
-) -> bpy.types.NodeSocket:
-    """`zone`'s emission, `share` of the way up its `absorptance_range`."""
-    low, high = (
-        _emission(
-            tree, replace(zone, absorptance=a), heat, f"{name}_{a}", normal, open_sky
-        )
-        for a in zone.absorptance_range
-    )
-    return mix_shader(tree, share, low, high)
-
-
-def _emission(
+def emission(
     tree: bpy.types.NodeTree,
     zone: thermal.Zone,
     heat: Heat,
     name: str,
     normal: bpy.types.NodeSocket | None = None,
-    open_sky: Operand = 1.0,
+    lit: Operand = 1.0,
 ) -> bpy.types.NodeSocket:
+    """`zone` glowing at its heat balance, as a blackbody at that temperature.
+
+    Args:
+        tree: The skin's node tree.
+        zone: Its balance.
+        heat: What the scene puts on it.
+        name: Of its lookup table.
+        normal: The way it faces, in world; the surface's own by default.
+        lit: The share of a sun in the open it gets; no matter with the sun down.
+    """
     sun_cos, up, table = thermal.temperature_table_k(zone, heat.env)
     image = curve_image(name, np.vectorize(lwir.band_radiance)(table))
     if normal is None:
@@ -273,8 +198,9 @@ def _emission(
         at.default_value = 0.5 / len(sun_cos)
     else:
         facing = vector(tree, "DOT_PRODUCT", normal, heat.sun)
-        lit = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * open_sky
-        at = lit.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
+        beam = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * lit
+        beam = beam.op("MINIMUM", 1.0)
+        at = beam.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
     color = lookup(tree, image, at, y)
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]
 
@@ -283,7 +209,7 @@ def _water(tree: bpy.types.NodeTree, heat: Heat) -> bpy.types.NodeSocket:
     water = node(
         tree, "ShaderNodeEmission", {"Strength": lwir.band_radiance(heat.t_water_k)}
     )
-    return _reflecting(tree, water.outputs["Emission"], thermal.SEA_EMISSIVITY, None)
+    return reflecting(tree, water.outputs["Emission"], thermal.SEA_EMISSIVITY, None)
 
 
 def _worn(
@@ -317,11 +243,11 @@ def _worn(
             emissivity = thermal.under(zone, layer).emissivity
             if emissivity == zone.emissivity:
                 continue
-            covered = _reflecting(tree, clean, emissivity, None)
+            covered = reflecting(tree, clean, emissivity, None)
         else:
             layered = thermal.under(zone, layer)
-            emission = _emission(tree, layered, heat, f"{name}_{layer}")
-            covered = _reflecting(tree, emission, layered.emissivity, None)
+            glow = emission(tree, layered, heat, f"{name}_{layer}")
+            covered = reflecting(tree, glow, layered.emissivity, None)
         skin = mix_shader(tree, masks.outputs[layer], skin, covered)
     return skin
 
@@ -341,7 +267,7 @@ def _wetted(
     return mix_shader(tree, under, skin, water)
 
 
-def _reflecting(
+def reflecting(
     tree: bpy.types.NodeTree,
     emission: bpy.types.NodeSocket,
     emissivity: float,

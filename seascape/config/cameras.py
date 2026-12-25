@@ -1,7 +1,7 @@
 """Cameras, and the rigs that carry them."""
 
 import math
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Annotated, Literal, NamedTuple, get_args
 
 import numpy as np
 from pydantic import (
@@ -197,16 +197,17 @@ class Agc(Model):
 
 class Clahe(Model):
     """Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,
-    1994, ch. VIII.5) of the raw counts, as a recorder that keeps them makes its 8-bit.
-    Each tile takes its own curve, so a temperature is not one grey over the frame.
+    1994, ch. VIII.5) of the raw counts. Each tile takes its own curve, so a temperature
+    is not one grey over the frame.
     """
 
     kind: Literal["clahe"] = Field(description="In place of FLIR's AGC.")
 
 
-def _toning(value: Any) -> str:
-    kind = value.get("kind") if isinstance(value, dict) else isinstance(value, Clahe)
-    return "clahe" if kind else "flir"
+def _toning(value: object) -> str:
+    if isinstance(value, dict):
+        return "clahe" if "kind" in value else "flir"
+    return "clahe" if isinstance(value, Clahe) else "flir"
 
 
 # What turns a thermal frame into grey. FLIR's takes no `kind`.
