@@ -26,6 +26,7 @@ from seascape.physics.waves import (
     Wave,
     cox_munk_slick_variances,
     cox_munk_variances,
+    drawn_slope_variances,
     mss_spread,
     unresolved_slope_variances,
 )
@@ -114,9 +115,9 @@ def _box_kept(cells: Num) -> Num:
 def _unresolved(
     tree: bpy.types.NodeTree,
     sea: Sea,
-    wind: tuple[Wave, ...],
-    swell: tuple[Wave, ...],
+    seas: tuple[tuple[Wave, ...], tuple[Wave, ...]],
     survivors: tuple[Wave, ...],
+    tall: tuple[Wave, ...],
     pixel: _Pixel,
     gust: bpy.types.NodeSocket | None,
     smooth: bpy.types.NodeSocket | None,
@@ -132,14 +133,16 @@ def _unresolved(
     Args:
         tree: The sea material's shader tree.
         sea: The wind the variances are fitted at.
-        wind: Every wave of the wind sea; the footprint decides what each pixel draws.
-        swell: Every wave of the swell; the footprint decides what each pixel draws.
+        seas: Every wave of the wind sea, and of the swell; the footprint decides what
+            each pixel draws.
         survivors: The wind sea's waves a slick leaves.
+        tall: The waves drawn as geometry, which fade by the pixel's width alone.
         pixel: The footprint and view direction.
         gust: The wind over its mean, less one; None for a steady wind.
         smooth: Where the variance is a slick's, under a slick or in a wake, 1 at
             full; None for neither.
     """
+    wind, swell = seas
     speed = sea.wind_speed_mps
     # From or toward, the axis is the same.
     wind_axis = math.radians(sea.wind_from_deg)
@@ -162,14 +165,37 @@ def _unresolved(
             )
             for i, axis in enumerate(("upwind", "crosswind"))
         )
+        solid = tuple(w for w in tall if w in field + swell)
+
+        def at(
+            tables: tuple[bpy.types.Image, ...], of: str, f: bpy.types.NodeSocket
+        ) -> tuple[Num, Num]:
+            up, cross = (
+                Num(tree, _at_footprint(tree, t, f, f"{of}_{axis}"))
+                for t, axis in zip(tables, ("upwind", "crosswind"), strict=True)
+            )
+            return up, cross
+
         out = []
         for f, on_up in zip(footprints, (cos2, 1.0 - cos2), strict=True):
-            up, cross = (
-                Num(tree, _at_footprint(tree, t, f, f"{name}_{axis}"))
-                for t, axis in zip(axes, ("upwind", "crosswind"), strict=True)
+            up, cross = at(axes, name, f)
+            out.append((up - cross).madd(on_up, cross) * 2.0)
+        if solid:
+            # The tables above fade every wave by the footprint's length, and the
+            # geometry fades by its width.
+            drawn = f"{name}_solid"
+            tables = tuple(
+                _footprint_table(
+                    f"{drawn}_{axis}",
+                    lambda f, i=i: drawn_slope_variances(solid, f, wind_axis)[i],
+                )
+                for i, axis in enumerate(("upwind", "crosswind"))
             )
-            out.append(((up - cross).madd(on_up, cross) * 2.0).socket)
-        return out[0], out[1]
+            long, wide = (at(tables, drawn, f) for f in footprints)
+            up, cross = (w - n for n, w in zip(long, wide, strict=True))
+            more = (up - cross).madd(cos2, cross) * 2.0
+            out[0] = (out[0] - more).op("MAXIMUM", 0.0)
+        return out[0].socket, out[1].socket
 
     unresolved = tabled("sea_unresolved_variance", wind, cox_munk_variances)
     if gust is not None:

@@ -1622,7 +1622,17 @@ class TestSlicks:
             for wave, inputs, lane in drawn(self.SLICKS)
             if inputs["Calm"].is_linked and inputs["Damped"].default_value[lane]
         }
+        tall = _tall(self.SLICKS)
+        nodes = bpy.data.materials["sea"].node_tree.nodes
+        for i, triple in enumerate(_triples(tall)):
+            inputs = nodes[f"displaced_{i}"].inputs
+            calmed |= {
+                wave
+                for lane, wave in enumerate(triple)
+                if inputs["Calm"].is_linked and inputs["Damped"].default_value[lane]
+            }
         assert calmed == set(wind) - left
+        assert calmed & set(tall)
 
     def test_under_a_slick_the_pixel_leaves_what_the_slick_does(self) -> None:
         speed = self.SLICKS.sea.wind_speed_mps
@@ -1641,6 +1651,13 @@ class TestSlicks:
                     waves.cox_munk_slick_variances,
                 )[i]
                 assert table[t] == pytest.approx(expected, rel=1e-5, abs=1e-9), axis
+            left_tall = tuple(w for w in left if w in _tall(self.SLICKS))
+            solid = baked(f"sea_unresolved_slick_variance_solid_{axis}")
+            for t in (0, len(solid) // 2):
+                expected = waves.drawn_slope_variances(
+                    left_tall, footprints[t], axis_rad
+                )[i]
+                assert solid[t] == pytest.approx(expected, rel=1e-5, abs=1e-9), axis
         roughness = _sea_node("sea_specular").inputs["Roughness"]
         assert {"slick", "sea_unresolved_slick_variance_upwind"} <= upstream(roughness)
 

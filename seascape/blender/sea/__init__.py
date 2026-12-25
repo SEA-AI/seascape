@@ -208,7 +208,9 @@ def material(
             vector(tree, "ADD", normal, wake.tilt),
             name="wake_normal",
         )
-    unresolved = _unresolved(tree, sea, wind, swell, survivors, pixel, gust, smooth)
+    unresolved = _unresolved(
+        tree, sea, (wind, swell), survivors, tall, pixel, gust, smooth
+    )
     whitecaps = (
         _remembered(
             tree,
@@ -280,7 +282,7 @@ def material(
             unresolved,
         )
     output = node(tree, "ShaderNodeOutputMaterial", {"Surface": surface})
-    _displace(material, output, _displacement(tree, tall, position))
+    _displace(material, output, _displacement(tree, tall, position, calm, damped))
     return material
 
 

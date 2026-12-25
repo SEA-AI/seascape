@@ -399,8 +399,8 @@ def test_calm_air_builds_no_waves_and_nothing_they_drive() -> None:
 
 
 def _tall(wind_speed_mps: float) -> tuple[waves.Wave, ...]:
-    """A wind sea's waves 4 m and longer, which never fold."""
-    return tuple(w for w in field(wind_speed_mps) if 2 * math.pi / w.k_rad_m >= 4.0)
+    """The waves the sea draws as geometry, 0.5 m and longer, which never fold."""
+    return tuple(w for w in field(wind_speed_mps) if 2 * math.pi / w.k_rad_m >= 0.5)
 
 
 def test_the_water_over_a_point_moved_there_from_its_rest() -> None:

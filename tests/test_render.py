@@ -637,7 +637,7 @@ def test_the_svm_check_sees_an_overflow(capfd: pytest.CaptureFixture[str]) -> No
     """A build that keeps Cycles off its SVM, as OSL does, would pass the checks above
     on any shader.
     """
-    assert _svm_errors(capfd, _heaviest_drawn_sea(), _wakes(0), "eo", pad=64)
+    assert _svm_errors(capfd, _heaviest_drawn_sea(), _wakes(0), "eo", pad=128)
 
 
 @pytest.mark.render

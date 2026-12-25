@@ -18,16 +18,15 @@ from seascape.blender.blend import (
 from seascape.blender.sea.pixel import _instance, _Pixel, _pixel
 from seascape.config import Scenario, Sea
 from seascape.physics.earth import earth_radius_m, horizon_m, sea_z_m
-from seascape.physics.waves import Wave, fade_axis, tallest
+from seascape.physics.waves import Wave, fade_axis
 
-# A judgement: the waves carrying this share of their own sea's height variance are
-# drawn as geometry, the rest as shading.
-DISPLACED_HEIGHT_SHARE = 0.999
-# Measured: the shortest wave drawn as geometry; 1 m overflows Cycles' SVM stack, which
-# surface and displacement share, at 7 m/s in eo, 2 m fits.
-DISPLACED_MIN_M = 4.0
+# A judgement: the shortest wave drawn as geometry. From a small boat's eye the ripples
+# a frame shows are 0.5 to 4 m long, and only geometry hides one behind another.
+DISPLACED_MIN_M = 0.5
 # A judgement: the micropolygon edge adaptive subdivision dices the sea to, in pixels.
-DICING_PX = 4.0
+# Memory grows as its inverse square: 1 runs a narrow lens past 13 GB, 2 to 6. Waves
+# under four pixels long are drawn coarsely.
+DICING_PX = 2.0
 # A judgement: the longest edge it dices to near the camera, an eighth of the shortest
 # displaced wave, where a straight edge strays from a cosine by at most 1 - cos(pi / 8),
 # 8 % of its amplitude.
@@ -276,18 +275,24 @@ def _normal_group(
 
 
 def _displacement(
-    tree: bpy.types.NodeTree, tall: tuple[Wave, ...], position: bpy.types.NodeSocket
+    tree: bpy.types.NodeTree,
+    tall: tuple[Wave, ...],
+    position: bpy.types.NodeSocket,
+    calm: bpy.types.NodeSocket | None,
+    damped: frozenset[Wave],
 ) -> bpy.types.NodeSocket:
-    """The offset of a Gerstner surface from the flat sea, each wave faded by the
-    footprint of the micropolygon there: up a cos(phase), and -k_hat a sin(phase)
-    along the sea (Gerstner 1802; Tessendorf 2001, eq. 29, with lambda = 1), by the
-    pixel's footprint, not the coarser micropolygon's: a crest finer than the dicing
-    still occludes.
+    """The offset of a Gerstner surface from the flat sea: up a cos(phase), and -k_hat
+    a sin(phase) along the sea (Gerstner 1802; Tessendorf 2001, eq. 29, with
+    lambda = 1). Each wave fades by the pixel's width alone, not by the length its
+    footprint has along the view: at grazing views a pixel looks at the front of one
+    wave, which hides the ones its footprint spans.
 
     Args:
         tree: The sea material's shader tree.
         tall: The waves drawn as geometry.
         position: The flat sea's (east, north, time) the offset is taken at.
+        calm: Scales the damped waves; None for no slick.
+        damped: The waves a slick calms.
     """
     camera = tree.nodes.new("ShaderNodeCameraData")
     # From the camera, in world space: the Geometry node's Incoming is unset here.
@@ -300,14 +305,19 @@ def _displacement(
         convert_to="WORLD",
     )
     pixel = _pixel(tree, toward.outputs["Vector"])
+    pixel = pixel._replace(along_m=pixel.across_m)
     sums = None
-    for triple in _triples(tall):
-        group_node = _instance(tree, _wave_group(calm=False), pixel, None)
+    for i, triple in enumerate(_triples(tall)):
+        calmed = not damped.isdisjoint(triple)
+        group_node = _instance(
+            tree, _wave_group(calmed), pixel, calm if calmed else None
+        )
+        group_node.name = f"displaced_{i}"
         tree.links.new(position, group_node.inputs["Position"])
         if sums is not None:
             for name, _ in _SUMS:
                 tree.links.new(sums[name], group_node.inputs[name])
-        _set_triple(group_node.inputs, triple, frozenset(), lambda w: w.amplitude_m)
+        _set_triple(group_node.inputs, triple, damped, lambda w: w.amplitude_m)
         sums = group_node.outputs
     if sums is None:
         return combine(tree)
@@ -320,14 +330,11 @@ def _displacement(
 def displaced(
     drawn: tuple[tuple[Wave, ...], tuple[Wave, ...]],
 ) -> tuple[tuple[Wave, ...], tuple[tuple[Wave, ...], tuple[Wave, ...]]]:
-    """(the waves drawn as geometry, each sea's waves drawn as shading): the tallest
-    of each sea on its own, or a swell's height would decide which wind waves count,
-    down to `DISPLACED_MIN_M`.
-    """
+    """(the waves drawn as geometry, each sea's waves drawn as shading)."""
     tall = tuple(
         w
         for field in drawn
-        for w in tallest(field, DISPLACED_HEIGHT_SHARE)
+        for w in field
         if 2 * math.pi / w.k_rad_m >= DISPLACED_MIN_M
     )
     shaded = (
