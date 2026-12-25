@@ -175,6 +175,7 @@ def emission(
     name: str,
     normal: bpy.types.NodeSocket | None = None,
     lit: Operand = 1.0,
+    sky: Operand = 1.0,
 ) -> bpy.types.NodeSocket:
     """`zone` glowing at its heat balance, as a blackbody at that temperature.
 
@@ -185,6 +186,8 @@ def emission(
         name: Of its lookup table.
         normal: The way it faces, in world; the surface's own by default.
         lit: The share of a sun in the open it gets; no matter with the sun down.
+        sky: The share of the sky it would see in the open that nothing hides. What
+            hides the rest radiates as the sea does.
     """
     sun_cos, up, table = thermal.temperature_table_k(zone, heat.env)
     image = curve_image(name, np.vectorize(lwir.band_radiance)(table))
@@ -192,14 +195,14 @@ def emission(
         normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
     _, _, z = separate(tree, normal)
     # At texel centres: the lookup interpolates between them.
-    y = Num(tree, z).madd(0.5, 0.5).madd((len(up) - 1) / len(up), 0.5 / len(up))
+    seen = Num(tree, z).madd(0.5, 0.5) * sky
+    y = seen.madd((len(up) - 1) / len(up), 0.5 / len(up))
     if heat.sun is None:
         at = tree.nodes.new("ShaderNodeValue").outputs["Value"]
         at.default_value = 0.5 / len(sun_cos)
     else:
         facing = vector(tree, "DOT_PRODUCT", normal, heat.sun)
         beam = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * lit
-        beam = beam.op("MINIMUM", 1.0)
         at = beam.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
     color = lookup(tree, image, at, y)
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]

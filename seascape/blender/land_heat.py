@@ -51,14 +51,14 @@ def ground_skin(
     shade_m: float,
     dark: bpy.types.NodeSocket,
 ) -> bpy.types.NodeSocket:
-    """Ground's skin: `zone` at its heat balance, its sun cut by the share of the sky
-    that what stands within `shade_m` hides. The ground takes hours to settle, and over
-    them the sun crosses that sky.
+    """Ground's skin: `zone` at its heat balance, its sun and sky cut by the share of
+    the sky that what stands within `shade_m` hides. The ground takes hours to settle,
+    and over them the sun crosses that sky.
 
     `dark` runs from 0 on its lightest patches, which absorb least, to 1.
     """
-    lit = _open_sky(tree, normal, shade_m)
-    glow = _ranged(tree, zone, heat, name, normal, lit, dark)
+    seen = _open_sky(tree, normal, shade_m)
+    glow = _ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
     return reflecting(tree, glow, zone.emissivity, None)
 
 
@@ -93,10 +93,13 @@ def _ranged(
     normal: bpy.types.NodeSocket,
     lit: Operand,
     share: bpy.types.NodeSocket,
+    sky: Operand = 1.0,
 ) -> bpy.types.NodeSocket:
     """`zone`'s emission, `share` of the way up its `absorptance_range`."""
     low, high = (
-        emission(tree, replace(zone, absorptance=a), heat, f"{name}_{a}", normal, lit)
+        emission(
+            tree, replace(zone, absorptance=a), heat, f"{name}_{a}", normal, lit, sky
+        )
         for a in zone.absorptance_range
     )
     return mix_shader(tree, share, low, high)

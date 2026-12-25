@@ -20,8 +20,8 @@ SPREAD = (0.55, 1.45)
 # Judgement: undergrowth's heights and closest stems, over the trees' mean height.
 BUSH_SPREAD = (0.08, 0.45)
 BUSH_SPACING = 0.16
-# Judgement: undergrowth's places on an island. More of them than this take more memory
-# than the trees do.
+# Judgement: undergrowth's places over a scenario's land. More of them than this take
+# more memory than the trees do.
 BUSHES_MAX = 1e6
 # Judgement: how much of its density undergrowth keeps past the wood of an island all
 # forest.
