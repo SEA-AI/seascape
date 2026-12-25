@@ -80,6 +80,19 @@ def test_detail_takes_greys_from_a_smooth_background() -> None:
     assert np.ptp(boson[sea]) < np.ptp(plateau[sea])
 
 
+def test_a_smooth_sky_leaves_most_greys_to_a_rippled_sea() -> None:
+    sky_k, sea_k = np.linspace(260.0, 262.0, 64), np.linspace(270.0, 272.0, 64)
+    ripple_k = 0.05 * (-1.0) ** np.arange(64)
+    t_k = np.concatenate(
+        [np.tile(sky_k[:, None], 64), np.tile(sea_k[:, None], 64) + ripple_k]
+    )
+    # No linear share, which would give each half the same.
+    grey = agc.Agc(Agc(linear_fraction=0.0, max_gain=100.0))(t_k).astype(float)
+    # Clear of the step between them, itself a detail.
+    sky, sea = grey[:56].mean(axis=1), grey[72:].mean(axis=1)
+    assert np.ptp(sky) < 0.1 * np.ptp(sea)
+
+
 def test_the_headroom_keeps_the_background_off_the_ends() -> None:
     """A smooth ramp has no detail: information-based, it spans the curve squeezed
     inside the headroom.

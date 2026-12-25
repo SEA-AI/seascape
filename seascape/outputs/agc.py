@@ -81,11 +81,12 @@ def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
     details = [high for _, high in frames if high is not None]
     if details:
         # Judgement: the Boson+ datasheet weights detail pixels up (§6.8.1) without
-        # saying by how much; here by their detail against the frames' mean, so
-        # frames of even texture equalise as plateau does.
+        # saying by how much; here a pixel counts in proportion to its detail, so a
+        # smooth sky takes few greys, and frames of even texture equalise as plateau
+        # does.
         detail = np.concatenate([np.abs(high).ravel() for high in details])
-        if (mean := detail.mean()) > 0:
-            weights += detail / mean
+        if detail.any():
+            weights = detail
     return _plateau(c, weights, setting)
 
 
