@@ -258,19 +258,30 @@ ZONES: dict[ZoneName, Zone] = {
 ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
 
 
+# What moist soil draws of a daily cycle, as `_U_ROCK_W_M2K`: k 0.52 W m^-1 K^-1, rho
+# 2050 kg m^-3, c_p 1840 J kg^-1 K^-1 (Incropera & DeWitt, Table A.3, soil).
+_U_SOIL_W_M2K = math.sqrt(2.0 * math.pi / 86400.0 * 0.52 * 2050.0 * 1840.0)
+
+# A forest's floor: soil, dry, 20 C, 0.92 (Optris, as `GRIME_EMISSIVITY`). Judgement: it
+# absorbs 0.8 of the sun, and from a fifth of that, dry litter, to two thirds, wet moss,
+# leaves as vapour.
+SOIL = Zone(0.92, (0.27, 0.64), 0.45, "ground", _U_SOIL_W_M2K)
+
+
 def canopy(tree_height_m: float) -> Zone:
-    """Conifers of that mean height.
+    """Trees of that mean height.
 
     Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly caught by
     the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um) directional
     hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about 0.9 of the
     sun, and 0.38 to 0.48 of that leaves as vapour: Baldocchi et al., Global Change
     Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
-    boreal conifers. They stay close to the air's temperature, where dense broadleaves
-    run 4.5 to 5 K over it (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
+    boreal conifers. That is a stand's mean, 0.5. Judgement: one tree keeps half as much
+    or half as much again, as conifers' and open broadleaves' crowns run 0.3 to 2.7 K
+    over the air (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
     """
     wind = partial(canopy_convection_w_m2k, tree_height_m=tree_height_m)
-    return Zone(0.98, (0.47, 0.56), 0.5, "none", 0.0, convection=wind)
+    return Zone(0.98, (0.25, 0.75), 0.5, "none", 0.0, convection=wind)
 
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,

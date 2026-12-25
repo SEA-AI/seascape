@@ -5,7 +5,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 import pytest
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from seascape.blender import blend, heat, land, scene, vessels
 from seascape.config import Land
@@ -86,10 +86,17 @@ def test_a_canopy_trades_heat_by_the_log_law(
     assert windy - calm == pytest.approx(exchange, rel=0.01)
 
 
-def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
-    # k T'' = i omega rho c T for granite, by finite differences over 3 m: its surface
-    # swings 1 K, its foot stays.
-    k, rho_c, step_m = 2.79, 2630.0 * 775.0, 0.005
+@pytest.mark.parametrize(
+    ("zone", "k", "rho_c"),
+    [(thermal.ROCK, 2.79, 2630.0 * 775.0), (thermal.SOIL, 0.52, 2050.0 * 1840.0)],
+    ids=["granite", "soil"],
+)
+def test_ground_draws_heat_as_a_deep_solid_over_a_day(
+    zone: thermal.Zone, k: float, rho_c: float
+) -> None:
+    # k T'' = i omega rho c T by finite differences over 3 m: its surface swings 1 K,
+    # its foot stays.
+    step_m = 0.005
     n = 600
     decay = 1j * 2.0 * np.pi / 86400.0 * rho_c * step_m**2 / k
     system = np.diag(np.full(n, 2.0 + decay))
@@ -98,19 +105,20 @@ def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
     drive[0] = 1.0
     first = np.linalg.solve(system, drive)[0]
     flux = k * (1.0 - first) / step_m + 0.5 * decay * k / step_m
-    assert thermal.ROCK.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
+    assert zone.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
 
 
 def test_a_canopy_stays_near_the_air_in_the_sun() -> None:
     env = thermal.Environment(
         t_air_k=290.0, t_sea_k=288.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
     )
-    canopy, rock = (
+    canopy, soil, rock = (
         float(thermal.lit_temperature_k(z, env, 1.0, 0.7)) - 290.0
-        for z in (thermal.canopy(15.0), thermal.ROCK)
+        for z in (thermal.canopy(15.0), thermal.SOIL, thermal.ROCK)
     )
     # Under the 4.5 K Leuzinger & Koerner 2007 give the warmest broadleaves.
     assert 0.0 < canopy < 4.5 < rock
+    assert canopy < soil
 
 
 @pytest.fixture
@@ -282,6 +290,81 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     assert forest_k == pytest.approx(air_k, abs=4.5)
     # Judgement: past the noise of a median over 576 pixels.
     assert rock_k > forest_k + 1.0
+
+
+@pytest.mark.render
+def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
+    """A row of flat crowns alike but for the tree they stand for, square to the sun."""
+    surroundings = heat.surroundings(variant(sky={"sun_elevation_deg": 50.0}))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine, sc.cycles.samples = "CYCLES", 16
+    sc.render.resolution_x, sc.render.resolution_y = 80, 8
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    crown = bpy.data.materials.new("crown")
+    tree = crown.node_tree
+    tree.nodes.clear()
+    normal = blend.combine(tree, *(surroundings.sun or (0.0, 0.0, 1.0)))
+    skin = heat.canopy_skin(tree, normal, thermal.canopy(15.0), surroundings, "crown")
+    blend.node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
+    # Past the frame all round, so no pixel blends with the empty world.
+    for i in range(12):
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(i - 5.5, 0.0, 0.0))
+        bpy.context.object.scale.y = 3.0
+        bpy.context.object.data.materials.append(crown)
+    bpy.ops.object.camera_add(location=(0.0, 0.0, 5.0))
+    sc.camera = bpy.context.object
+    sc.camera.data.type, sc.camera.data.ortho_scale = "ORTHO", 10.0
+    sc.render.filepath = str(tmp_path / "crowns.exr")
+    bpy.ops.render.render(write_still=True)
+
+    seen = lwir.brightness_temperature(blend.read(tmp_path / "crowns.exr")[..., 0])
+    crowns_k = np.median(seen.reshape(8, 10, 8), axis=(0, 2))
+    # Leuzinger & Koerner 2007: crowns run 0.3 to 2.7 K over the air. Judgement: 0.5 K
+    # is past the noise.
+    assert 0.5 < np.ptp(crowns_k) < 2.4
+
+
+@pytest.mark.render
+def test_a_leaf_its_crown_hides_from_the_sun_stays_cooler(tmp_path: Path) -> None:
+    """A leaf lying flat under a low sun, with a card square to the sun beside it or
+    none. The card hides three quarters of the sky around the sun, a third of the sky
+    overhead. The leaf warms as rock does, to show it.
+    """
+    surroundings = heat.surroundings(variant(sky={"sun_elevation_deg": 20.0}))
+    sun = Vector(surroundings.sun)
+
+    def kelvin(hidden: bool) -> float:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        sc.render.engine, sc.cycles.samples = "CYCLES", 64
+        sc.render.resolution_x = sc.render.resolution_y = 8
+        sc.render.image_settings.file_format = "OPEN_EXR"
+        leaf = bpy.data.materials.new("leaf")
+        tree = leaf.node_tree
+        tree.nodes.clear()
+        normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+        skin = heat.canopy_skin(tree, normal, thermal.ROCK, surroundings, "leaf")
+        blend.node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
+        bpy.ops.mesh.primitive_plane_add(size=1.0)
+        bpy.context.object.data.materials.append(leaf)
+        if hidden:
+            bpy.ops.mesh.primitive_plane_add(
+                size=5.0,
+                location=1.5 * sun,
+                rotation=sun.to_track_quat("Z", "Y").to_euler(),
+            )
+        bpy.ops.object.camera_add(location=(0.0, 0.0, 5.0))
+        sc.camera = bpy.context.object
+        sc.camera.data.type, sc.camera.data.ortho_scale = "ORTHO", 0.5
+        sc.render.filepath = str(tmp_path / f"{hidden}.exr")
+        bpy.ops.render.render(write_still=True)
+        radiance = blend.read(tmp_path / f"{hidden}.exr")[..., 0]
+        return float(np.median(lwir.brightness_temperature(radiance)))
+
+    open_k, hidden_k = kelvin(hidden=False), kelvin(hidden=True)
+    # Judgement: by the sky overhead alone it would cool half as much.
+    assert open_k > hidden_k + 1.0
 
 
 @pytest.mark.render

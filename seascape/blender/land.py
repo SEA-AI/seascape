@@ -198,7 +198,7 @@ def _surfaces(land: Land, heat: Heat | None) -> Look:
     return Look(
         rock,
         rock,
-        partial(ground_skin, zone=canopy, heat=heat, name="floor"),
+        partial(ground_skin, zone=thermal.SOIL, heat=heat, name="floor"),
         dict.fromkeys(LEAF_RGB, skin),
         dict.fromkeys(LEAF_RGB, partial(_shaded, skin=skin)),
     )
