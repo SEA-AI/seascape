@@ -29,22 +29,11 @@ class _Pixel(NamedTuple):
     along_dir: bpy.types.NodeSocket  # unit, horizontal
 
 
-def _pixel(
-    tree: bpy.types.NodeTree, incoming: bpy.types.NodeSocket | None = None
-) -> _Pixel:
-    """The footprint of a pixel of the scene's perspective camera at the render's
+def _pixel_width(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
+    """A pixel's width at the surface, of the scene's perspective camera at the render's
     resolution, Resolution % included.
-
-    Args:
-        tree: The sea material's shader tree.
-        incoming: Stands in for the Geometry node's Incoming, which a displacement
-            shader lacks; None takes the Geometry node's.
     """
     camera = tree.nodes.new("ShaderNodeCameraData")
-    geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    if incoming is None:
-        incoming = geometry.outputs["Incoming"]
-    facing = vector(tree, "DOT_PRODUCT", incoming, geometry.outputs["Normal"])
     across = scalar(tree, "MULTIPLY", camera.outputs["View Distance"], 0.0)
     # Limitation: the build's cameras fit their angle to the width; a camera added in
     # Blender with another sensor fit gets the wrong pixel. Read `sensor_fit` when
@@ -58,6 +47,15 @@ def _pixel(
         width="render.resolution_x",
         percent="render.resolution_percentage",
     )
+    return across
+
+
+def _pixel(tree: bpy.types.NodeTree) -> _Pixel:
+    """A pixel's footprint on the sea."""
+    across = _pixel_width(tree)
+    geometry = tree.nodes.new("ShaderNodeNewGeometry")
+    incoming = geometry.outputs["Incoming"]
+    facing = vector(tree, "DOT_PRODUCT", incoming, geometry.outputs["Normal"])
     # Grazing stretches the pixel by 1 / cos along the view; the floor keeps it finite.
     cosine = Num(tree, facing).op("ABSOLUTE").op("MAXIMUM", 1e-3)
     tilt = vector(tree, "SCALE", geometry.outputs["Normal"], facing)
@@ -65,37 +63,17 @@ def _pixel(
     return _Pixel(across, (Num(tree, across) / cosine).socket, along)
 
 
-def _instance(
-    tree: bpy.types.NodeTree,
-    group: bpy.types.NodeTree,
-    pixel: _Pixel,
-    calm: bpy.types.NodeSocket | None,
-) -> bpy.types.Node:
-    """A group node fed the pixel's footprint. Cycles merges the identical nodes each
-    call adds.
-
-    Args:
-        tree: The sea material's shader tree.
-        group: A wave group with footprint inputs.
-        pixel: The footprint the group fades its waves by.
-        calm: Feeds the group's Calm input, which scales the damped waves; None for no
-            slick.
-    """
+def _footprint(
+    tree: bpy.types.NodeTree, pixel: _Pixel
+) -> dict[str, bpy.types.NodeSocket]:
+    """The wave groups' footprint inputs, by name."""
     across_sq = Num(tree, pixel.across_m) * pixel.across_m
     along_sq = Num(tree, pixel.along_m) * pixel.along_m
-    instance = node(
-        tree,
-        "ShaderNodeGroup",
-        {
-            "Along": pixel.along_dir,
-            "Across Sq": across_sq.socket,
-            "Stretch": (along_sq - across_sq).socket,
-        },
-        node_tree=group,
-    )
-    if calm is not None:
-        tree.links.new(calm, instance.inputs["Calm"])
-    return instance
+    return {
+        "Along": pixel.along_dir,
+        "Across Sq": across_sq.socket,
+        "Stretch": (along_sq - across_sq).socket,
+    }
 
 
 def _footprint_table(name: str, value_at: Callable[[float], float]) -> bpy.types.Image:

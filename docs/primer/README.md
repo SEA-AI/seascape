@@ -67,7 +67,7 @@ The obvious way to make waves in Blender is the Ocean modifier, which moves a me
   <img src="crops.jpg" width="49%" alt="The same frame 100 m out, where individual waves show, and 1 km out, where the sea is a uniform texture">
 </p>
 
-A wave shorter than its pixel can't be drawn, only aliased. So the sea works out each pixel's strip from the camera, draws the ripples longer than it by tilting the normal, and turns the rest into roughness. Waves of half a metre and up do move the mesh, as long as a pixel is narrower than they are: seen almost edge-on, the front of one wave hides the next, and tilting a normal hides nothing. How rough in total comes from Cox & Munk, who photographed sun glitter from a plane in the fifties. You can see it in the sun's glitter, which widens with the wind:
+A wave shorter than its pixel can't be drawn, only aliased. So the sea works out each pixel's strip from the camera, draws the ripples longer than it by tilting the normal, and turns the rest into roughness. Waves of half a metre and up do move the mesh, as long as a pixel is much narrower than they are: seen almost edge-on, the front of one wave hides the next, and tilting a normal hides nothing. How rough in total comes from Cox & Munk, who photographed sun glitter from a plane in the fifties. You can see it in the sun's glitter, which widens with the wind:
 
 <p align="center"><img src="wind.jpg" alt="Sun glitter at 2, 7 and 14 m/s"></p>
 

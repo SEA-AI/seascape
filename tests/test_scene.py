@@ -4,7 +4,7 @@ Blender is one global session, so each class rebuilds in its own band on entry.
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from statistics import NormalDist
 from typing import Any
@@ -31,7 +31,7 @@ from seascape.blender.meshes import (
 from seascape.blender.rigs import boresight_deg, views
 from seascape.blender.sea import memory
 from seascape.blender.sea.daylight import SUN_SLOPE_RADIUS
-from seascape.blender.sea.geometry import _triples
+from seascape.blender.sea.geometry import DICING_PX, MESH_BUDGET, _triples
 from seascape.blender.sea.pixel import FOOTPRINT_RANGE_M
 from seascape.blender.sea.radiance import (
     CLOUD_BEARINGS,
@@ -76,6 +76,7 @@ from seascape.config import (
 )
 from seascape.outputs.calibration import CameraCalibration
 from seascape.physics import aerosol, atmosphere, earth, lwir, ptu, thermal, waves
+from tests.probes import diced_mesh
 from tests.scenarios import (
     BASELINE,
     FISHTAILING,
@@ -227,6 +228,25 @@ def _blocked(origin: Vector, target: Vector) -> bool:
         distance=ray.length * 0.999,
     )
     return bool(hit)
+
+
+def _left_by_normals(
+    scenario: Scenario,
+    wind: tuple[waves.Wave, ...],
+    footprint_m: float,
+    fit: Callable[[float], tuple[float, float]] = waves.cox_munk_variances,
+) -> np.ndarray:
+    """The slope variance, upwind and crosswind, that the sea's normals leave of `fit`
+    and of the swell.
+    """
+    speed, axis = scenario.sea.wind_speed_mps, math.radians(scenario.sea.wind_from_deg)
+    swell = scenario.swell_waves()
+    _, (short, short_swell) = sea.displaced((wind, swell))
+    long_swell = tuple(w for w in swell if w not in short_swell)
+    left = waves.unresolved_slope_variances(
+        speed, axis, short, short_swell, footprint_m, fit
+    )
+    return np.add(left, waves.drawn_slope_variances(long_swell, 0.0, axis))
 
 
 def _footprints_m(n: int) -> np.ndarray:
@@ -430,15 +450,12 @@ class TestEoBand:
 
     def test_the_glitter_spreads_over_the_slope_each_pixel_leaves_out(self) -> None:
         assert _sea_node("sea_specular").inputs["Roughness"].is_linked
-        wind, swell = SCENARIO.wind_waves(), SCENARIO.swell_waves()
-        speed = SCENARIO.sea.wind_speed_mps
-        axis_rad = math.radians(SCENARIO.sea.wind_from_deg)
         for i, axis in enumerate(("upwind", "crosswind")):
             table = baked(f"sea_unresolved_variance_{axis}")
             footprints = _footprints_m(len(table))
             for t in (0, len(table) // 2, len(table) - 1):
-                expected = waves.unresolved_slope_variances(
-                    speed, axis_rad, wind, swell, footprints[t]
+                expected = _left_by_normals(
+                    SCENARIO, SCENARIO.wind_waves(), footprints[t]
                 )[i]
                 assert table[t] == pytest.approx(expected, rel=1e-5), axis
 
@@ -647,7 +664,7 @@ def test_a_skinned_part_joins_in_its_pose(skinned: bpy.types.Object) -> None:
     expected = [
         part.matrix_world @ v.co
         for v in part.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        .to_mesh()
+        .todiced_mesh()
         .vertices
     ]
 
@@ -1082,7 +1099,7 @@ class TestIrBand:
         footprints = _footprints_m(len(table))
         speed, fetch = SCENARIO.sea.wind_speed_mps, SCENARIO.sea.fetch_m
         for t in (0, len(table) // 2, len(table) - 1):
-            expected = waves.mss_spread(speed, fetch, footprints[t])
+            expected = waves.mss_spread(speed, fetch, footprints[t], diced_mesh())
             assert table[t] == pytest.approx(expected, rel=1e-5, abs=1e-7)
         nodes = bpy.data.materials["sea"].node_tree.nodes
         assert "sea_group_scale" in upstream(nodes["sea_radiance"].inputs[0])
@@ -1358,6 +1375,30 @@ def test_a_target_underway_runs_along_its_heading_on_the_curved_sea() -> None:
     assert start.xy.length == pytest.approx(spec.range_m)
 
 
+@pytest.mark.parametrize(
+    ("width_px", "edge_px"),
+    [
+        pytest.param(1920, DICING_PX, id="fits"),
+        pytest.param(
+            3840, 3840 / math.sqrt(math.radians(45) * MESH_BUDGET), id="over-budget"
+        ),
+    ],
+)
+def test_a_camera_too_heavy_for_the_mesh_s_budget_coarsens_it(
+    width_px: int, edge_px: float
+) -> None:
+    """Memory goes as the width squared over the angle and the edge squared. The waves
+    fade by the edge the mesh is diced to, or they alias.
+    """
+    scene.build(
+        variant(OPEN_SEA, cameras={"eo": {"width_px": width_px, "hfov_deg": 45.0}})
+    )
+
+    assert diced_mesh().edge_px == pytest.approx(edge_px)
+    pixels = _sea_node("sea_mesh_edge").inputs[0].links[0].from_node
+    assert pixels.inputs[1].default_value == pytest.approx(edge_px)
+
+
 def _tall(scenario: Scenario) -> tuple[waves.Wave, ...]:
     return sea.displaced((scenario.wind_waves(), scenario.swell_waves()))[0]
 
@@ -1561,7 +1602,13 @@ def _finest_m(scenario: Scenario, built: scene.Built) -> float:
 
 
 class TestSlicks:
-    SLICKS = variant(sea={"slick_cover": 0.3, "wind_from_deg": 60.0})
+    SLICKS = variant(
+        sea={
+            "slick_cover": 0.3,
+            "wind_from_deg": 60.0,
+            "swell": {"height_m": 1.0, "period_s": 8.0},
+        }
+    )
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -1638,28 +1685,28 @@ class TestSlicks:
         speed = self.SLICKS.sea.wind_speed_mps
         axis_rad = math.radians(self.SLICKS.sea.wind_from_deg)
         left = waves.slick_survivors(speed, self.SLICKS.wind_waves(), axis_rad)
+        damped = set(self.SLICKS.wind_waves()) - set(left)
+        left_tall = tuple(w for w in _tall(self.SLICKS) if w not in damped)
         for i, axis in enumerate(("upwind", "crosswind")):
             table = baked(f"sea_unresolved_slick_variance_{axis}")
             footprints = _footprints_m(len(table))
             for t in (0, len(table) // 2, len(table) - 1):
-                expected = waves.unresolved_slope_variances(
-                    speed,
-                    axis_rad,
-                    left,
-                    self.SLICKS.swell_waves(),
-                    footprints[t],
-                    waves.cox_munk_slick_variances,
+                expected = _left_by_normals(
+                    self.SLICKS, left, footprints[t], waves.cox_munk_slick_variances
                 )[i]
                 assert table[t] == pytest.approx(expected, rel=1e-5, abs=1e-9), axis
-            left_tall = tuple(w for w in left if w in _tall(self.SLICKS))
-            solid = baked(f"sea_unresolved_slick_variance_solid_{axis}")
-            for t in (0, len(solid) // 2):
+            shown = baked(f"sea_unresolved_slick_variance_mesh_{axis}")
+            for t in (0, len(shown) // 2):
                 expected = waves.drawn_slope_variances(
-                    left_tall, footprints[t], axis_rad
+                    left_tall, footprints[t], axis_rad, diced_mesh().sloped
                 )[i]
-                assert solid[t] == pytest.approx(expected, rel=1e-5, abs=1e-9), axis
+                assert shown[t] == pytest.approx(expected, rel=1e-5, abs=1e-9), axis
         roughness = _sea_node("sea_specular").inputs["Roughness"]
-        assert {"slick", "sea_unresolved_slick_variance_upwind"} <= upstream(roughness)
+        assert {
+            "slick",
+            "sea_unresolved_slick_variance_upwind",
+            "sea_unresolved_slick_variance_mesh_upwind",
+        } <= upstream(roughness)
 
 
 class TestIrSkin:

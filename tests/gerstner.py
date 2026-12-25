@@ -1,6 +1,7 @@
 """Reference surfaces the shader's waves are checked against."""
 
 import math
+from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
@@ -142,9 +143,13 @@ def hit(
     return rest_east, rest_north, met
 
 
-def filtered(field: tuple[Wave, ...], footprint_m: float) -> tuple[Wave, ...]:
-    """The waves a pixel of `footprint_m` draws, each scaled by its visibility."""
-    shown = visibility(2 * math.pi / columns(field)[1], footprint_m)
+def filtered(
+    field: tuple[Wave, ...],
+    footprint_m: float,
+    seen: Callable[[np.ndarray, float], np.ndarray] = visibility,
+) -> tuple[Wave, ...]:
+    """The waves a pixel of `footprint_m` draws, each scaled by how much is `seen`."""
+    shown = seen(2 * math.pi / columns(field)[1], footprint_m)
     return tuple(
         replace(w, amplitude_m=w.amplitude_m * v)
         for w, v in zip(field, shown.tolist(), strict=True)

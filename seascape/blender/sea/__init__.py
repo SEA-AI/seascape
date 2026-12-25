@@ -38,6 +38,7 @@ from seascape.blender.sea.geometry import (
     _flat,
     _normal,
     displaced,
+    mesh,
     sea_reach_m,
     water,
 )
@@ -77,6 +78,7 @@ from seascape.physics.wakes import (
 from seascape.physics.waves import (
     GUST_LENGTH_M,
     FoamGrid,
+    Mesh,
     Wave,
     cox_munk_slope,
     gust_slope_variance,
@@ -89,10 +91,11 @@ from seascape.physics.waves import (
 
 
 class Seen(NamedTuple):
-    """What the cameras see of the sea: their finest footprint, and the grids their
-    whitecaps are remembered on.
+    """What the cameras see of the sea: the mesh its longer waves move, their finest
+    footprint, and the grids their whitecaps are remembered on.
     """
 
+    mesh: Mesh
     finest_footprint_m: float = 0.0
     foam_grids: tuple[FoamGrid, ...] = ()
 
@@ -144,8 +147,8 @@ def material(
         wakes: One per hull under way; an orbit's hulls share one.
         light: With a sky the sea is ir and reflects it; without, eo, glittering
             towards the light's sun if it has one.
-        seen: The cameras' finest footprint, and the grids whitecaps are remembered
-            on.
+        seen: The mesh, the cameras' finest footprint, and the grids whitecaps are
+            remembered on.
     """
     gust_rng, slick_rng, foam_rng = rngs
     material = bpy.data.materials.new("sea")
@@ -209,7 +212,7 @@ def material(
             name="wake_normal",
         )
     unresolved = _unresolved(
-        tree, sea, (wind, swell), survivors, tall, pixel, gust, smooth
+        tree, sea, (wind, swell), survivors, seen.mesh, pixel, gust, smooth
     )
     whitecaps = (
         _remembered(
@@ -253,7 +256,7 @@ def material(
         surface = _daylight(tree, sea, normal, tangent, unresolved, whitecaps, wake)
     else:
         # Past the tables' widest lobe, a rough cell reads their edge.
-        unresolved = _grouped(tree, sea, position, pixel, unresolved)
+        unresolved = _grouped(tree, sea, position, pixel, unresolved, seen.mesh)
         # The coarsest footprint leaves the most, Cox & Munk's and all the swell's;
         # along the view a pixel takes twice the wider axis's, and the strongest gust
         # adds the most.
@@ -282,7 +285,9 @@ def material(
             unresolved,
         )
     output = node(tree, "ShaderNodeOutputMaterial", {"Surface": surface})
-    _displace(material, output, _displacement(tree, tall, position, calm, damped))
+    _displace(
+        material, output, _displacement(tree, tall, seen.mesh, position, calm, damped)
+    )
     return material
 
 
@@ -297,6 +302,7 @@ __all__ = [
     "forget_foam",
     "keep_foam",
     "material",
+    "mesh",
     "remember_foam",
     "sea_reach_m",
     "surface_drift",

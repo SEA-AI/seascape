@@ -26,13 +26,17 @@ from seascape.blender.meshes import import_asset, measure
 from seascape.blender.rigs import views
 from seascape.blender.sea.daylight import SEAWATER_IOR, SUN_SLOPE_RADIUS
 from seascape.blender.sea.foam import LATTICE_WALL_M
-from seascape.blender.sea.geometry import DICED_EDGE_M, OFFSCREEN_DICING, SEA_CELLS
+from seascape.blender.sea.geometry import (
+    DICED_EDGE_M,
+    OFFSCREEN_DICING,
+    SEA_CELLS,
+)
 from seascape.blender.sea.memory import _frames_folder
 from seascape.blender.sky import _sky_texture, haze
 from seascape.config import Band, Camera, Lens, Mount, Scenario, Sky, load, substream
 from seascape.physics import colour, lwir, optics, wakes, waves
 from tests import gerstner
-from tests.probes import probe, show_sea
+from tests.probes import diced_mesh, probe, show_sea
 from tests.scenarios import BASELINE, OPEN_SEA, preset_target, target, variant
 
 pytestmark = pytest.mark.render
@@ -224,6 +228,7 @@ def test_the_shader_tilts_the_sea_by_the_field_s_slope(
 
     # The rest of the waves tilt the facet where its water was at rest.
     tall, shaded = sea.displaced((scenario.wind_waves(), scenario.swell_waves()))
+    tall = gerstner.filtered(tall, span_m / px, diced_mesh().faded)
     t_s = scenario.outputs.times_s[frame]
     seen = gerstner.filtered(shaded[0] + shaded[1], span_m / px)
     slope = gerstner.slope(seen, *rest, t_s)
@@ -336,21 +341,24 @@ def unresolved(
     scenario: Scenario, along_m: float, across_m: float, cos2: float
 ) -> tuple[float, float]:
     """The pixel's unresolved variance along and across a view at cos^2 `cos2` to the
-    wind, each twice its axis's. The displaced waves are drawn as far as the pixel's
-    width lets them along both, as each hides the ones behind it.
+    wind, each twice its axis's: Cox & Munk's and the swell's, less what the normals
+    draw at each footprint and what the mesh shows at the pixel's width.
     """
-    wind, swell = scenario.wind_waves(), scenario.swell_waves()
-    speed, axis = scenario.sea.wind_speed_mps, math.radians(scenario.sea.wind_from_deg)
-    up_a, cross_a = waves.unresolved_slope_variances(speed, axis, wind, swell, along_m)
-    up_c, cross_c = waves.unresolved_slope_variances(speed, axis, wind, swell, across_m)
-    tall, _ = sea.displaced((wind, swell))
-    (up_l, cross_l), (up_w, cross_w) = (
-        waves.drawn_slope_variances(tall, f, axis) for f in (along_m, across_m)
+    seas = scenario.wind_waves(), scenario.swell_waves()
+    axis = math.radians(scenario.sea.wind_from_deg)
+    tall, (wind, swell) = sea.displaced(seas)
+    whole = np.add(
+        waves.cox_munk_variances(scenario.sea.wind_speed_mps),
+        waves.drawn_slope_variances(seas[1], 0.0, axis),
     )
-    up_a, cross_a = up_a - (up_w - up_l), cross_a - (cross_w - cross_l)
+    whole -= waves.drawn_slope_variances(tall, across_m, axis, diced_mesh().sloped)
+    (up_a, cross_a), (up_c, cross_c) = (
+        whole - waves.drawn_slope_variances(wind + swell, f, axis)
+        for f in (along_m, across_m)
+    )
     return (
         2 * max(up_a * cos2 + cross_a * (1 - cos2), 0.0),
-        2 * (up_c * (1 - cos2) + cross_c * cos2),
+        2 * max(up_c * (1 - cos2) + cross_c * cos2, 0.0),
     )
 
 
@@ -453,25 +461,68 @@ def test_a_grazing_pixel_stretches_its_lobe_along_the_view() -> None:
     assert max(checked) > 0.05, "a grazing view is anisotropic"
 
 
+def _facets(px: tuple[int, int]) -> np.ndarray:
+    """The mesh's own normal at each pixel's centre: 3 x rows x columns."""
+    tree = bpy.data.materials["sea"].node_tree
+    geometry = tree.nodes.new("ShaderNodeNewGeometry")
+    positive = tree.nodes.new("ShaderNodeVectorMath")
+    positive.operation = "MULTIPLY_ADD"
+    positive.inputs[1].default_value = positive.inputs[2].default_value = (0.5,) * 3
+    tree.links.new(geometry.outputs["Normal"], positive.inputs[0])
+    show_sea(positive.outputs["Vector"])
+    bpy.context.scene.cycles.filter_width = 0.01
+    return np.moveaxis(2 * shoot_rgb(px, "facets") - 1, 2, 0)
+
+
+@pytest.fixture(scope="module")
+def choppy() -> Scenario:
+    """Waves of half a metre to a few metres carry its slope."""
+    return _clear(variant(OPEN_SEA, sea={"wind_speed_mps": 6.0, "fetch_km": 1.0}))
+
+
+@pytest.mark.parametrize(
+    ("across_m", "shown"),
+    [pytest.param(0.1, 0.5, id="fine"), pytest.param(0.2, 0.2, id="coarse")],
+)
+def test_the_roughness_takes_the_slope_the_mesh_is_too_coarse_to_show(
+    choppy: Scenario, across_m: float, shown: float
+) -> None:
+    """Straight down: the slope variance of the facets is what `Mesh.sloped` leaves of
+    the waves, which the roughness tables subtract.
+    """
+    scene.build(choppy, "ir")
+    px, height_m = 96, 1000.0
+    lens = bpy.data.cameras.new("probe")
+    lens.angle_x, lens.clip_end = 2 * math.atan(px * across_m / 2 / height_m), 1e5
+    probe(lens, at=(0.0, 0.0, height_m))
+    bpy.context.scene.cycles.offscreen_dicing_scale = 4 * OFFSCREEN_DICING
+
+    facets = _facets((px, px))
+
+    tall, _ = sea.displaced((choppy.wind_waves(), choppy.swell_waves()))
+    centres = (np.arange(px) + 0.5 - px / 2) * across_m
+    east, north = np.meshgrid(centres, centres[::-1])
+    expected, whole = (
+        np.square(gerstner.slope(field, east, north, 0.0)).sum(axis=0).mean()
+        for field in (gerstner.filtered(tall, across_m, diced_mesh().sloped), tall)
+    )
+    rendered = np.square(facets[:2] / facets[2]).sum(axis=0).mean()
+    assert rendered == pytest.approx(expected, rel=0.1)
+    assert expected < 2 * shown * whole, "a mesh this coarse must lose slope"
+
+
 def test_a_grazing_view_keeps_the_waves_its_pixel_is_narrower_than() -> None:
     """2 deg down from a small boat's 5 m, a pixel is 10 cm wide and 3 m long. The
     front of each short wave hides the next, so the frame shows the slopes of the
-    displaced surface as wide as the pixel; faded by its length, most would be gone.
+    displaced surface; faded by the pixel's length, most would be gone.
     """
     scene.build(SCENARIO, "ir")
     height_m, down, fov, px = 5.0, math.radians(2.0), math.radians(4.0), (96, 24)
-    tree = bpy.data.materials["sea"].node_tree
-    geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    shown = tree.nodes.new("ShaderNodeVectorMath")
-    shown.operation = "MULTIPLY_ADD"  # (v + 1) / 2, so the emission stays positive
-    shown.inputs[1].default_value = shown.inputs[2].default_value = (0.5,) * 3
-    tree.links.new(geometry.outputs["Normal"], shown.inputs[0])
-    show_sea(shown.outputs["Vector"])
     lens = bpy.data.cameras.new("probe")
     lens.clip_end, lens.angle_x = 1e5, fov
     camera = probe(lens, at=(0.0, 0.0, height_m), pitch_deg=88.0)
-    bpy.context.scene.cycles.filter_width = 0.01
-    normal = np.moveaxis(2 * shoot_rgb(px, "short_waves") - 1, 2, 0)
+
+    normal = _facets(px)
 
     rays = np.array(np.meshgrid(*((np.arange(n) + 0.5) / n - 0.5 for n in px)))
     across, up = (
@@ -483,15 +534,18 @@ def test_a_grazing_view_keeps_the_waves_its_pixel_is_narrower_than() -> None:
     ahead /= np.linalg.norm(ahead, axis=0)
     wide_m = height_m / math.sin(down) * fov / px[0]
     tall, _ = sea.displaced((SCENARIO.wind_waves(), SCENARIO.swell_waves()))
-    shape = gerstner.filtered(tall, wide_m)
+    shape = gerstner.filtered(tall, wide_m, diced_mesh().faded)
     eye = np.repeat([[0.0], [0.0], [height_m]], ahead.shape[1], axis=1)
     *rest, met = gerstner.hit(shape, eye, ahead, 0.0, 0.05)
     assert met.all()
-    expected = np.array(gerstner.normal(shape, *rest, 0.0)).reshape(3, px[1], px[0])
+    shown = gerstner.filtered(tall, wide_m, diced_mesh().sloped)
+    expected = np.array(gerstner.normal(shown, *rest, 0.0)).reshape(3, px[1], px[0])
 
     ahead_slope, traced = (-n[1] / n[2] for n in (normal, expected))
-    # A judgement: not 1, as a ray that grazes a crest may land on either side of it.
+    # Judgement: not 1, as a ray that grazes a crest may land on either side of it.
     assert np.corrcoef(ahead_slope.ravel(), traced.ravel())[0, 1] > 0.9
+    # Judgement: the same rays set how far the variances may stray.
+    assert ahead_slope.var() == pytest.approx(traced.var(), rel=0.15)
 
 
 def _glitter_off_changes(sun_elevation_deg: float, sun_bearing_deg: float) -> float:
@@ -541,14 +595,32 @@ def _mirrored(cosine: np.ndarray) -> np.ndarray:
     return 1 - lwir.fresnel_emissivity(theta, SEAWATER_IOR, 0.0)
 
 
+def _shadow(
+    ray: np.ndarray, plane: np.ndarray, variance: tuple[float, float]
+) -> np.ndarray:
+    """Smith's Lambda for Beckmann facets (Walter et al. 2007, eq. 22) along `ray`. The
+    facets' waves ride on the mesh's, so the ray climbs from the mesh's slope.
+
+    Args:
+        ray: Unit rays leaving the surface: east, north, up by hit by facet.
+        plane: The mesh's slope at each hit, east then north.
+        variance: The facets' slope variance, east then north.
+    """
+    run = np.maximum(np.hypot(ray[0], ray[1]), 1e-12)
+    climb = (ray[2] - np.sum(ray[:2] * plane, axis=0)) / run
+    sigma = np.sqrt(variance[0] * ray[0] ** 2 + variance[1] * ray[1] ** 2) / run
+    a = np.maximum(climb, 1e-6) / (math.sqrt(2) * sigma)
+    tail = np.vectorize(math.erfc, otypes=[float])(a)
+    return (np.exp(-a * a) / (a * math.sqrt(math.pi)) - tail) / 2
+
+
 def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
     """What the sea reflects of a uniform sky: rays traced to the tall waves' Gerstner
-    surface, as far as the pixel's width draws them, and around each hit's normal
-    facets of the rest of Cox & Munk's Gaussian slopes. Each facet mirrors F of the
-    sky, weighted by the area it shows the view, less the share of its mirror ray that
-    Smith's Beckmann shadowing (Walter et al. 2007) sends into another wave. A hit
-    whose own mirror ray meets another tall wave sees what the facets there return of
-    the sky instead.
+    surface, as the mesh carries them, and around each hit's normal facets of the rest
+    of Cox & Munk's Gaussian slopes. Each facet mirrors F of the sky, weighted by the
+    area it shows the view, less the share of its mirror ray that Smith's shadowing,
+    correlated by height as Cycles' (Heitz 2014, eq. 99), sends into another facet. A
+    ray that meets another tall wave sees what the facets there return of the sky.
 
     Crests hide the faces turned away, whose grazing F is the highest, more than
     Smith's uncorrelated masking does. Only the slope the probe's centre pixel leaves
@@ -562,17 +634,18 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
     up, cross = waves.cox_munk_variances(speed)
     c2 = math.cos(wind_axis) ** 2
     sides = np.array((up * (1 - c2) + cross * c2, up * c2 + cross * (1 - c2)))
-    wind, swell = scenario.wind_waves(), scenario.swell_waves()
+    whole, _ = sea.displaced((scenario.wind_waves(), scenario.swell_waves()))
     across_m = PROBE_HEIGHT_M / math.sin(d) * math.radians(PROBE_FOV_DEG) / PROBE_PX[0]
-    tall = gerstner.filtered(sea.displaced((wind, swell))[0], across_m)
+    tall = gerstner.filtered(whole, across_m, diced_mesh().faded)
+    sloped = gerstner.filtered(whole, across_m, diced_mesh().sloped)
     geometry = np.array(
         [
-            sum(w.amplitude_m**2 * getattr(w, k) ** 2 / 2 for w in tall)
+            sum(w.amplitude_m**2 * getattr(w, k) ** 2 / 2 for w in sloped)
             for k in ("k_east_rad_m", "k_north_rad_m")
         ]
     )
 
-    rays = 2000
+    rays = 4000
     rng = np.random.default_rng(0)
     origin = np.vstack(
         [rng.uniform(-5000.0, 5000.0, (2, rays)), np.full(rays, PROBE_HEIGHT_M)]
@@ -581,47 +654,50 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
     ahead = np.repeat(-view[:, None], rays, axis=1)
     rest = gerstner.hit(tall, origin, ahead, 0.0, 0.25)[:2]
     moved = np.array(waves.gerstner_offset_m(tall, *rest, 0.0))
-    normal = np.array(gerstner.normal(tall, *rest, 0.0))
+    normal = np.array(gerstner.normal(sloped, *rest, 0.0))
     bounced = 2 * (view @ normal) * normal - view[:, None]
     hit = np.array([*rest, np.zeros(rays)]) + moved + 1e-3 * normal
     *beyond, blocked = gerstner.hit(tall, hit, bounced, 0.0, 0.25)
 
     unit = lwir._facets(1.0)
     tilt = -unit[:, :2] / unit[:, 2:] * np.sqrt(np.maximum(sides - geometry, 0.0))
-    # The view runs north; `unresolved` gives twice each axis's variance.
+    # Numerics: the view runs north, and `unresolved` doubles each axis's variance.
     north, east = (
         v / 2 for v in unresolved(scenario, across_m / math.sin(d), across_m, c2)
     )
 
-    def returned(toward: np.ndarray, normal: np.ndarray) -> tuple[np.ndarray, ...]:
-        """What each hit's facets return `toward` it of the sky, and the area they
-        show it.
+    def returned(
+        toward: np.ndarray, normal: np.ndarray, below: float = 0.0
+    ) -> np.ndarray:
+        """What each hit's facets return `toward` it of the sky, weighted by the area
+        they show it. Every hit is as much of the frame, however steep its facets.
+
+        Args:
+            toward: Unit rays from the hits to what looks at them, 3 x n.
+            normal: The mesh's unit normals at the hits, 3 x n.
+            below: What a facet mirrors of the waves, where it faces down to them.
         """
         # Slopes add: the hit's, then each facet's about it.
-        slope = (-normal[:2] / normal[2])[:, :, None] + tilt.T[:, None, :]
+        plane = (-normal[:2] / normal[2])[:, :, None]
+        slope = plane + tilt.T[:, None, :]
         facet = np.stack([-slope[0], -slope[1], np.ones_like(slope[0])])
         facet /= np.linalg.norm(facet, axis=0)
         facing = np.einsum("in,inm->nm", toward, facet)
-        # A hit is a pixel's share of the view; its facets split it by the area each
-        # shows.
-        shown = np.sum(toward * normal, axis=0)
-        area = np.maximum(facing, 0.0) / facet[2] * (normal[2] / shown)[:, None]
+        area = np.maximum(facing, 0.0) / facet[2]
         mirror = 2 * facing * facet - toward[:, :, None]
-        run = np.maximum(np.hypot(mirror[0], mirror[1]), 1e-12)
-        sigma = np.sqrt(east * mirror[0] ** 2 + north * mirror[1] ** 2) / run
-        a = np.tan(np.arcsin(np.clip(mirror[2], 1e-6, 1.0))) / (math.sqrt(2) * sigma)
-        lam = (
-            np.exp(-a * a) / (a * math.sqrt(math.pi)) - np.vectorize(math.erfc)(a)
-        ) / 2
-        lit = np.where(mirror[2] > 0.0, 1 / (1 + lam), 0.0)
-        return np.sum(area * _mirrored(facing) * lit, axis=1), np.sum(area, axis=1)
+        to_sky = _shadow(mirror, plane, (east, north))
+        to_eye = _shadow(toward[:, :, None], plane, (east, north))
+        lit = (1 + to_eye) / (1 + to_eye + to_sky)
+        met = np.where(mirror[2] > 0.0, 1.0, below)
+        share = area / np.sum(area, axis=1, keepdims=True)
+        return np.sum(share * _mirrored(facing) * lit * met, axis=1)
 
+    second = np.array(gerstner.normal(sloped, *beyond, 0.0))[:, blocked]
+    again = returned(-bounced[:, blocked], second)
     sky = np.ones(rays)
-    second = np.array(gerstner.normal(tall, *beyond, 0.0))[:, blocked]
-    mirrored, area = returned(-bounced[:, blocked], second)
-    sky[blocked] = mirrored / area
-    mirrored, area = returned(np.repeat(view[:, None], rays, axis=1), normal)
-    return float(np.sum(mirrored * sky) / np.sum(area))
+    sky[blocked] = again
+    toward = np.repeat(view[:, None], rays, axis=1)
+    return float(np.mean(returned(toward, normal, again.mean()) * sky))
 
 
 def _white_sky_over_the_sea(scenario: Scenario) -> None:

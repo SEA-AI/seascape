@@ -231,8 +231,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     # if a sea rocks one visibly.
     ride(afloat, wind + swell, tall, outputs)
     hull = next((a.hull for a in afloat if a.root is vessel), None)
-    tilt = tilted(path, hull, wind + swell, tall)
-    head_poses = stabilise(rigs.heads, scenario, tilt)
+    head_poses = stabilise(rigs.heads, scenario, tilted(path, hull, wind + swell, tall))
     T_waterline_ownship = lifted(scenario.ownship.rise_m)
     waterline = waterline_pose(path, up_m, hull, wind + swell, tall)
     solid = [a.root for a in afloat] + list(chain(*turbines.values()))
@@ -244,6 +243,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     for camera in rigs.cameras.values():
         camera.data.clip_end = far_m
     seen = views(scenario, band, rigs.cameras)
+    mesh = sea.mesh(seen, reach_m)
     # After the hulls, whose poses and beams set the wakes.
     material = sea.material(
         scenario.sea,
@@ -258,11 +258,12 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
         tuple(trails),
         sea_light(scenario.sky, band),
         sea.Seen(
+            mesh,
             _finest_footprint_m(scenario, seen) if cull else 0.0,
             sea.foam_grids(scenario, seen, wind),
         ),
     )
-    sea.water(scenario.sea, reach_m, material)
+    sea.water(scenario.sea, reach_m, material, mesh)
     # After the last material.
     add_haze(scenario.sky, band, far_m)
     # The object-index pass reads 0 for sky and sea. The ownship takes the index after
