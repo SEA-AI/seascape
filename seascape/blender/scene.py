@@ -1,7 +1,7 @@
 """Build a Blender scene from a scenario. Nothing here renders."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import chain
 
@@ -22,6 +22,7 @@ from seascape.blender.vessels import (
     add_ownship,
     add_vessels,
     aground,
+    footprints,
     overlaps,
     ride,
 )
@@ -110,7 +111,7 @@ def _viewport(far_m: float) -> None:
                     space.clip_end = far_m
 
 
-def _sightline_m(scenario: Scenario, tops_m: list[float]) -> float:
+def _sightline_m(scenario: Scenario, tops_m: Sequence[float]) -> float:
     """Past the camera's horizon plus the highest top's, every hull and island is below
     the horizon.
     """
@@ -175,13 +176,12 @@ def ownship_afloat(scenario: Scenario, path: Path) -> Callable[[float], np.ndarr
 def _refuse_meetings(
     scenario: Scenario, solid: list[bpy.types.Object], ownship: bpy.types.Object
 ) -> None:
-    """Raise if two of the hulls `solid` meet, or if one of them or the ownship meets
-    land.
-    """
-    frames = len(scenario.outputs.times_s)
-    if meeting := overlaps(solid, frames):
+    """Raise if two of `solid` meet, or if one of them or the ownship meets land."""
+    roots = solid if ownship in solid else [*solid, ownship]
+    hulls = footprints(roots, len(scenario.outputs.times_s))
+    if meeting := overlaps(hulls[: len(solid)]):
         raise OverlapError(f"hulls inside each other: {meeting}")
-    if stranded := aground(list({*solid, ownship}), scenario.land, frames):
+    if stranded := aground(hulls, scenario.land):
         raise OverlapError(f"hulls aground: {stranded}")
 
 

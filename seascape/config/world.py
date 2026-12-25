@@ -14,7 +14,7 @@ from pydantic import (
 from seascape import angles
 from seascape.assets import skies
 from seascape.model import Model, ScenarioWarning
-from seascape.physics import aerosol, lwir, skin
+from seascape.physics import aerosol, lwir, skin, terrain, trees
 from seascape.physics.atmosphere import ATMOSPHERE, SURFACE_AIR_K, T_SEA_K, Atmosphere
 
 
@@ -344,12 +344,20 @@ class Sky(Model):
         return float(east), float(north), float(up)
 
 
+# Judgement: the places for trees on an island, were none of it eroded. About one in
+# four holds one, and Cycles takes 1.9 GB per million.
+PLACES_MAX = 6e6
+
+
 class Land(Model):
     """An island, or a coast when it is wider than the view.
 
     Its own frame, `land`: +X right and +Y ahead along `bearing_deg`, +Z up, about
     `centre_m` on the sea.
     """
+
+    # Limitation: the wind and the waves ignore it until the fetch depends on the
+    # bearing, and `previs` leaves it out until it draws `terrain.island`.
 
     range_m: float = Field(
         gt=0.0,
@@ -378,6 +386,18 @@ class Land(Model):
         description="Share under forest of its ground clear of the sea's spray.",
     )
 
+    @model_validator(mode="after")
+    def _forest_fits_in_memory(self) -> "Land":
+        spacing_m = trees.SPACING * self.tree_height_m
+        area_m2 = math.pi / 4 * self.width_m * self.depth_m
+        places = self.tree_cover * area_m2 / spacing_m**2
+        if places > PLACES_MAX:
+            raise ValueError(
+                f"the forest has room for {places:.1e} trees, over {PLACES_MAX:.0e}: "
+                "take less width_m, depth_m or tree_cover, or taller trees"
+            )
+        return self
+
     @property
     def centre_m(self) -> tuple[float, float]:
         """World east and north."""
@@ -392,11 +412,6 @@ class Land(Model):
 
     def reaches(self, east_m: float, north_m: float, within_m: float) -> bool:
         """Whether its shore can come `within_m` of a point in world."""
-        at = np.subtract((east_m, north_m), self.centre_m)
-        # A point's distance to a convex shape is the most it lies past the tangent
-        # facing any way. A tenth of a degree apart, they fall 0.1 m short on the
-        # flattest shore of a 16 km coast 400 m deep, which refuses a hull too many.
-        facing = angles.direction(np.arange(0.0, 360.0, 0.1), 0.0)[:, :2]
-        semi_axes_m = np.array([self.width_m, self.depth_m]) / 2
-        tangent_m = np.linalg.norm(facing @ self.R_world_land * semi_axes_m, axis=1)
-        return bool((facing @ at - tangent_m).max() < within_m)
+        # Its distance errs short, so this errs towards refusing a hull.
+        p_land = np.subtract((east_m, north_m), self.centre_m) @ self.R_world_land
+        return terrain.offshore_m(p_land, self.width_m, self.depth_m) < within_m

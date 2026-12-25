@@ -478,40 +478,51 @@ class OverlapError(ValueError):
     """Two targets' hulls meet, or a hull meets land."""
 
 
-def _footprint_m(root: bpy.types.Object) -> float:
-    """The radius of a hull's footprint, half its larger horizontal extent about its
-    root; a bare rig's is 0.
-    """
-    return max(root.get("length_m", 0.0), root.get("beam_m", 0.0)) / 2
+class Footprint(NamedTuple):
+    """The circle a hull keeps to, about its root."""
+
+    name: str
+    # Half its larger horizontal extent; a bare rig's is 0.
+    radius_m: float
+    p_world_m: np.ndarray  # (frames, 2), east and north
 
 
-def aground(
-    roots: list[bpy.types.Object], land: Sequence[Land], frames: int
-) -> list[str]:
-    """The hulls whose footprints can meet land in any frame."""
-    sc = bpy.context.scene
-    found = set()
-    for frame in range(frames if land else 0):
-        sc.frame_set(frame)
-        for root in roots:
-            east, north, _ = root.matrix_world.translation
-            if any(i.reaches(east, north, _footprint_m(root)) for i in land):
-                found.add(root.name)
-    return sorted(found)
-
-
-def overlaps(roots: list[bpy.types.Object], frames: int) -> list[tuple[str, str]]:
-    """Pairs of hulls whose footprints meet in any frame."""
-    radius_m = {a.name: _footprint_m(a) for a in roots}
-    sc = bpy.context.scene
-    found = set()
+def footprints(roots: Sequence[bpy.types.Object], frames: int) -> list[Footprint]:
+    """Each hull's footprint, stepped through every frame."""
+    p_world_m = np.empty((len(roots), frames, 2))
     for frame in range(frames):
-        sc.frame_set(frame)
-        for a, b in combinations(roots, 2):
-            apart_m = (a.matrix_world.translation - b.matrix_world.translation).xy
-            if apart_m.length < radius_m[a.name] + radius_m[b.name]:
-                found.add((a.name, b.name))
-    return sorted(found)
+        bpy.context.scene.frame_set(frame)
+        for at, root in zip(p_world_m, roots, strict=True):
+            at[frame] = root.matrix_world.translation.xy
+    return [
+        Footprint(
+            root.name, max(root.get("length_m", 0.0), root.get("beam_m", 0.0)) / 2, at
+        )
+        for root, at in zip(roots, p_world_m, strict=True)
+    ]
+
+
+def aground(hulls: Sequence[Footprint], land: Sequence[Land]) -> list[str]:
+    """The hulls that can meet land in any frame."""
+    return [
+        hull.name
+        for hull in hulls
+        if any(
+            island.reaches(east, north, hull.radius_m)
+            for island in land
+            for east, north in hull.p_world_m
+        )
+    ]
+
+
+def overlaps(hulls: Sequence[Footprint]) -> list[tuple[str, str]]:
+    """Pairs of hulls that meet in any frame."""
+    return [
+        (a.name, b.name)
+        for a, b in combinations(hulls, 2)
+        if np.linalg.norm(a.p_world_m - b.p_world_m, axis=1).min()
+        < a.radius_m + b.radius_m
+    ]
 
 
 def add_vessels(

@@ -7,6 +7,17 @@ surface with that profile has a 2D power density of wavenumber^-3.
 
 import numpy as np
 
+# Judgement: finer than a stand; the trees, not the facets, draw the skyline.
+CELL_M = 5.0
+# Judgement: deep enough that no wave's trough shows the edge of the ground.
+SEABED_M = 5.0
+# Judgement: how high the sea's spray keeps trees off the rock.
+SPRAY_M = 1.5
+# Judgement: the longest clearing or stand.
+STAND_M = 150.0
+# Visible reflectance, linear RGB, darkest and lightest. Judgement: weathered granite,
+# up to a quarter.
+ROCK_RGB = ((0.09, 0.09, 0.085, 1.0), (0.27, 0.25, 0.23, 1.0))
 # Judgement: the share of its height noise can take off an island, under 1. More breaks
 # it into skerries; less leaves the bare dome.
 EROSION = 0.8
@@ -37,21 +48,51 @@ def island(
     width_m: float,
     depth_m: float,
     height_m: float,
-    cell_m: float,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """An island in its own frame: its samples' x (N,) and y (M,), and its height over
     the sea there (N, M). It peaks at `height_m` and is under water outside the ellipse
-    of `width_m` along x by `depth_m` along y.
+    of `width_m` along x by `depth_m` along y, down to a rim of seabed.
     """
     # Odd, so one sample is the centre, where the dome stands clear of the noise.
-    n, m = (2 * int(np.ceil(size / cell_m / 2)) + 1 for size in (width_m, depth_m))
+    n, m = (2 * int(np.ceil(size / CELL_M / 2)) + 1 for size in (width_m, depth_m))
     x_m = np.linspace(-width_m / 2, width_m / 2, n)
     y_m = np.linspace(-depth_m / 2, depth_m / 2, m)
     # The noise is periodic: a longer tile keeps one shore from repeating the other.
-    noise = fractal((2 * n, 2 * m), cell_m, min(width_m, depth_m), rng)[:n, :m]
+    noise = fractal((2 * n, 2 * m), CELL_M, min(width_m, depth_m), rng)[:n, :m]
     dome = 1.0 - (2 * x_m[:, None] / width_m) ** 2 - (2 * y_m / depth_m) ** 2
     # The noise only takes away, so no shore lies outside the ellipse, and never all of
     # the summit, so some land always stands.
     eroded = dome - EROSION * np.clip(0.5 + noise / 4, 0.0, 1.0)
-    return x_m, y_m, eroded * height_m / eroded.max()
+    up_m = np.maximum(eroded * height_m / eroded.max(), -SEABED_M)
+    # A cell of seabed all round: the grid's own edge touches the shore, and would show
+    # between waves.
+    x_m, y_m = (np.pad(v, 1, "reflect", reflect_type="odd") for v in (x_m, y_m))
+    return x_m, y_m, np.pad(up_m, 1, constant_values=-SEABED_M)
+
+
+def offshore_m(p_land: np.ndarray, width_m: float, depth_m: float) -> float:
+    """How far a point (2,), in the island's own frame, lies outside the ellipse
+    `island` keeps its shore in; negative inside.
+
+    A point's distance to a convex shape is the most it lies past the tangent facing
+    any way. Sampled every 0.1 deg, it can only fall short.
+    """
+    ways = np.radians(np.arange(0.0, 360.0, 0.1))
+    facing = np.column_stack([np.cos(ways), np.sin(ways)])
+    tangent_m = np.linalg.norm(facing * (width_m / 2, depth_m / 2), axis=1)
+    return float((facing @ p_land - tangent_m).max())
+
+
+def wooded(up_m: np.ndarray, cover: float, rng: np.random.Generator) -> np.ndarray:
+    """Which cells (N - 1, M - 1) of an `island`'s heights (N, M) stand under forest:
+    stands and clearings over `cover` of the cells clear of the spray.
+    """
+    stands = fractal(up_m.shape, CELL_M, STAND_M, rng)
+    corners = np.lib.stride_tricks.sliding_window_view(up_m, (2, 2))
+    inland = (corners > SPRAY_M).all(axis=(2, 3))
+    stands = np.lib.stride_tricks.sliding_window_view(stands, (2, 2)).mean(axis=(2, 3))
+    order = np.argsort(np.where(inland, stands, np.inf), axis=None)
+    under = np.zeros(inland.size, dtype=bool)
+    under[order[: round(cover * inland.sum())]] = True
+    return under.reshape(inland.shape)
