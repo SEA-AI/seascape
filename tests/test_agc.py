@@ -10,7 +10,6 @@ import pytest
 from seascape.config import PRESETS, Agc, Camera, Clahe
 from seascape.outputs import agc
 
-# What a scenario gets: the factory default and every preset of FLIR's.
 SHIPPED = {"factory": Agc()} | {
     path.stem: Agc.model_validate(tomllib.loads(path.read_text()))
     for path in sorted((PRESETS / "agc").glob("*.toml"))
@@ -128,9 +127,9 @@ def test_without_a_step_each_frame_takes_its_own_curve(setting: Agc) -> None:
 @shipped
 def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) -> None:
     """A hot target entering must not flash the background: after one time constant
-    the curve has moved 1 - 1/e of the way, and after many it has arrived.
+    the curve has moved 1 - 1/e of the way, and after many it has arrived. The middles
+    of the bands hold no detail.
     """
-    # Bands, whose middles hold no detail.
     before, after = (
         np.repeat(column(*t_k), 20, axis=0)
         for t_k in ((280.0, 290.0), (270.0, 280.0, 300.0))
@@ -144,7 +143,7 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     for _ in range(9):
         tone(after)
     moved = 1 - math.exp(-1)
-    # Each of the two greys is rounded.
+    # Tolerance: each of the two greys is rounded.
     assert tone(after)[30, 0] == pytest.approx(was + moved * (becomes - was), abs=1.01)
     for _ in range(200):
         tone(after)

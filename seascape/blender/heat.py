@@ -31,7 +31,7 @@ from seascape.physics import aerosol, lwir, thermal
 # fabric and wood scatter it. Limitation: dull stainless, as thermal takes it, is
 # rougher than a mirror.
 SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
-# Rays a camera sample sends to find the open sky: at 64 samples, 4 halve the grain
+# Measured: at 64 samples a pixel, 4 rays to find the open sky halve the grain
 # 1 leaves in a half-shaded ground, and 8 take another fifth.
 OCCLUSION_RAYS = 4
 

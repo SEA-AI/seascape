@@ -47,24 +47,26 @@ LEAN_RAD = 0.05
 BOULDERS = 5
 # Judgement: past twice the trees' mean height, what stands around hides little sky.
 SHADE_REACH = 2.0
-# 1 at an island's vertices where trees stand, else 0.
 FOREST = "forest"
-# An island's height over the sea at its vertices, m.
-HEIGHT = "height"
-# A surface's shader, by the normal it is lit at.
+HEIGHT = "height_m"
+
 type Surface = Callable[
     [bpy.types.NodeTree, bpy.types.NodeSocket], bpy.types.NodeSocket
 ]
 
 
 class Layer(NamedTuple):
-    """What an island carries, instanced over it."""
+    """Things 1 m tall or across, instanced over an island.
 
-    found: bpy.types.Collection  # 1 m tall or across
-    spacing_m: float  # between the closest two
+    `spacing_m` parts the closest two. `wooded` and `bare` are the shares of the places
+    that spacing leaves that hold one, where trees stand and elsewhere.
+    """
+
+    found: bpy.types.Collection
+    spacing_m: float
     size_m: tuple[float, float]
-    wooded: float  # its density where trees stand, over the closest it packs
-    bare: float  # and elsewhere
+    wooded: float
+    bare: float
 
 
 class Look(NamedTuple):
@@ -245,8 +247,8 @@ def _cracks(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     warp = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.3})
     bent = vector(tree, "ADD", where, vector(tree, "SCALE", warp.outputs["Color"], 3.0))
-    # A texture's mapping turns what it scales; a point's would leave every joint along
-    # the world's axes.
+    # Workaround: a texture's mapping turns what it scales; a point's would leave every
+    # joint along the world's axes.
     laid = node(
         tree,
         "ShaderNodeMapping",
@@ -371,7 +373,9 @@ def _ground(
     material: bpy.types.Material,
     rng: np.random.Generator,
 ) -> bpy.types.Object:
-    """The island down to the seabed, in world axes, 1 in `FOREST` where trees stand."""
+    """The island down to the seabed, in world axes. Each vertex carries its `HEIGHT`
+    over the sea, and 1 in `FOREST` where trees stand, else 0.
+    """
     x_m, y_m, height = terrain.island(land.width_m, land.depth_m, land.height_m, rng)
     p_land = np.stack(np.meshgrid(x_m, y_m, indexing="ij"), axis=-1).reshape(-1, 2)
     p_world = land.centre_m + p_land @ land.R_world_land.T
@@ -463,7 +467,8 @@ def _plant(
         )
     ground = node(group, "NodeGroupInput").outputs["Geometry"]
     wooded = _named(group, FOREST)
-    # Read at each stem: a cell's corners can stand either side of the shore.
+    # Limitation: a cell's corners can stand either side of the shore, so it is read at
+    # each stem.
     dry = _named(group, HEIGHT).op("GREATER_THAN", terrain.SPRAY_M)
     joined = group.nodes.new("GeometryNodeJoinGeometry")
     feed(group, joined.inputs["Geometry"], ground)

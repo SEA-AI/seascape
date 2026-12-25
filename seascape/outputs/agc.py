@@ -15,10 +15,10 @@ CENTIKELVIN = 100
 COUNTS = np.iinfo(np.uint16).max + 1
 # Judgement: FLIR publishes no spatial extent for the Boson's detail filter.
 SMOOTHING_PX = 5
-# SEA.AI's own pipeline, for the frames it records in 16-bit: it rebuilds the 8-bit of
-# 27 recorded Boson frames to a mean error under 3 grey levels. OpenCV truncates the
-# clip to whole pixels a count, at least 1: on a 640 x 512 frame 4 acts as 1, and so
-# does all under 6.4.
+# Measured: SEA.AI's own settings for the frames it records in 16-bit, which rebuild the
+# 8-bit of 27 recorded Boson frames to a mean error under 3 grey levels. OpenCV
+# truncates the clip to whole pixels a count, at least 1: on a 640 x 512 frame 4 acts as
+# 1, and so does all under 6.4.
 CLAHE_CLIP, CLAHE_TILE_PX = 4.0, 160
 
 
