@@ -29,7 +29,8 @@ SOURCE = re.compile(
 DIRECTIVE = re.compile(r"# ?fmt: ")
 SUPPRESSION = re.compile(
     r"#\s*((ruff|flake8):\s*)?"
-    r"(noqa|(type|ty|pyright|ruff):\s*(file-)?ignore|disable\[|pragma: no cover|pylint:)",
+    r"(noqa|(type|ty|pyright|ruff):\s*(file-)?ignore|disable\[|pylint:"
+    r"|pragma: no cover)",
     re.IGNORECASE,
 )
 ADVICE = f"""
