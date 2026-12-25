@@ -20,7 +20,7 @@ visibility_km = 60.0
 [sea]
 swell = { height_m = 0.01, period_s = 3.0 }
 t_sea_k = 280.15
-wind_speed_mps = 8.0
+wind_speed_mps = 3.0
 wind_from_deg = 45.0
 fetch_km = 1.0
 slick_cover = 0.1
@@ -34,17 +34,17 @@ range_m = 1200.0
 bearing_deg = 8.0
 width_m = 2200.0
 depth_m = 500.0
-height_m = 38.0
+height_m = 46.0
 tree_height_m = 12.0
 tree_cover = 0.35
-houses = 500
+houses = 300
 
 [[land]]
 range_m = 1600.0
 bearing_deg = -14.0
 width_m = 4500.0
 depth_m = 500.0
-height_m = 50.0
+height_m = 62.0
 tree_height_m = 14.0
 tree_cover = 0.35
-houses = 900
+houses = 600

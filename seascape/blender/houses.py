@@ -13,7 +13,7 @@ from seascape.physics import thermal
 
 # Judgement: a house's plan, down to a boathouse's, long side and short, its walls'
 # height and its roof's pitch.
-LONG_M, SHORT_M, WALL_M = (4.0, 13.0), (3.5, 8.0), (2.2, 5.5)
+LONG_M, SHORT_M, WALL_M = (3.0, 9.0), (2.5, 6.0), (2.2, 3.5)
 PITCH_RAD = (math.radians(25.0), math.radians(45.0))
 # Judgement: the eaves overhang, and the walls run on into sloping ground.
 EAVES_M = 0.4
@@ -21,19 +21,20 @@ FOOTING_M = 4.0
 # Judgement: a window's size, its closest neighbour and its stand off the wall, which
 # keeps the two from sharing a plane.
 WINDOW_M, WINDOW_SPACING_M, PROUD_M = (1.1, 1.3), 2.6, 0.03
-# No house tops this.
-TOP_M = WALL_M[1] + (SHORT_M[1] / 2 + EAVES_M) * math.tan(PITCH_RAD[1])
+TALLEST_M = WALL_M[1] + (SHORT_M[1] / 2 + EAVES_M) * math.tan(PITCH_RAD[1])
 KINDS = 24
 # Judgement: how far weather and grime move what a wall or roof absorbs.
 WEATHERED = 0.2
 
 
 class Finish(NamedTuple):
-    """What a face is made of."""
+    """What a face is made of: `rgb` its linear visible reflectance, `absorptance` how
+    much of the sun it takes where not its zone's.
+    """
 
-    rgb: tuple[float, float, float]  # visible reflectance, linear
+    rgb: tuple[float, float, float]
     zone: thermal.ZoneName
-    absorptance: float | None = None  # of the sun, for paint
+    absorptance: float | None = None
 
 
 # Judgement: Nordic timber, red ochre most often, then yellow, white and bare grey.
@@ -44,13 +45,8 @@ WALLS = (
     Finish((0.65, 0.63, 0.58), "paint_superstructure", 0.3),
     Finish((0.2, 0.19, 0.17), "wood_composite"),
 )
-# Judgement: clay tile and dark felt, and one in 24 bare sheet metal, which mirrors
-# the cold sky.
-ROOFS = (
-    *[Finish((0.25, 0.08, 0.045), "deck")] * 12,
-    *[Finish((0.04, 0.04, 0.045), "deck")] * 11,
-    Finish((0.3, 0.31, 0.32), "bare_metal"),
-)
+# Judgement: clay tile and dark felt.
+ROOFS = (Finish((0.25, 0.08, 0.045), "deck"), Finish((0.04, 0.04, 0.045), "deck"))
 PANE = Finish((0.02, 0.025, 0.03), "glass")
 
 
@@ -80,7 +76,8 @@ def _skin(finish: Finish, heat: Heat | None) -> bpy.types.Material:
 
 def _shape(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """A house's quads (N, 4, 3), its ridge along x and its floor at 0, and what each is
-    of: 0 wall, 1 roof, 2 window.
+    of: 0 wall, 1 roof, 2 window. Each turns anticlockwise seen from outside, and a
+    gable's triangle is a quad with its top corner twice.
     """
     half_x, half_y = (rng.uniform(*size) / 2 for size in (LONG_M, SHORT_M))
     wall, slope = rng.uniform(*WALL_M), math.tan(rng.uniform(*PITCH_RAD))
@@ -95,12 +92,10 @@ def _shape(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     eaves = wall - EAVES_M * slope
     for s in (1.0, -1.0):
         x, y = s * half_x, s * half_y
-        # Seen from outside, each turns anticlockwise.
         long = ((x, y, -FOOTING_M), (-x, y, -FOOTING_M), (-x, y, wall), (x, y, wall))
         add(0, *long)
         gable = ((x, -y, -FOOTING_M), (x, y, -FOOTING_M), (x, y, wall), (x, -y, wall))
         add(0, *gable)
-        # A triangle, its top corner twice.
         add(0, (x, -y, wall), (x, y, wall), (x, 0.0, ridge), (x, 0.0, ridge))
         ex, ey = s * out_x, s * out_y
         add(1, (ex, ey, eaves), (-ex, ey, eaves), (-ex, 0.0, ridge), (ex, 0.0, ridge))
@@ -135,7 +130,7 @@ def houses(
         for material in (walls[rng.integers(len(walls))], roofs[i % len(roofs)], pane):
             mesh.materials.append(material)
         mesh.polygons.foreach_set("material_index", kinds.astype(np.int32))
-        # Merges the gable's doubled corner.
+        # Workaround: Blender takes a quad with a doubled corner only once validated.
         mesh.validate()
         made.append(mesh)
     return made

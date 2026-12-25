@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import bpy
@@ -106,6 +107,20 @@ def test_ground_draws_heat_as_a_deep_solid_over_a_day(
     first = np.linalg.solve(system, drive)[0]
     flux = k * (1.0 - first) / step_m + 0.5 * decay * k / step_m
     assert zone.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
+
+
+def test_ground_the_sun_never_reaches_stays_colder_than_the_day() -> None:
+    """Colder than the same face with nothing under it, which follows the air."""
+    env = thermal.Environment(
+        t_air_k=290.0, t_sea_k=290.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
+    )
+    shaded, sunlit = (
+        float(thermal.lit_temperature_k(thermal.ROCK, env, cos, 0.7)) for cos in (0, 1)
+    )
+    skin = replace(thermal.ROCK, interior="none", u_w_m2k=0.0)
+    thin = float(thermal.lit_temperature_k(skin, env, 0.0, 0.7))
+    assert shaded < thin - 0.5
+    assert sunlit > 290.0 + 4.5
 
 
 def test_a_canopy_stays_near_the_air_in_the_sun() -> None:
@@ -228,7 +243,7 @@ def test_boulders_lie_clear_of_the_wood(tree_cover: float) -> None:
 
 
 def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
-    scene.build(variant(land=[_coast(tree_cover=1.0, houses=40)]), "eo")
+    scene.build(variant(land=[_coast(tree_cover=1.0, houses=40, height_m=60.0)]), "eo")
     stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
     assert len(stood) == 40
     assert {o.pass_index for o in stood} == {0}
@@ -243,7 +258,7 @@ def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
     assert apart.min() >= land.HOUSE_SPACING_M
     roots = [m.translation[:2] for o, m in _instances() if o.name.startswith("trees")]
     trunks = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
-    # A tree can stand up to a grid's cell inside the yard.
+    # Tolerance: a tree can stand up to a grid's cell inside the yard.
     assert trunks.min() > 0.5 * land.YARD_M
 
 
@@ -260,7 +275,7 @@ def test_a_house_faces_outwards_and_ends_under_its_top() -> None:
     for mesh in houses.houses("house", None, np.random.default_rng(0)):
         middle = Vector((0.0, 0.0, 1.0))
         assert all((f.center - middle).dot(f.normal) > 0.0 for f in mesh.polygons)
-        assert 2.0 < max(v.co.z for v in mesh.vertices) <= houses.TOP_M
+        assert 2.0 < max(v.co.z for v in mesh.vertices) <= houses.TALLEST_M
 
 
 def test_houses_shelter_each_other_from_the_wind() -> None:

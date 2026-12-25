@@ -23,7 +23,7 @@ from seascape.blender.blend import (
     vector,
 )
 from seascape.blender.heat import Heat, canopy_skin, ground_skin, sheltered
-from seascape.blender.houses import TOP_M, houses
+from seascape.blender.houses import TALLEST_M, houses
 from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
 
@@ -35,9 +35,9 @@ SEABED_M = 5.0
 SPRAY_M = 0.8
 # Judgement: a ledge's height, how much of it is the drop to the next, and how far the
 # rock's relief bends it off the level.
-LEDGE_M = 1.5
+LEDGE_M = 4.0
 DROP = 0.35
-RELIEF_M = 6.0
+RELIEF_M = 12.0
 # Judgement: granite's joints, m along, apart and deep, how much of a joint its crack
 # takes, and the crack's depth.
 JOINT_M = (5.0, 2.0, 1.0)
@@ -46,9 +46,11 @@ CRACK_M = 0.12
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
 # Judgement: trees give up the lowest ground first, waves and ice having stripped its
-# soil: how high that reaches, and how far it outweighs the stands.
+# soil: how high that reaches, how far it outweighs the stands, and the longest cove or
+# point, whose shelter or exposure moves that height by a factor e.
 STRIPPED_M = 4.0
 STRIPPED = 3.0
+COVE_M = 300.0
 # Judgement: the closest stems, over their mean height.
 TREE_SPACING = 0.27
 # Judgement: a mixed-age stand's shortest and tallest over its mean.
@@ -72,11 +74,11 @@ BOULDER_COVER = 0.7
 BOULDERS = 5
 # Judgement: how many houses make a village, how far one spreads, the closest two, how
 # high over the sea most stand and how far each keeps the trees.
-VILLAGE = 40
-VILLAGE_M = 80.0
+VILLAGE = 15
+VILLAGE_M = 40.0
 HOUSE_SPACING_M = 12.0
 HOUSE_RISE_M = 8.0
-YARD_M = 6.0
+YARD_M = 9.0
 # 1 at an island's vertices where trees stand, else 0.
 FOREST = "forest"
 # An island's height over the sea at its vertices, m.
@@ -195,7 +197,7 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
             ]
         _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
         tree_m = TREE_SPREAD[1] * land.tree_height_m
-        tops_m.append(land.height_m + max(tree_m, TOP_M if land.houses else 0.0))
+        tops_m.append(land.height_m + max(tree_m, TALLEST_M if land.houses else 0.0))
     return tops_m
 
 
@@ -445,7 +447,8 @@ def _ground(
     )
     stands = terrain.fractal(height.shape, CELL_M, STAND_M, rng).ravel()
     inland = height.ravel() > SPRAY_M
-    stands += STRIPPED * np.exp(-up / STRIPPED_M)
+    exposure = terrain.fractal(height.shape, CELL_M, COVE_M, rng).ravel()
+    stands += STRIPPED * np.exp(-up / (STRIPPED_M * np.exp(exposure)))
     order = np.argsort(np.where(inland, stands, np.inf))
     forest = np.zeros(len(stands), dtype=np.float32)
     forest[order[: round(land.tree_cover * inland.sum())]] = 1.0
@@ -473,12 +476,14 @@ def _settle(
     dry = np.flatnonzero(up > SPRAY_M)
     if not len(dry):
         return
-    low = np.exp(-up[dry] / HOUSE_RISE_M)
+    # Judgement: a village stands on open ground, ten times as often as in the wood.
+    log_low = -up[dry] / HOUSE_RISE_M - math.log(10.0) * forest[dry]
+    low = np.exp(log_low)
     centres = at[rng.choice(dry, math.ceil(land.houses / VILLAGE), p=low / low.sum())]
     away = np.linalg.norm(at[dry, None, :2] - centres[None, :, :2], axis=2).min(axis=1)
     # Ordered as if drawn one by one, each by its weight (Efraimidis & Spirakis,
     # Information Processing Letters 97, 2006).
-    log_weight = -up[dry] / HOUSE_RISE_M - 0.5 * (away / VILLAGE_M) ** 2
+    log_weight = log_low - 0.5 * (away / VILLAGE_M) ** 2
     order = dry[np.argsort(np.log(rng.exponential(size=len(dry))) - log_weight)]
     lee = None if heat is None else sheltered(heat)
     kinds = houses(f"houses_{island.name}", lee, rng)
