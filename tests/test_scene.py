@@ -208,7 +208,12 @@ def _hazed_sky_m(
             elevation, cloud, sky.cloud_base_m, sky.t_air_k, sky.atmosphere
         )
     return aerosol.sky_radiance(
-        radiance, elevation, sky.visibility_km, sky.t_air_k, sky.atmosphere
+        radiance,
+        elevation,
+        sky.visibility_km,
+        sky.t_air_k,
+        sky.atmosphere,
+        sky.haze_type,
     )
 
 
@@ -923,13 +928,14 @@ def test_a_band_the_rig_cannot_see_is_an_error() -> None:
         scene.build(eo_only, "ir")
 
 
-def test_the_ir_sky_and_air_follow_the_chosen_atmosphere() -> None:
-    """Not the default: a scene that dropped `atmosphere` would read lwir's own."""
+def test_the_ir_sky_and_air_follow_the_chosen_atmosphere_and_haze() -> None:
+    """Not the defaults: a scene that dropped either would read lwir's own."""
     # Validated, not `model_copy`: validation gives the air and sea the profile's own.
     data = SCENARIO.model_dump()
     data["sky"] = {k: v for k, v in data["sky"].items() if k != "t_air_k"}
     data["sea"] = {k: v for k, v in data["sea"].items() if k != "t_sea_k"}
     data["sky"]["atmosphere"] = "tropical"
+    data["sky"]["haze_type"] = "rural"
     data["objects"] = []
     tropical = Scenario.model_validate(data)
     assert tropical.sea.t_sea_k == atmosphere.SURFACE_SEA_K["tropical"]
@@ -941,7 +947,7 @@ def test_the_ir_sky_and_air_follow_the_chosen_atmosphere() -> None:
         _hazed_sky_m(sky, _texel_elevations()), rel=1e-5
     )
     ranges = _haze_ranges_m(bpy.context.scene.camera.data.clip_end)
-    depth = lwir.path_optical_depth(ranges, sky.visibility_km, "tropical")
+    depth = lwir.path_optical_depth(ranges, sky.visibility_km, "tropical", "rural")
     assert baked("haze_depth") == pytest.approx(depth, rel=1e-5)
 
 

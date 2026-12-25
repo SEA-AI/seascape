@@ -1081,6 +1081,13 @@
       "title": "Fishtail",
       "type": "object"
     },
+    "Haze": {
+      "enum": [
+        "maritime",
+        "rural"
+      ],
+      "type": "string"
+    },
     "Heave": {
       "additionalProperties": false,
       "description": "A sinusoid about the waterline, starting at it.",
@@ -3710,6 +3717,30 @@
             },
             {
               "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "haze_type": {
+          "description": "What the haze is made of: maritime, the open sea's salt droplets, or rural, air off the land's finer particles, which hide and glow less in LWIR at the same visibility. EO, and fog under 1 km, ignore it.",
+          "default": "maritime",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Haze"
             },
             {
               "$ref": "#/$defs/Uniform"
