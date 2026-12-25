@@ -40,24 +40,39 @@ CROWN_SHARE = 0.4
 
 
 class Species(NamedTuple):
-    """A tree 1 m tall. Judgement throughout, by eye on Nordic shores."""
+    """A tree 1 m tall. Judgement throughout, by eye on Nordic shores.
 
-    # Height and radius over the crown's height and radius, up its outline.
+    Attributes:
+        outline: Up the crown, its height over the tree's and radius over the crown's.
+        crown: The crown's radius.
+        branches: On the whole tree.
+        rise: A branch's climb over its length, at the crown's foot.
+        rise_top: And at its top.
+        clump: A clump of foliage's radius.
+        flat: Its height over its width.
+        along: Where on its branch clumps sit.
+        clumps: On each branch.
+        leaves: On the whole tree.
+        leaf: A leaf's or a spray's length.
+        leaf_rgb: Visible reflectance, linear RGB, of the darkest and the lightest tree.
+        bark_rgb: The same.
+        passed: A leaf's transmittance over all it does not absorb.
+    """
+
     outline: tuple[tuple[float, float], ...]
-    crown: float  # the crown's radius
+    crown: float
     branches: int
-    rise: float  # a branch's climb over its length, at the foot and at the top
+    rise: float
     rise_top: float
-    clump: float  # a clump's radius
-    flat: float  # its height over its width
-    along: tuple[float, float]  # where on its branch clumps sit
-    clumps: int  # per branch
+    clump: float
+    flat: float
+    along: tuple[float, float]
+    clumps: int
     leaves: int
-    leaf: float  # a leaf's or a spray's length
-    # Visible reflectance, linear RGB, of the darkest and the lightest tree.
+    leaf: float
     leaf_rgb: tuple[Rgba, Rgba]
     bark_rgb: tuple[Rgba, Rgba]
-    passed: float  # a leaf's transmittance over all it does not absorb
+    passed: float
 
 
 _BIRCH = Species(
@@ -124,7 +139,7 @@ SPECIES: Mapping[SpeciesName, Species] = {
         passed=0.1,
     ),
     "birch": _BIRCH,
-    # Not yet in leaf: its leaves are twigs.
+    # Judgement: not yet in leaf, so its leaves are twigs.
     "bare": _BIRCH._replace(
         crown=0.2,
         branches=40,
@@ -139,14 +154,15 @@ SPECIES: Mapping[SpeciesName, Species] = {
 
 
 class Tree(NamedTuple):
-    """Triangles 1 m tall, foot at the origin, +Z up the trunk, and the way each corner
-    is lit.
+    """Triangles 1 m tall, foot at the origin, +Z up the trunk: `points` (N, 3), `faces`
+    (M, 3), the unit normal each point is lit by (N, 3), and which faces are foliage and
+    not bark (M,).
     """
 
-    points: np.ndarray  # (N, 3)
-    faces: np.ndarray  # (M, 3)
-    normals: np.ndarray  # (N, 3), unit
-    leafy: np.ndarray  # (M,) whether a face is foliage, not bark
+    points: np.ndarray
+    faces: np.ndarray
+    normals: np.ndarray
+    leafy: np.ndarray
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
@@ -177,18 +193,20 @@ def _limbs(
 def grow(species: Species, rng: np.random.Generator) -> Tree:
     """One tree of `species`, no two alike.
 
+    Branches crowd where the crown is wide, and reach further on the side the tree grows
+    to the light. Leaves crowd near a clump's surface, few under it, and the leader
+    carries a clump too, whose top is the tree's.
+
     Judgement: every number here, by eye, as `Species`.
     """
     n = species.branches
     outline = np.transpose(species.outline)
     low = outline[0, 0]
-    # More branches where the crown is wide.
     z = np.linspace(low, 0.97, 200)
     share = np.cumsum(np.interp(z, *outline) + 0.15)
     up = np.interp((np.arange(n) + rng.uniform(size=n)) / n * share[-1], share, z)
     turn = GOLDEN_RAD * np.arange(n) + rng.normal(scale=0.4, size=n)
     reach = species.crown * np.interp(up, *outline) * rng.uniform(0.4, 1.25, n)
-    # Each tree grows to the light on one side.
     lean = rng.uniform(0.0, 2.0 * np.pi)
     reach *= 1.0 + 0.25 * np.cos(turn - lean)
     share_up = (up - low) / (1.0 - low)
@@ -209,13 +227,11 @@ def grow(species: Species, rng: np.random.Generator) -> Tree:
     middle = (foot[:, None] + at[..., None] * (tip - foot)[:, None]).reshape(-1, 3)
     size = species.clump * rng.uniform(0.6, 1.4, len(middle))
     middle += rng.normal(scale=0.45, size=middle.shape) * size[:, None]
-    # The leader's own.
     middle = np.vstack([middle, [0.0, 0.0, 0.985]])
     size = np.append(size, 0.9 * species.clump * min(species.flat * 2, 1.0))
 
     pick = rng.choice(len(size), species.leaves, p=size**2 / (size**2).sum())
     own = _unit(rng.standard_normal((species.leaves, 3)))
-    # Most leaves near a clump's surface, few under it.
     depth = rng.uniform(size=species.leaves) ** 0.33
     own[:, 2] = np.where(own[:, 2] < -0.3, -own[:, 2], own[:, 2])
     offset = own * (depth * size[pick])[:, None] * [1.0, 1.0, species.flat]
@@ -231,7 +247,6 @@ def grow(species: Species, rng: np.random.Generator) -> Tree:
 
     first = len(limbs[0])
     points = np.vstack([limbs[0], leaves])
-    # The top clump's leaves stand past the leader.
     points /= points[:, 2].max()
     faces = np.vstack([limbs[1], first + np.arange(len(leaves)).reshape(-1, 3)])
     normals = np.vstack([limbs[2], np.repeat(lit, 3, axis=0)])

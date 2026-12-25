@@ -8,11 +8,11 @@ from seascape.blender.blend import Num, Operand, combine, mix_shader, node
 from seascape.blender.heat import Heat, emission, reflecting
 from seascape.physics import thermal
 
-# Rays a camera sample sends to find the open sky: at 64 samples, 4 halve the grain
+# Measured: at 64 samples a pixel, 4 rays to find the open sky halve the grain
 # 1 leaves in a half-shaded ground, and 8 take another fifth.
 OCCLUSION_RAYS = 4
-# How open `_open_sky` finds the leaves of a stand in view: 0.39 with the sun behind it
-# to 0.55 with the sun on it, measured in renders of 8 and 15 m trees, the sun 20 to 60
+# Measured: how open `_open_sky` finds the leaves of a stand in view, 0.39 with the sun
+# behind it to 0.55 with the sun on it, in renders of 8 and 15 m trees, the sun 20 to 60
 # deg up. A canopy's absorptance is its stand's mean, shade included, so a leaf's own
 # share is taken over this.
 CANOPY_OPEN = 0.5
@@ -28,17 +28,17 @@ def canopy_skin(
 ) -> bpy.types.NodeSocket:
     """A crown's skin: `zone` at its heat balance under the sun its `normal` meets. A
     leaf less open to the sun than its stand's mean runs cooler, one more open warmer.
+    The tree EO draws brightest, by the same draw, absorbs least.
 
     Limitation: the sky around the sun stands for the sun itself, so a shadow has a wide
     edge, and a tree further than `shade_m` casts none.
     """
-    # The world direction to the sun, linked: Cycles takes the surface's own normal for
-    # one left on the socket.
+    # Workaround: Cycles takes the surface's own normal for one left on the socket, so
+    # the sun's direction is linked.
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
-    # The brighter tree in EO, by the same draw, absorbs less.
-    own = 1.0 - Num(tree, tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"])
-    glow = _ranged(tree, zone, heat, name, normal, lit, own.socket)
+    dark = 1.0 - Num(tree, tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"])
+    glow = _ranged(tree, zone, heat, name, normal, lit, dark.socket)
     return reflecting(tree, glow, zone.emissivity, None)
 
 

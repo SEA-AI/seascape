@@ -205,12 +205,12 @@ class Clahe(Model):
 
 
 def _toning(value: object) -> str:
+    """FLIR's takes no `kind`."""
     if isinstance(value, dict):
         return "clahe" if "kind" in value else "flir"
     return "clahe" if isinstance(value, Clahe) else "flir"
 
 
-# What turns a thermal frame into grey. FLIR's takes no `kind`.
 type Toning = Annotated[
     Annotated[Agc, Tag("flir")] | Annotated[Clahe, Tag("clahe")],
     Discriminator(_toning),

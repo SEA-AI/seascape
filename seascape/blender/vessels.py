@@ -479,12 +479,13 @@ class OverlapError(ValueError):
 
 
 class Footprint(NamedTuple):
-    """The circle a hull keeps to, about its root."""
+    """The circle a hull keeps to, about its root: half its larger horizontal extent, 0
+    for a bare rig, at each frame's (east, north), (frames, 2).
+    """
 
     name: str
-    # Half its larger horizontal extent; a bare rig's is 0.
     radius_m: float
-    p_world_m: np.ndarray  # (frames, 2), east and north
+    p_world_m: np.ndarray
 
 
 def footprints(roots: Sequence[bpy.types.Object], frames: int) -> list[Footprint]:
