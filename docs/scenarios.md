@@ -175,7 +175,7 @@ staggered = false      # true shifts every other row half a spacing
 
 ## Land
 
-`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock under a conifer forest, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest of pine, spruce and birch, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
 
 ```toml
 [[land]]
@@ -190,7 +190,7 @@ tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
 
 In LWIR the forest stays close to the air's temperature, bare rock follows the sun, and the ground under the trees stays cool. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry, and [`scenarios/inshore-sentry.toml`](../scenarios/inshore-sentry.toml) sets one wooded coast before a Sentry.
 
-Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings, snow or broadleaved trees; `previs` does not draw it.
+Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings or snow, and birches stand in spring leaf or bare; `previs` does not draw it.
 
 ## Sequences
 

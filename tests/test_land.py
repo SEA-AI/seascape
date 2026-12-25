@@ -40,13 +40,12 @@ def test_an_island_stands_inside_its_ellipse(width_m: float, depth_m: float) -> 
 
 @pytest.mark.parametrize("species", trees.SPECIES)
 def test_a_crown_is_lit_from_outside(species: str) -> None:
-    tree = trees.conifer(trees.SPECIES[species], np.random.default_rng(0))
-    sprays = tree.faces[-trees.SPRAYS :, 0]
-    out, facing = tree.points[sprays, :2], tree.normals[sprays, :2]
-    away = (out * facing).sum(axis=1) > 0.0
-    # A spray's corner can hang past the trunk, and its needles stray.
-    assert away.mean() > 0.9
-    assert tree.points[:, 2].max() == pytest.approx(1.0, abs=0.02)
+    tree = trees.grow(trees.SPECIES[species], np.random.default_rng(0))
+    leaves = tree.faces[tree.leafy, 0]
+    out, facing = tree.points[leaves, :2], tree.normals[leaves, :2]
+    # Lit by its clumps alone, a crown gives under 0.7.
+    assert ((out * facing).sum(axis=1) > 0.0).mean() > 0.75
+    assert tree.points[:, 2].max() == pytest.approx(1.0)
 
 
 def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore() -> None:
@@ -173,27 +172,51 @@ def test_forest_covers_its_share_of_the_dry_ground() -> None:
     mesh, corners = _corners("land_0")
     up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
     forest = np.array([v.value for v in mesh.attributes["forest"].data])
-    dry = up > 0.3
-    for face in mesh.polygons:
-        dry[list(face.vertices)] &= up[list(face.vertices)].min() > 0.3
+    dry = up > land.SPRAY_M
     assert not forest[~dry].any()
     assert forest[dry].mean() == pytest.approx(0.7, abs=0.01)
 
 
 @pytest.mark.usefixtures("coast")
-def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
-    planted = _instances()
+def test_trees_stand_on_dry_land_and_are_no_target() -> None:
+    found = _instances()
+    assert {obj.pass_index for obj, _ in found} == {0}
+    planted = [(obj, m) for obj, m in found if obj.name.startswith("trees")]
     roots = np.array([m.translation for _, m in planted])
     up = roots[:, 2] - [earth.sea_z_m(x, y, RADIUS_M) for x, y, _ in roots]
     lean = [m.to_3x3().normalized().col[2].z for _, m in planted]
-    assert up.min() > 0.0
-    assert lean == pytest.approx(np.ones(len(planted)), abs=1e-5)
+    assert up.min() > land.SPRAY_M
+    assert min(lean) > 0.998
     apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
     assert apart.min() > 0.999 * land.TREE_SPACING * 15.0
-    # Thousands of trees, uniform within 70% of the mean: it scatters under 1%.
+    # Thousands of trees: their mean scatters under 1%.
     tall = [m.to_scale().z for _, m in planted]
     assert np.mean(tall) == pytest.approx(15.0, rel=0.02)
-    assert {obj.pass_index for obj, _ in planted} == {0}
+
+
+@pytest.mark.usefixtures("coast")
+def test_a_tree_s_leaves_are_leaf_and_its_limbs_bark() -> None:
+    mesh = next(o.data for o, _ in _instances() if "trees_0_pine" in o.name)
+    faces = Counter(mesh.materials[f.material_index].name[:4] for f in mesh.polygons)
+    assert faces["leaf"] == trees.SPECIES["pine"].leaves
+    assert faces["bark"] == len(mesh.polygons) - faces["leaf"]
+
+
+@pytest.mark.parametrize("tree_cover", [0.0, 0.7])
+def test_boulders_lie_clear_of_the_wood(tree_cover: float) -> None:
+    coast = _coast(range_m=1500.0, tree_cover=tree_cover)
+    scene.build(variant(land=[coast]), "eo")
+    found = [(o, m) for o, m in _instances() if o.name.startswith("boulders")]
+    assert len(found) > 100
+    at = np.array([m.translation for _, m in found])
+    # The wood ends between a vertex and the next, so a few lie nearest a wooded one;
+    # strewn evenly, most would.
+    mesh, corners = _corners("land_0")
+    forest = np.array([v.value for v in mesh.attributes["forest"].data])
+    near = [np.argmin(np.linalg.norm(corners[:, :2] - p[:2], axis=1)) for p in at]
+    assert forest[near].mean() < 0.2
+    across = [max(o.dimensions) * m.to_scale().x for o, m in found]
+    assert max(across) <= land.BOULDER_M[1] * (1 + 1e-5)
 
 
 def test_the_labelled_horizon_lies_behind_the_land(coast: scene.Built) -> None:

@@ -1,4 +1,5 @@
-"""The shape of an island: a dome whose shore and hills are eroded by fractal noise.
+"""The shape of an island, a dome whose shore and hills are eroded by fractal noise, and
+of its boulders.
 
 Turcotte, Fractals and Chaos in Geology and Geophysics, 2nd ed., Cambridge, 1997, ch. 7:
 the power of a topographic profile falls as wavenumber^-2, Brownian noise. An isotropic
@@ -10,6 +11,8 @@ import numpy as np
 # Judgement: the share of its height noise can take off an island, under 1. More breaks
 # it into skerries; less leaves the bare dome.
 EROSION = 0.8
+# Judgement: how many splits shape a boulder.
+SPLITS = 14
 
 
 def fractal(
@@ -55,3 +58,15 @@ def island(
     # the summit, so some land always stands.
     eroded = dome - EROSION * np.clip(0.5 + noise / 4, 0.0, 1.0)
     return x_m, y_m, eroded * height_m / eroded.max()
+
+
+def boulder_radius(ways: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """How far a split rock reaches along each unit vector of `ways` (N, 3): to the
+    nearest of the planes that cut a ball of radius 1.
+    """
+    normals = rng.standard_normal((SPLITS, 3))
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    # Judgement: a split takes at most half the ball's radius, less from its top.
+    distance = rng.uniform(0.5, 1.0, SPLITS)
+    past = np.max(ways @ (normals * [1.0, 1.0, 0.8]).T / distance, axis=1)
+    return 1.0 / np.maximum(past, 1.0)

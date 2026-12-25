@@ -1380,7 +1380,7 @@
         },
         "tree_height_m": {
           "title": "Tree Height M",
-          "description": "Mean height of its conifers.",
+          "description": "Mean height of its trees.",
           "default": 15.0,
           "anyOf": [
             {

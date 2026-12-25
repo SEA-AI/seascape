@@ -369,7 +369,7 @@ class Land(Model):
         # FAO, Global Forest Resources Assessment: a forest's trees pass 5 m.
         ge=5.0,
         le=60.0,
-        description="Mean height of its conifers.",
+        description="Mean height of its trees.",
     )
     tree_cover: float = Field(
         default=0.8,
