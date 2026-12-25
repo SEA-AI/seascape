@@ -685,7 +685,7 @@ def test_the_sea_takes_its_atmosphere_s_temperature_unless_set() -> None:
     by_hand = {**tropical, "sea": {**sea, "t_sea_k": 290.0}}
     assert Scenario.model_validate(by_hand).sea.t_sea_k == 290.0
     passed = Sea(**sea)
-    models = {**tropical, "sea": passed, "sky": Sky(**tropical["sky"])}
+    models = {**tropical, "sea": passed, "sky": Sky.model_validate(tropical["sky"])}
     assert (
         Scenario.model_validate(models).sea.t_sea_k
         == atmosphere.SURFACE_SEA_K["tropical"]
