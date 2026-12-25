@@ -46,12 +46,16 @@ def commit(git: Run, files: dict[str, str]) -> None:
     git("commit", "-q", "-m", "c")
 
 
-def lint(*args: str) -> list[str]:
-    """Where the lint finds a comment, as `path:line`."""
-    done = subprocess.run(
+def run_lint(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, SCRIPT, *args], check=False, capture_output=True, text=True
     )
-    found = [row.split(": ")[0] for row in done.stdout.splitlines()]
+
+
+def lint(*args: str) -> list[str]:
+    """Where the lint finds a comment, as `path:line`."""
+    done = run_lint(*args)
+    found = [row.split(": ")[0] for row in done.stdout.splitlines() if row[0] != " "]
     assert done.returncode == bool(found), done.stderr
     return found
 
@@ -60,7 +64,8 @@ def lint(*args: str) -> list[str]:
     "comment",
     [
         "# A judgement: wide enough.",
-        "# Workaround: Blender leaves None for what it cannot read.",
+        "# Measured: Blender leaves None for what it cannot read.",
+        "# Workaround: https://projects.blender.org/blender/blender/issues/142601.",
         "# Cox & Munk's slopes.",
         "# Hale (1973) at 550 nm.",
         "# Table A.1, plain steel.",
@@ -79,6 +84,8 @@ def test_a_new_comment_with_a_reason_passes(git, comment):
     "comment",
     [
         "# Measured in metres.",
+        "# Workaround: Blender leaves None.",
+        "# Limitation: the true wind.",
         "# Render 1920 wide.",
         "# Since 2024 this loops.",
         "# Table rows, one per hull.",
@@ -90,6 +97,22 @@ def test_a_new_comment_with_a_reason_passes(git, comment):
 def test_a_new_comment_without_a_reason_fails(git, comment):
     stage(git, {"b.py": f"y = 2\nx = 1  {comment}\n"})
     assert lint() == ["b.py:2"]
+
+
+@pytest.mark.parametrize(
+    ("source", "steer"),
+    [
+        ("import os  # noqa: F401\n", "that tool's config"),
+        ("# Workaround: a retry.\nx = 1\n", "Fix the cause"),
+        ("# TODO: handle roll.\nx = 1\n", "Fix the cause"),
+        ("# In a temporary folder.\nx = 1\n", "name of a function"),
+        ("crown = 1.0  # the radius\n", "name on this line"),
+        ("# Merges the corner.\nx = 1\n", "name of a function"),
+    ],
+)
+def test_a_failure_says_what_to_do_instead(git, source, steer):
+    stage(git, {"b.py": source})
+    assert steer in run_lint().stdout
 
 
 def test_a_reason_covers_only_its_own_comment(git):

@@ -129,8 +129,9 @@ The full guide is the `prose` skill.
 - A line stays only if the reader loses something without it.
 - Write comments for someone who reads the code later and never saw how it came about: say why. The history (what was tried, reviews, other PRs, "now" or "no longer") belongs in git and the PR, where it can't go stale.
 - Names, types and docstrings carry units and shapes. `tools/comments.py` rejects a new Python comment without a reason, which is one of:
-  - a label with its colon, such as `Judgement:`, `Limitation:` or `Workaround:` (what Blender or another tool forces); the lint's message lists them all;
+  - a label with its colon: `Judgement:`, `Measured:`, `Numerics:` or `Tolerance:`;
   - a source: a citation with its year, a standard, a URL, or "by hand".
+- A workaround or a limitation is no reason: fix the cause, or open an issue and link it. For what Blender or another tool forces, link its issue or docs, or write `Measured:` where a test pins what the tool does.
 - A new suppression (`noqa`, `ty: ignore`) always fails. Fix the finding, or ignore the rule for the file in `ruff.toml` or `ty.toml` and say why there.
 - Point to a value's home instead of copying it: a copied number or list goes stale.
 - Commits: a Conventional Commit, an imperative subject, a body that says why.

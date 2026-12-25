@@ -17,8 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-LABELS = ("Judgement", "Measured", "Limitation", "Numerics", "Tolerance", "Workaround")
-LABEL = re.compile(rf"\b({'|'.join(LABELS)}):", re.IGNORECASE)
+LABEL = re.compile(r"\b(Judgement|Measured|Numerics|Tolerance):", re.IGNORECASE)
 SOURCE = re.compile(
     r"https?://|\b(et al|arXiv|[Dd]atasheet|[Bb]y hand)\b"
     r"|\b(Table|Sect\.|Section|Eq\.) ?[A-Z]?\.?\d"
@@ -33,12 +32,26 @@ SUPPRESSION = re.compile(
     r"|pragma: no cover)",
     re.IGNORECASE,
 )
-ADVICE = f"""
-{{count}} comment(s) without a reason. Say it in code: a name, a type, a docstring, a
-smaller function, a constant or a test. A comment stays when it holds one of:
-- a label: {", ".join(f"{label}:" for label in LABELS)}
-- a source: a citation with its year, a standard, a URL, or "by hand"
-Fix what a suppression hides, or ignore the rule for the file in ruff.toml or ty.toml.
+EXCUSE = re.compile(
+    r"\b(work ?-?around|limitation|hack|to-?do|fixme|for now|temporarily)\b",
+    re.IGNORECASE,
+)
+FIX_SUPPRESSION = """\
+Fix what it hides, then delete it. If the rule is wrong for the whole file, ignore it in
+  that tool's config and say why there."""
+FIX_EXCUSE = """\
+Fix the cause, then delete the comment. If the fix doesn't fit this change, open an issue
+  and link it. If another tool forces the code, link that tool's issue or docs."""
+FIX_TRAILING = """\
+Put this in the name on this line, or in the docstring, then delete the comment. If it
+  justifies a number, cite the source instead, or say `Judgement:` or `Tolerance:`."""
+FIX_WHOLE_LINE = """\
+Delete it if the code already says it. Otherwise say it in the name of a function, a
+  variable or a test. If it says what Blender or another tool does, link the docs, or
+  write `Measured:` and pin it with a test. If it justifies a number, cite the source."""
+ADVICE = """
+{count} comment(s) to turn into code. Don't add a label only to pass. The accepted forms
+are in AGENTS.md, "Writing comments, docs and commits".
 """
 
 
@@ -47,6 +60,7 @@ class Comment(NamedTuple):
 
     line: int
     text: str
+    trailing: bool
 
 
 def git(*args: str) -> str:
@@ -68,7 +82,7 @@ def comments(source: str) -> Iterator[Comment]:
     Leaves out the shebang and the formatter's directives. Only a line that suppresses a
     check keeps its `#`.
     """
-    line, run, last = 0, [], (0, 0)
+    line, run, last, trailing = 0, [], (0, 0), False
     for token in tokens(source):
         row, column = token.start
         if (
@@ -79,14 +93,15 @@ def comments(source: str) -> Iterator[Comment]:
             continue
         whole_line = token.line.lstrip().startswith("#")
         if run and not (whole_line and last == (row - 1, column)):
-            yield Comment(line, " ".join(run))
+            yield Comment(line, " ".join(run), trailing)
             run = []
         line = line if run else row
         suppresses = SUPPRESSION.search(token.string)
         run.append(token.string if suppresses else token.string[1:].strip())
         last = (row, column) if whole_line else (0, 0)
+        trailing = not whole_line
     if run:
-        yield Comment(line, " ".join(run))
+        yield Comment(line, " ".join(run), trailing)
 
 
 def allowed(text: str) -> bool:
@@ -94,6 +109,15 @@ def allowed(text: str) -> bool:
     return not SUPPRESSION.search(text) and bool(
         LABEL.search(text) or SOURCE.search(text)
     )
+
+
+def fix(comment: Comment) -> str:
+    """What to do instead of writing the comment."""
+    if SUPPRESSION.search(comment.text):
+        return FIX_SUPPRESSION
+    if EXCUSE.search(comment.text):
+        return FIX_EXCUSE
+    return FIX_TRAILING if comment.trailing else FIX_WHOLE_LINE
 
 
 def unexplained(source: str, known: Counter[str]) -> Iterator[Comment]:
@@ -130,7 +154,7 @@ def merge_heads() -> list[str]:
 
 
 def main() -> int:
-    """Prints each unexplained comment; 1 if there is one."""
+    """Prints each unexplained comment and its fix; 1 if there is one."""
     parser = argparse.ArgumentParser(description=__doc__)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("base", nargs="?", default="HEAD")
@@ -146,7 +170,7 @@ def main() -> int:
         for parent in parents:
             known |= known_since(parent)
     found = [
-        f"{path}:{comment.line}: {comment.text[:100]}"
+        f"{path}:{comment.line}: {comment.text[:100]}\n  {fix(comment)}"
         for path in sorted(paths)
         for comment in unexplained(git("show", f":{path}"), known)
     ]
