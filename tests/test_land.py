@@ -26,9 +26,11 @@ def test_a_profile_of_the_ground_is_brownian() -> None:
     ground = terrain.fractal((1024, 1024), 1.0, 1024.0, np.random.default_rng(0))
     power = (np.abs(np.fft.rfft(ground, axis=0)) ** 2).mean(axis=1)
     k = np.arange(len(power))
-    band = (k >= 8) & (k <= 100)  # clear of the outer scale and of the grid's cut
+    # Judgement: clear of the outer scale and of the grid's cut.
+    band = (k >= 8) & (k <= 100)
     slope, _ = np.polyfit(np.log(k[band]), np.log(power[band]), 1)
-    assert slope == pytest.approx(-2.0, abs=0.2)  # one draw's scatter
+    # Tolerance: one draw's scatter.
+    assert slope == pytest.approx(-2.0, abs=0.2)
 
 
 def test_an_island_a_cell_deep_stands_inside_its_ellipse() -> None:
@@ -53,7 +55,9 @@ def test_noise_never_takes_the_whole_summit(monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.parametrize("turn_deg", [10.0, 60.0, 100.0, 170.0, 260.0, 345.0])
 def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore(turn_deg: float) -> None:
-    # The normal at a point of the shore leads straight away from it.
+    """The normal at a point of the shore leads straight away from it. Its near shore
+    stands 800 m off, its middle 200 m past it.
+    """
     bearing = math.radians(70.0)
     coast = _coast(bearing_deg=70.0, width_m=9000.0, depth_m=400.0)
     turn = math.radians(turn_deg)
@@ -62,7 +66,6 @@ def test_land_reaches_a_hull_as_far_as_it_is_from_the_shore(turn_deg: float) -> 
     normal /= np.linalg.norm(normal)
     ahead = np.array([math.sin(bearing), math.cos(bearing)])
     right = np.array([ahead[1], -ahead[0]])
-    # Its near shore stands 800 m off, its middle 200 m past it.
     x, y = on + 100.0 * normal
     east, north = x * right + (1000.0 + y) * ahead
     assert coast.reaches(east, north, 100.5)
@@ -94,10 +97,10 @@ def test_a_canopy_trades_heat_by_the_log_law(tree_height_m: float, gain: float) 
 
 
 def test_the_ground_behind_rock_follows_the_air_alone() -> None:
+    """Facing up, the rock sees no sea either."""
     env = thermal.Environment(
         t_air_k=290.0, t_sea_k=288.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
     )
-    # Facing up, the rock sees no sea either.
     warmer = replace(env, t_cabin_k=env.t_cabin_k + 20.0, t_sea_k=env.t_sea_k + 20.0)
     rock_k, unmoved_k = (
         float(thermal.lit_temperature_k(thermal.ROCK, e, 1.0, 1.0))
@@ -107,8 +110,9 @@ def test_the_ground_behind_rock_follows_the_air_alone() -> None:
 
 
 def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
-    # k T'' = i omega rho c T for granite, by finite differences over 3 m: its surface
-    # swings 1 K, its foot stays.
+    """Solved by finite differences of k T'' = i omega rho c T over 3 m of granite: its
+    surface swings 1 K, its foot stays.
+    """
     k, rho_c, step_m = 2.79, 2630.0 * 775.0, 0.005
     n = 600
     decay = 1j * 2.0 * np.pi / 86400.0 * rho_c * step_m**2 / k
@@ -157,7 +161,8 @@ def test_the_ground_lies_where_the_land_says() -> None:
     dry = corners[up > 0.0]
     assert len(dry)
     assert all(land.reaches(east, north, 0.0) for east, north, _ in dry)
-    assert up.max() == pytest.approx(20.0, abs=1e-2)  # float32 at 8 km
+    # Tolerance: float32 at 8 km.
+    assert up.max() == pytest.approx(20.0, abs=1e-2)
     assert bpy.data.objects["land_0"].pass_index == 0
 
 
@@ -230,7 +235,7 @@ class TestWoodedCoast:
         mesh, corners = _corners("land_0")
         up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
         found = [
-            (p.material_index == land.WOODED, up[list(p.vertices)].min())
+            (p.material_index == land.WOODED_SLOT, up[list(p.vertices)].min())
             for p in mesh.polygons
         ]
         wooded, low_m = map(np.array, zip(*found, strict=True))
@@ -249,12 +254,12 @@ class TestWoodedCoast:
     def test_trees_keep_apart(self) -> None:
         roots = np.array([m.translation for _, m in _instances()])
         apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
-        # A trunk apart in every direction but float32's rounding at 1.5 km.
+        # Tolerance: float32's rounding at 1.5 km.
         assert apart.min() >= trees.SPACING * 15.0 - 0.01
 
     def test_trees_are_of_every_height_a_mixed_stand_has(self) -> None:
         tall = np.array([m.to_scale().z for _, m in _instances()]) / 15.0
-        # Thousands of trees, uniform within 40% of the mean: it scatters under 1%.
+        # Tolerance: the mean of thousands, uniform within 40% of it, scatters under 1%.
         assert tall.mean() == pytest.approx(1.0, rel=0.02)
         assert (tall.min(), tall.max()) == pytest.approx(trees.SPREAD, abs=0.02)
 
@@ -263,7 +268,7 @@ class TestWoodedCoast:
 
 
 def test_the_labelled_horizon_lies_behind_the_land() -> None:
-    # High and wide enough to hide the line whatever its noise.
+    """The ridge is high and wide enough to hide the line whatever its noise."""
     ridge = _coast(width_m=8000.0, depth_m=800.0, height_m=60.0, tree_cover=0.0)
     coast = scene.build(variant(land=[ridge]), "eo")
     mount = variant().band_mounts("eo")[0]

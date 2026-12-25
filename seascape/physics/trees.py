@@ -10,7 +10,6 @@ CROWN_RATIO = 0.2
 SPACING = 1.5 * CROWN_RATIO
 # Judgement: a mixed-age stand's shortest and tallest over its mean.
 SPREAD = (0.6, 1.4)
-# Outlines from root to tip: (height / tree height, radius / crown radius).
 SPECIES = {
     "spruce": ((0.0, 0.1), (0.06, 0.1), (0.1, 1.0), (0.4, 0.75), (0.7, 0.4), (1.0, 0)),
     "pine": ((0.0, 0.1), (0.45, 0.1), (0.5, 0.7), (0.7, 1.1), (0.9, 0.75), (1.0, 0)),
@@ -25,8 +24,9 @@ FOLIAGE_RGB = ((0.012, 0.022, 0.008, 1.0), (0.035, 0.05, 0.016, 1.0))
 def conifer(
     outline: Sequence[tuple[float, float]], rng: np.random.Generator
 ) -> tuple[np.ndarray, np.ndarray]:
-    """A tree 1 m tall of that `outline`, one of `SPECIES`, its foot at the origin and
-    +Z up its trunk: points (N, 3) and quads (M, 4).
+    """A tree 1 m tall, its foot at the origin and +Z up its trunk: points (N, 3) and
+    quads (M, 4). `outline`, one of `SPECIES`, runs from root to tip, each height over
+    the tree's with the radius over the crown's.
     """
     up, wide = np.transpose(outline)
     z = np.union1d(up, np.linspace(0.0, 1.0, WHORLS))

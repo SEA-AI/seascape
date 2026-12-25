@@ -374,7 +374,7 @@ class Land(Model):
     )
     tree_height_m: float = Field(
         default=15.0,
-        # FAO, Global Forest Resources Assessment: a forest's trees pass 5 m.
+        # FAO, Global Forest Resources Assessment 2020: a forest's trees pass 5 m.
         ge=5.0,
         le=60.0,
         description="Mean height of its conifers.",
@@ -411,7 +411,6 @@ class Land(Model):
         return angles.turned(self.bearing_deg, 0.0)[:2, :2]
 
     def reaches(self, east_m: float, north_m: float, within_m: float) -> bool:
-        """Whether its shore can come `within_m` of a point in world."""
-        # Its distance errs short, so this errs towards refusing a hull.
+        """Whether its shore can come `within_m` of a point in world; errs to yes."""
         p_land = np.subtract((east_m, north_m), self.centre_m) @ self.R_world_land
         return terrain.offshore_m(p_land, self.width_m, self.depth_m) < within_m

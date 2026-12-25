@@ -44,6 +44,13 @@ def fractal(
     return surface / surface.std()
 
 
+def _odd_samples(size_m: float) -> int:
+    """Samples over `size_m`, one at its middle, where the dome stands clear of the
+    noise.
+    """
+    return 2 * int(np.ceil(size_m / CELL_M / 2)) + 1
+
+
 def island(
     width_m: float,
     depth_m: float,
@@ -53,20 +60,20 @@ def island(
     """An island in its own frame: its samples' x (N,) and y (M,), and its height over
     the sea there (N, M). It peaks at `height_m` and is under water outside the ellipse
     of `width_m` along x by `depth_m` along y, down to a rim of seabed.
+
+    The noise only takes away, so no shore lies outside the ellipse, and never all of
+    the summit, so some land always stands. A cell of seabed runs all round, or the
+    grid's own edge would touch the shore and show between waves.
     """
-    # Odd, so one sample is the centre, where the dome stands clear of the noise.
-    n, m = (2 * int(np.ceil(size / CELL_M / 2)) + 1 for size in (width_m, depth_m))
+    n, m = (_odd_samples(size_m) for size_m in (width_m, depth_m))
     x_m = np.linspace(-width_m / 2, width_m / 2, n)
     y_m = np.linspace(-depth_m / 2, depth_m / 2, m)
-    # The noise is periodic: a longer tile keeps one shore from repeating the other.
+    # Limitation: the noise is periodic, so a longer tile keeps one shore from repeating
+    # the other.
     noise = fractal((2 * n, 2 * m), CELL_M, min(width_m, depth_m), rng)[:n, :m]
     dome = 1.0 - (2 * x_m[:, None] / width_m) ** 2 - (2 * y_m / depth_m) ** 2
-    # The noise only takes away, so no shore lies outside the ellipse, and never all of
-    # the summit, so some land always stands.
     eroded = dome - EROSION * np.clip(0.5 + noise / 4, 0.0, 1.0)
     up_m = np.maximum(eroded * height_m / eroded.max(), -SEABED_M)
-    # A cell of seabed all round: the grid's own edge touches the shore, and would show
-    # between waves.
     x_m, y_m = (np.pad(v, 1, "reflect", reflect_type="odd") for v in (x_m, y_m))
     return x_m, y_m, np.pad(up_m, 1, constant_values=-SEABED_M)
 

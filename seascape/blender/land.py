@@ -11,8 +11,7 @@ from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
 
 VARIANTS = 3
-# The foliage's slot on an island's mesh, after the rock's.
-WOODED = 1
+WOODED_SLOT = 1
 
 
 def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[float]:
@@ -100,7 +99,7 @@ def _ground(
     wooded = terrain.wooded(height, land.tree_cover, rng).ravel()[above]
     mesh.materials.append(rock)
     mesh.materials.append(foliage)
-    mesh.polygons.foreach_set("material_index", wooded * WOODED)
+    mesh.polygons.foreach_set("material_index", wooded * WOODED_SLOT)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj
@@ -136,7 +135,7 @@ def _plant(
     wooded = node(
         group,
         "FunctionNodeCompare",
-        {"A": slot, "B": WOODED},
+        {"A": slot, "B": WOODED_SLOT},
         data_type="INT",
         operation="EQUAL",
     )

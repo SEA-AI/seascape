@@ -172,16 +172,17 @@ class Zone:
     """A material on a vessel or on land, and what lies behind it.
 
     `absorptance` is the one the balance uses; `absorptance_range` is what the material
-    spans, white to dark where colour matters. `replace` it to paint a hull.
+    spans, white to dark where colour matters. `replace` it to paint a hull. `u_w_m2k`
+    runs from the interior to the outer skin; inf pins the skin to the interior, as
+    exhaust metal's. `wind_gain_j_m3k` is what each m/s of wind adds to its W m^-2 K^-1
+    to the air.
     """
 
     emissivity: float  # broadband, LWIR
     absorptance_range: tuple[float, float]  # solar
     absorptance: float
     interior: Interior
-    # Interior to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
-    # What each m/s of wind adds to its W m^-2 K^-1 to the air.
     wind_gain_j_m3k: float = _PLATE_GAIN_J_M3K
 
     def __post_init__(self) -> None:
