@@ -363,8 +363,8 @@ class Land(Model):
     `centre_m` on the sea.
     """
 
-    # Limitation: the wind and the waves ignore it until the fetch depends on the
-    # bearing, and `previs` leaves it out until it draws `terrain.island`.
+    # Limitation: the wind, the waves and `previs` ignore it:
+    # https://github.com/SEA-AI/seascape/issues/628.
 
     range_m: float = Field(
         gt=0.0,

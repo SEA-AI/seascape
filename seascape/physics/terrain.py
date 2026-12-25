@@ -68,7 +68,7 @@ def island(
     n, m = (_odd_samples(size_m) for size_m in (width_m, depth_m))
     x_m = np.linspace(-width_m / 2, width_m / 2, n)
     y_m = np.linspace(-depth_m / 2, depth_m / 2, m)
-    # Limitation: the noise is periodic, so a longer tile keeps one shore from repeating
+    # Numerics: the noise is periodic, so a longer tile keeps one shore from repeating
     # the other.
     noise = fractal((2 * n, 2 * m), CELL_M, min(width_m, depth_m), rng)[:n, :m]
     dome = 1.0 - (2 * x_m[:, None] / width_m) ** 2 - (2 * y_m / depth_m) ** 2
