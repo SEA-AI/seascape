@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 
@@ -82,9 +83,26 @@ def test_a_hull_grounds_by_its_length(north_m: float, stranded: list[str]) -> No
     assert vessels.aground(hulls, [_coast(range_m=9e3), _coast()]) == stranded
 
 
-def test_a_forest_too_large_to_render_is_refused() -> None:
-    with pytest.raises(ValueError, match="room for"):
-        _coast(width_m=20e3, depth_m=5e3, tree_height_m=5.0, tree_cover=1.0)
+@pytest.mark.parametrize(
+    ("islands", "tree_cover", "refusal"),
+    [
+        pytest.param(1, 1.0, pytest.raises(ValueError, match="room for"), id="dense"),
+        pytest.param(1, 0.1, nullcontext(), id="sparse"),
+        pytest.param(8, 0.1, pytest.raises(ValueError, match="room for"), id="many"),
+    ],
+)
+def test_forests_too_large_to_render_are_refused(
+    islands: int, tree_cover: float, refusal: AbstractContextManager
+) -> None:
+    wide = _coast(width_m=20e3, depth_m=5e3, tree_height_m=5.0, tree_cover=tree_cover)
+    with refusal:
+        variant(land=[wide] * islands)
+
+
+def test_a_wood_grows_in_stands() -> None:
+    wood = terrain.wooded(np.full((201, 201), 50.0), 0.5, np.random.default_rng(0))
+    # Judgement: neighbours strewn at random would be alike half the time.
+    assert (wood[1:] == wood[:-1]).mean() > 0.8
 
 
 @pytest.mark.parametrize(("tree_height_m", "gain"), [(5.0, 19.87), (15.0, 37.27)])
