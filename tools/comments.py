@@ -40,15 +40,16 @@ FIX_SUPPRESSION = """\
 Fix what it hides, then delete it. If the rule is wrong for the whole file, ignore it in
   that tool's config and say why there."""
 FIX_EXCUSE = """\
-Fix the cause, then delete the comment. If the fix doesn't fit this change, open an issue
-  and link it. If another tool forces the code, link that tool's issue or docs."""
+Fix the cause, then delete the comment. If the fix doesn't fit this change, open an
+  issue and link it. If another tool forces the code, link that tool's issue or docs."""
 FIX_TRAILING = """\
 Put this in the name on this line, or in the docstring, then delete the comment. If it
   justifies a number, cite the source instead, or say `Judgement:` or `Tolerance:`."""
 FIX_WHOLE_LINE = """\
 Delete it if the code already says it. Otherwise say it in the name of a function, a
-  variable or a test. If it says what Blender or another tool does, link the docs, or
-  write `Measured:` and pin it with a test. If it justifies a number, cite the source."""
+  variable or a test. If it says what Blender or another tool does, link the docs,
+  or write `Measured:` and pin it with a test. If it justifies a number, cite the
+  source."""
 ADVICE = """
 {count} comment(s) to turn into code. Don't add a label only to pass. The accepted forms
 are in AGENTS.md, "Writing comments, docs and commits".
