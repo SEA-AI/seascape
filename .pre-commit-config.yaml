@@ -46,6 +46,12 @@ repos:
         language: system
         types_or: [python, pyi]
         pass_filenames: false
+      - id: comments
+        name: no new comment without a reason
+        entry: uv run --no-sync python tools/comments.py
+        language: system
+        types: [python]
+        pass_filenames: false
       # A new worktree has no .venv, which `ty` needs to resolve imports.
       - id: uv-sync
         name: uv sync

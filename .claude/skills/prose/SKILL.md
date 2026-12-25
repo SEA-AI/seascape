@@ -10,7 +10,7 @@ Delete first. A line stays only if the reader loses something without it.
 
 ## Keep
 
-- What the code can't say: a non-obvious constraint, a unit, a workaround and what removes it.
+- What the code can't say: a non-obvious constraint, a workaround and what removes it. A new Python comment gives a reason in one of the forms `AGENTS.md` lists.
 - A number's source beside it, as `AGENTS.md` asks. A judgement says "Judgement:".
 - The specific over the general: a number, a file name, a flag.
 - A table, a before/after or a frame over a paragraph.
