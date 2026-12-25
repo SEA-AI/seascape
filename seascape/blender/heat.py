@@ -31,9 +31,9 @@ from seascape.physics import aerosol, lwir, thermal
 # fabric and wood scatter it. Limitation: dull stainless, as thermal takes it, is
 # rougher than a mirror.
 SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
-
-# Judgement: past a tall tree's height, what stands around hides little sky.
-SHADE_M = 30.0
+# Rays a camera sample sends to find the open sky: at 64 samples, 4 halve the grain
+# 1 leaves in a half-shaded ground, and 8 take another fifth.
+OCCLUSION_RAYS = 4
 
 
 def thermal_skin(name: str, t_k: float, sky: Sky) -> bpy.types.Material:
@@ -191,15 +191,17 @@ def ground_skin(
     zone: thermal.Zone,
     heat: Heat,
     name: str,
+    shade_m: float,
 ) -> bpy.types.NodeSocket:
-    """`canopy_skin` for ground, less the share of the sky what stands on it hides: over
-    the hours the ground takes to settle, the sun crosses that sky.
+    """Ground's skin: `zone` at its heat balance, its sun cut by the share of the sky
+    that what stands within `shade_m` hides. The ground takes hours to settle, and over
+    them the sun crosses that sky.
     """
     sky = node(
         tree,
         "ShaderNodeAmbientOcclusion",
-        {"Normal": normal, "Distance": SHADE_M},
-        samples=1,
+        {"Normal": normal, "Distance": shade_m},
+        samples=OCCLUSION_RAYS,
     )
     emission = _emission(tree, zone, heat, name, normal, sky.outputs["AO"])
     return _reflecting(tree, emission, zone.emissivity, None)

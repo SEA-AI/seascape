@@ -1,5 +1,4 @@
-"""Surface temperature of a vessel's thermal zones and of land, from a steady heat
-balance.
+"""Surface temperature of a vessel's thermal zones and of land, from a heat balance.
 
 Each zone is a material with its own LWIR emissivity, solar absorptance and coupling to
 the space behind it. A facet of a zone settles where what it absorbs, sun and sky and
@@ -39,9 +38,7 @@ resistance and thermal transmittance, Annex A.
 """
 
 import math
-from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Literal, assert_never, get_args
 
 import numpy as np
@@ -130,32 +127,36 @@ PAINT_ABSORPTANCE = (0.14, 0.97)
 GREY_PAINT_ABSORPTANCE = 0.65
 
 
-def wind_convection_w_m2k(wind_m_s: npt.ArrayLike) -> FloatArray:
-    """McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
+# McAdams 1954: h = 5.7 + 3.8 V, V in m/s, a flat plate in wind.
+_STILL_AIR_W_M2K = 5.7
+_PLATE_GAIN_J_M3K = 3.8
+
+
+def wind_convection_w_m2k(
+    wind_m_s: npt.ArrayLike, gain_j_m3k: float = _PLATE_GAIN_J_M3K
+) -> FloatArray:
+    """McAdams' still-air term, and `gain_j_m3k` for each m/s of wind: his for a flat
+    plate, or `canopy_gain_j_m3k`.
 
     Limitation: the fit was to plates whose loss included some radiation and free
     convection, which the balance also counts, so it runs high and sunlit facets a
     little cool.
     """
-    return 5.7 + 3.8 * np.asarray(wind_m_s, dtype=np.float64)
+    return _STILL_AIR_W_M2K + gain_j_m3k * np.asarray(wind_m_s, dtype=np.float64)
 
 
 # Air at 288 K and 1 atm: 1.225 kg m^-3 (ISO 2533) by 1005 J kg^-1 K^-1.
 _AIR_HEAT_CAPACITY_J_M3K = 1.225 * 1005.0
 
 
-def canopy_convection_w_m2k(
-    wind_m_s: npt.ArrayLike, tree_height_m: float
-) -> FloatArray:
-    """The log law's conductance between a forest and the air, rho c_p k^2 u / ln^2(z /
-    z_0), over McAdams' still-air term. Monteith & Unsworth, Principles of Environmental
+def canopy_gain_j_m3k(tree_height_m: float) -> float:
+    """The log law's conductance between a forest and the air for each m/s of wind,
+    rho c_p k^2 / ln^2(z / z_0). Monteith & Unsworth, Principles of Environmental
     Physics: a canopy h tall exchanges momentum about 0.67 h up, over a roughness length
     of about 0.1 h. Judgement: the scenario's wind blows 10 m over the treetops.
     """
     z_m, roughness_m = 10.0 + 0.33 * tree_height_m, 0.1 * tree_height_m
-    log_law = (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
-    wind = np.asarray(wind_m_s, dtype=np.float64)
-    return wind_convection_w_m2k(0.0) + _AIR_HEAT_CAPACITY_J_M3K * log_law * wind
+    return _AIR_HEAT_CAPACITY_J_M3K * (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
 
 
 # What rock draws of a daily cycle, per kelvin its surface swings: sqrt(omega k rho
@@ -180,8 +181,8 @@ class Zone:
     interior: Interior
     # Interior to outer skin. inf pins the skin to the interior: exhaust metal.
     u_w_m2k: float
-    # W m^-2 K^-1 to the air, by its wind in m/s.
-    convection: Callable[[float], FloatArray] = wind_convection_w_m2k
+    # What each m/s of wind adds to its W m^-2 K^-1 to the air.
+    wind_gain_j_m3k: float = _PLATE_GAIN_J_M3K
 
     def __post_init__(self) -> None:
         low, high = self.absorptance_range
@@ -263,14 +264,13 @@ def canopy(tree_height_m: float) -> Zone:
 
     Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly caught by
     the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um) directional
-    hemispherical reflectance of leaves", PE&RS 54, 1988). They absorb about 0.9 of the
-    sun, and 0.38 to 0.48 of that leaves as vapour: Baldocchi et al., Global Change
-    Biology 6 (suppl. 1) 69, 2000, table 4, sensible over latent heat of 1.1-1.6 in
-    boreal conifers. They stay close to the air's temperature, where dense broadleaves
-    run 4.5 to 5 K over it (Leuzinger & Koerner, Agric. For. Meteorol. 146 29, 2007).
+    hemispherical reflectance of leaves", PE&RS 54, 1988). Absorptance is net of vapour:
+    about 0.9 of the sun, less the 0.38 to 0.48 of it that evaporates water, from
+    Baldocchi et al., Global Change Biology 6 (suppl. 1) 69, 2000, table 4, sensible
+    over latent heat of 1.1-1.6 in boreal conifers.
     """
-    wind = partial(canopy_convection_w_m2k, tree_height_m=tree_height_m)
-    return Zone(0.98, (0.47, 0.56), 0.5, "none", 0.0, convection=wind)
+    gain = canopy_gain_j_m3k(tree_height_m)
+    return Zone(0.98, (0.47, 0.56), 0.5, "none", 0.0, gain)
 
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,
@@ -547,7 +547,7 @@ def lit_temperature_k(
     longwave = sky_view * sky + (1.0 - sky_view) * sea
 
     absorbed = zone.absorptance * solar + zone.emissivity * longwave
-    h = float(zone.convection(env.wind_m_s))
+    h = float(wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k))
     g = h + zone.u_w_m2k
     t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
     return np.broadcast_to(

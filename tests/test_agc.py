@@ -130,16 +130,22 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     """A hot target entering must not flash the background: after one time constant
     the curve has moved 1 - 1/e of the way, and after many it has arrived.
     """
-    before, after = column(280.0, 290.0), column(280.0, 287.0, 300.0)
+    # Bands, whose middles hold no detail.
+    before, after = (
+        np.repeat(column(*t_k), 20, axis=0)
+        for t_k in ((280.0, 290.0), (270.0, 280.0, 300.0))
+    )
+    was, becomes = (
+        float(agc.Agc(setting)(t_k)[at, 0]) for t_k, at in ((before, 10), (after, 30))
+    )
+    assert abs(becomes - was) > 40
     tone = agc.Agc(setting, setting.tau_s / 10)
     tone(before)
     for _ in range(9):
         tone(after)
     moved = 1 - math.exp(-1)
-    curve = (1 - moved) * agc.transfer([before], setting) + moved * agc.transfer(
-        [after], setting
-    )
-    assert tone(after).tolist() == agc.grey(after, curve, setting).tolist()
+    # Each of the two greys is rounded.
+    assert tone(after)[30, 0] == pytest.approx(was + moved * (becomes - was), abs=1.01)
     for _ in range(200):
         tone(after)
     assert tone(after).tolist() == agc.Agc(setting)(after).tolist()
@@ -156,15 +162,26 @@ def test_clahe_gives_each_tile_its_own_curve() -> None:
     assert grey[-1, 0] > grey[0, -1] + 10
 
 
-def test_cameras_toned_together_share_a_curve_but_under_clahe() -> None:
+def test_clahe_leaves_noise_on_a_bland_frame_grain() -> None:
+    """50 mK of noise and one hot patch: without the contrast limit, each tile spreads
+    its noise over all 256 greys.
+    """
+    t_k = np.random.default_rng(0).normal(290.0, 0.05, (512, 640))
+    t_k[:20, :20] = 300.0
+    assert agc.Agc(Clahe(kind="clahe"))(t_k)[256:].std() < 10
+
+
+def test_cameras_toned_together_share_a_curve() -> None:
     warm, cold = column(290.0, 300.0), column(270.0, 290.0)
-    setting = Agc(information_based=False)
-    a, b = agc.together([warm, cold], setting)
+    a, b = agc.Agc(Agc(information_based=False)).together([warm, cold])
     assert a[0] == b[1]
-    clahe = Clahe(kind="clahe")
-    a, b = agc.together([warm, cold], clahe)
-    assert a.tolist() == agc.Agc(clahe)(warm).tolist()
-    assert b.tolist() == agc.Agc(clahe)(cold).tolist()
+
+
+def test_clahe_tones_each_camera_on_its_own() -> None:
+    frames = [column(290.0, 300.0), column(270.0, 290.0)]
+    tone = agc.Agc(Clahe(kind="clahe"))
+    toned = [t.tolist() for t in tone.together(frames)]
+    assert toned == [tone(t_k).tolist() for t_k in frames]
 
 
 def test_an_eo_camera_takes_no_agc() -> None:
