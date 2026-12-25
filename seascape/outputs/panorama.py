@@ -163,7 +163,7 @@ def _frames(folder: Path, cameras: list[CameraCalibration]) -> Iterator[np.ndarr
         setting, *others = [every[name] for name in thermal]
         if any(other != setting for other in others):
             raise ValueError("a panorama's cameras need one agc")
-        greys = agc.together(list(thermal.values()), setting)
+        greys = agc.Agc(setting).together(list(thermal.values()))
         thermal = dict(zip(thermal, greys, strict=True))
     for camera in cameras:
         path = folder / camera.image

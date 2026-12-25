@@ -48,6 +48,7 @@ BASELINE = SCENARIOS / "baseline.toml"
 HERO = SCENARIOS.parent / "docs" / "hero.toml"
 RANDOMIZED = SCENARIOS / "randomized.toml"
 ARCHIPELAGO = SCENARIOS / "archipelago.toml"
+INSHORE = SCENARIOS / "inshore-sentry.toml"
 DATASET = SCENARIOS / "dataset.toml"
 AUTONOMICS = SCENARIOS / "autonomics-dataset.toml"
 SCHEMA = Path(__file__).parents[1] / "schema" / "scenario.json"
@@ -417,7 +418,15 @@ def test_a_draw_is_validated_as_the_field_it_lands_in() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [BASELINE, HERO, RANDOMIZED, DATASET, AUTONOMICS, SCENARIOS / "showcase.toml"],
+    [
+        BASELINE,
+        HERO,
+        RANDOMIZED,
+        DATASET,
+        AUTONOMICS,
+        SCENARIOS / "showcase.toml",
+        INSHORE,
+    ],
 )
 def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     """The `#:schema` line is a comment, so nothing else would ever notice it rot."""
@@ -426,7 +435,7 @@ def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     assert (path.parent / line.removeprefix("#:schema ")).resolve() == SCHEMA
 
 
-@pytest.mark.parametrize("path", [ARCHIPELAGO, DATASET, AUTONOMICS])
+@pytest.mark.parametrize("path", [ARCHIPELAGO, INSHORE, DATASET, AUTONOMICS])
 def test_a_randomized_example_loads(path: Path) -> None:
     load(path)
 

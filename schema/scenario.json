@@ -31,7 +31,7 @@
         },
         "plateau": {
           "title": "Plateau",
-          "description": "The most pixels one histogram bin counts, as a fraction of the frame.",
+          "description": "The most one histogram bin counts, as a fraction of the frame's pixels, or of its detail when information-based.",
           "default": 0.07,
           "anyOf": [
             {
@@ -544,7 +544,7 @@
     },
     "Clahe": {
       "additionalProperties": false,
-      "description": "Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,\n1994, ch. VIII.5) of the raw counts, as a recorder that keeps them makes its 8-bit.\nEach tile takes its own curve, so a temperature is not one grey over the frame.",
+      "description": "Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,\n1994, ch. VIII.5) of the raw counts. Each tile takes its own curve, so a temperature\nis not one grey over the frame.",
       "properties": {
         "kind": {
           "title": "Kind",
