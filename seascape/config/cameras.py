@@ -133,8 +133,8 @@ class Agc(Model):
         default=0.07,
         gt=0.0,
         le=1.0,
-        description="The most pixels one histogram bin counts, as a fraction of the "
-        "frame.",
+        description="The most one histogram bin counts, as a fraction of the frame's "
+        "pixels, or of its detail when information-based.",
     )
     # Rev 114 §6.8.6. Judgement: Figure 28's curves read as a power 1 / ace.
     ace: float = Field(

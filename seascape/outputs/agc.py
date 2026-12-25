@@ -38,6 +38,9 @@ def kelvin(path: Path) -> np.ndarray | None:
     return image / CENTIKELVIN
 
 
+# Numerics: whole counts leave a smooth frame about this much detail.
+ROUNDING_COUNTS = 1.0
+
 type Layers = tuple[np.ndarray, np.ndarray | None]
 
 
@@ -65,10 +68,11 @@ def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
     details = [high for _, high in frames if high is not None]
     if details:
         # Judgement: the Boson+ datasheet weights detail pixels up (§6.8.1) without
-        # saying by how much; here a pixel counts in proportion to its detail, so a
-        # smooth sky takes few greys, and frames of even texture equalise as plateau
-        # does.
+        # saying by how much. Here a pixel counts in proportion to its detail, so a
+        # smooth sky takes fewer greys, and frames of even texture equalise as plateau
+        # does. A camera's noise is detail too.
         detail = np.concatenate([np.abs(high).ravel() for high in details])
+        detail = np.maximum(detail - ROUNDING_COUNTS, 0.0)
         if detail.any():
             weights = detail
     return _plateau(c, weights, setting)

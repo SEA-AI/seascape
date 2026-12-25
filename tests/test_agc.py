@@ -2,6 +2,7 @@
 
 import math
 import tomllib
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -79,17 +80,73 @@ def test_detail_takes_greys_from_a_smooth_background() -> None:
     assert np.ptp(boson[sea]) < np.ptp(plateau[sea])
 
 
-def test_a_smooth_sky_leaves_most_greys_to_a_rippled_sea() -> None:
-    sky_k, sea_k = np.linspace(260.0, 262.0, 64), np.linspace(270.0, 272.0, 64)
-    ripple_k = 0.05 * (-1.0) ** np.arange(64)
-    t_k = np.concatenate(
-        [np.tile(sky_k[:, None], 64), np.tile(sea_k[:, None], 64) + ripple_k]
+def rippled(
+    bands_k: Sequence[tuple[float, float]], ripples_k: Sequence[float]
+) -> np.ndarray:
+    """Bands of 64 rows, each a ramp between two temperatures with a ripple on it."""
+    sign = (-1.0) ** np.add.outer(np.arange(64), np.arange(64))
+    return np.concatenate(
+        [
+            np.linspace(*ends_k, 64)[:, None] + ripple_k * sign
+            for ends_k, ripple_k in zip(bands_k, ripples_k, strict=True)
+        ]
     )
-    # No linear share, which would give each half the same.
-    grey = agc.Agc(Agc(linear_fraction=0.0, max_gain=100.0))(t_k).astype(float)
-    # Clear of the step between them, itself a detail.
-    sky, sea = grey[:56].mean(axis=1), grey[72:].mean(axis=1)
-    assert np.ptp(sky) < 0.1 * np.ptp(sea)
+
+
+def spans(grey: np.ndarray) -> np.ndarray:
+    """The greys each band of 64 rows covers, clear of the steps between them, which are
+    detail themselves.
+    """
+    rows = grey.astype(float).mean(axis=1).reshape(-1, 64)[:, 8:-8]
+    return np.ptp(rows, axis=1)
+
+
+# Judgement: no linear share, which gives every band the same, no headroom and no cap on
+# the gain, so the weighting alone shares out the greys.
+WEIGHTED = {
+    "linear_fraction": 0.0,
+    "max_gain": 100.0,
+    "plateau": 1.0,
+    "ace": 1.0,
+    "detail_headroom": 0,
+}
+
+
+def test_a_smooth_sky_leaves_most_greys_to_a_rippled_sea() -> None:
+    t_k = rippled([(260.0, 262.0), (270.0, 272.0)], [0.0, 0.05])
+    sky, sea = spans(agc.Agc(Agc(**WEIGHTED))(t_k))
+    # Judgement: the sky has no detail. Counting each pixel once more gives it a third.
+    assert sky < 0.1 * sea
+
+
+def test_greys_go_in_proportion_to_detail() -> None:
+    """Of two seas alike but for their ripple, twice as strong on one."""
+    t_k = rippled([(260.0, 264.0), (280.0, 284.0)], [0.2, 0.4])
+    faint, strong = spans(agc.Agc(Agc(**WEIGHTED))(t_k))
+    # Tolerance: greys are whole.
+    assert strong == pytest.approx(2.0 * faint, rel=0.1)
+
+
+def test_a_smooth_camera_leaves_the_greys_to_the_one_beside_it() -> None:
+    frames = [
+        rippled([ends_k], [ripple_k])
+        for ends_k, ripple_k in (((270.0, 272.0), 0.05), ((260.0, 262.0), 0.0))
+    ]
+    (sea,), (sky,) = map(spans, agc.Agc(Agc(**WEIGHTED)).together(frames))
+    assert sky < 0.1 * sea
+
+
+def test_rounding_is_no_detail() -> None:
+    """Counts step once a row or less on the first of two smooth ramps, which leaves it
+    more rounding than the second. The frame equalises as plateau does.
+    """
+    t_k = rippled([(260.0, 260.2), (260.2, 260.8)], [0.0, 0.0])
+    boson, plateau = (
+        spans(agc.Agc(Agc(**WEIGHTED | {"information_based": on}))(t_k))
+        for on in (True, False)
+    )
+    # Tolerance: one count, which spans 5 greys on the first ramp.
+    assert boson == pytest.approx(plateau, abs=5)
 
 
 def test_the_headroom_keeps_the_background_off_the_ends() -> None:
