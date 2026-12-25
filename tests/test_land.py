@@ -103,7 +103,7 @@ def test_a_canopy_stays_near_the_air_in_the_sun() -> None:
     assert 0.0 < canopy < 4.5 < rock
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def coast() -> scene.Built:
     """A wooded coast to starboard of north, wider than the frame."""
     land = _coast(range_m=1500.0, bearing_deg=5.0, width_m=4000.0, tree_cover=0.7)
