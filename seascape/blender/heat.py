@@ -11,6 +11,7 @@ from seascape.assets import Material
 from seascape.blender import wear
 from seascape.blender.blend import (
     Num,
+    Operand,
     curve_image,
     lookup,
     mix_shader,
@@ -30,6 +31,9 @@ from seascape.physics import aerosol, lwir, thermal
 # fabric and wood scatter it. Limitation: dull stainless, as thermal takes it, is
 # rougher than a mirror.
 SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
+
+# Judgement: past a tall tree's height, what stands around hides little sky.
+SHADE_M = 30.0
 
 
 def thermal_skin(name: str, t_k: float, sky: Sky) -> bpy.types.Material:
@@ -167,32 +171,60 @@ def zone_skin(
     return material
 
 
-def ground_skin(name: str, zone: thermal.Zone, heat: Heat) -> bpy.types.Material:
-    """Land's skin: `zone` at its heat balance, scattering the sky it does not emit."""
-    material = bpy.data.materials.new(name)
-    tree = material.node_tree
-    tree.nodes.clear()
-    emission = _emission(tree, zone, heat, name)
-    skin = _reflecting(tree, emission, zone.emissivity, None)
-    node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
-    return material
+def canopy_skin(
+    tree: bpy.types.NodeTree,
+    normal: bpy.types.NodeSocket,
+    zone: thermal.Zone,
+    heat: Heat,
+    open_sky: Operand = 1.0,
+) -> bpy.types.NodeSocket:
+    """A forest's skin: `zone` at its heat balance, scattering the sky it does not
+    emit. It settles by the sun its `normal` meets, times `open_sky`.
+    """
+    emission = _emission(tree, zone, heat, tree.name, normal, open_sky)
+    return _reflecting(tree, emission, zone.emissivity, None)
+
+
+def ground_skin(
+    tree: bpy.types.NodeTree,
+    normal: bpy.types.NodeSocket,
+    zone: thermal.Zone,
+    heat: Heat,
+) -> bpy.types.NodeSocket:
+    """`canopy_skin` for ground, less the share of the sky what stands on it hides: over
+    the hours the ground takes to settle, the sun crosses that sky. A canopy's own
+    shade is in its absorptance.
+    """
+    sky = node(
+        tree,
+        "ShaderNodeAmbientOcclusion",
+        {"Normal": normal, "Distance": SHADE_M},
+        samples=1,
+    )
+    return canopy_skin(tree, normal, zone, heat, sky.outputs["AO"])
 
 
 def _emission(
-    tree: bpy.types.NodeTree, zone: thermal.Zone, heat: Heat, name: str
+    tree: bpy.types.NodeTree,
+    zone: thermal.Zone,
+    heat: Heat,
+    name: str,
+    normal: bpy.types.NodeSocket | None = None,
+    open_sky: Operand = 1.0,
 ) -> bpy.types.NodeSocket:
     sun_cos, up, table = thermal.temperature_table_k(zone, heat.env)
     image = curve_image(name, np.vectorize(lwir.band_radiance)(table))
-    geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    _, _, z = separate(tree, geometry.outputs["Normal"])
+    if normal is None:
+        normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    _, _, z = separate(tree, normal)
     # At texel centres: the lookup interpolates between them.
     y = Num(tree, z).madd(0.5, 0.5).madd((len(up) - 1) / len(up), 0.5 / len(up))
     if heat.sun is None:
         at = tree.nodes.new("ShaderNodeValue").outputs["Value"]
         at.default_value = 0.5 / len(sun_cos)
     else:
-        facing = vector(tree, "DOT_PRODUCT", geometry.outputs["Normal"], heat.sun)
-        lit = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0))
+        facing = vector(tree, "DOT_PRODUCT", normal, heat.sun)
+        lit = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * open_sky
         at = lit.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
     color = lookup(tree, image, at, y)
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]

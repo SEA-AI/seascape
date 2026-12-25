@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from mathutils import Matrix
 
-from seascape.blender import blend, scene, vessels
+from seascape.blender import blend, heat, scene, vessels
 from seascape.config import Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal
@@ -158,21 +158,15 @@ def test_the_ground_ends_deep_and_past_its_ellipse() -> None:
 
 
 @pytest.mark.usefixtures("coast")
-def test_forest_covers_its_share_of_the_ground_above_the_spray() -> None:
+def test_forest_covers_its_share_of_the_dry_ground() -> None:
     mesh, corners = _corners("land_0")
     up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
-    wooded, inland = (
-        np.array(found)
-        for found in zip(
-            *(
-                (p.material_index == 1, up[list(p.vertices)].min() > 1.5)
-                for p in mesh.polygons
-            ),
-            strict=True,
-        )
-    )
-    assert not wooded[~inland].any()
-    assert wooded[inland].mean() == pytest.approx(0.7, abs=0.01)
+    forest = np.array([v.value for v in mesh.attributes["forest"].data])
+    dry = up > 0.3
+    for face in mesh.polygons:
+        dry[list(face.vertices)] &= up[list(face.vertices)].min() > 0.3
+    assert not forest[~dry].any()
+    assert forest[dry].mean() == pytest.approx(0.7, abs=0.01)
 
 
 @pytest.mark.usefixtures("coast")
@@ -183,10 +177,10 @@ def test_trees_stand_upright_on_dry_land_and_are_no_target() -> None:
     lean = [m.to_3x3().normalized().col[2].z for _, m in trees]
     assert up.min() > 0.0
     assert lean == pytest.approx(np.ones(len(trees)), abs=1e-5)
-    # Stems 0.3 of the mean height apart.
+    # Stems 0.22 of the mean height apart.
     apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
-    assert apart.min() >= 4.49
-    # Thousands of trees, uniform within 40% of the mean: it scatters under 1%.
+    assert apart.min() >= 3.29
+    # Thousands of trees, uniform within 70% of the mean: it scatters under 1%.
     tall = [m.to_scale().z for _, m in trees]
     assert np.mean(tall) == pytest.approx(15.0, rel=0.02)
     assert {obj.pass_index for obj, _ in trees} == {0}
@@ -255,3 +249,37 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     assert forest_k == pytest.approx(air_k, abs=4.5)
     # Judgement: past the noise of a median over 576 pixels.
     assert rock_k > forest_k + 1.0
+
+
+@pytest.mark.render
+def test_ground_the_trees_shade_stays_cooler(tmp_path: Path) -> None:
+    """The camera looks down at bare rock, under a roof wider than its view or none."""
+    scenario = variant(sky={"sun_elevation_deg": 50.0})
+    surroundings = heat.surroundings(scenario)
+
+    def kelvin(roofed: bool) -> float:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        sc.render.engine = "CYCLES"
+        sc.cycles.samples = 64
+        sc.render.resolution_x = sc.render.resolution_y = 8
+        sc.render.image_settings.file_format = "OPEN_EXR"
+        bpy.ops.mesh.primitive_plane_add(size=100.0)
+        rock = bpy.data.materials.new("rock")
+        rock.node_tree.nodes.clear()
+        normal = rock.node_tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+        skin = heat.ground_skin(rock.node_tree, normal, thermal.ROCK, surroundings)
+        blend.node(rock.node_tree, "ShaderNodeOutputMaterial", {"Surface": skin})
+        bpy.context.object.data.materials.append(rock)
+        if roofed:
+            bpy.ops.mesh.primitive_plane_add(size=20.0, location=(0.0, 0.0, 5.0))
+        bpy.ops.object.camera_add(location=(0.0, 0.0, 3.0))
+        sc.camera = bpy.context.object
+        sc.render.filepath = str(tmp_path / f"{roofed}.exr")
+        bpy.ops.render.render(write_still=True)
+        radiance = blend.read(tmp_path / f"{roofed}.exr")[..., 0]
+        return float(np.median(lwir.brightness_temperature(radiance)))
+
+    open_k, shaded_k = kelvin(roofed=False), kelvin(roofed=True)
+    # Judgement: past the noise of a median over 64 pixels.
+    assert open_k > shaded_k + 3.0

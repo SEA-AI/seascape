@@ -1,0 +1,48 @@
+#:schema ../schema/scenario.json
+
+# A Sentry off a wooded coast on a clear, calm spring day, its thermal frames in the grey
+# a host makes of the raw stream.
+extends = "open-sea.toml"
+
+[rigs.bow]
+preset = "sentry"
+height_m = 5.7
+cameras.t1.agc = { preset = "clahe" }
+cameras.t2.agc = { preset = "clahe" }
+
+[sky]
+sun_elevation_deg = 48.0
+sun_bearing_deg = 150.0
+atmosphere = "subarctic_summer"
+t_air_k = 289.15
+visibility_km = 100.0
+
+[sea]
+# Judgement: melt and winter still in the water.
+t_sea_k = 283.15
+wind_speed_mps = 1.5
+wind_from_deg = 60.0
+fetch_km = 2.0
+swell = { height_m = 0.01, period_s = 3.0 }
+
+[outputs]
+# Judgement: metering for the land blows out part of the sky, as a colour camera does.
+exposure_compensation_ev = 1.2
+
+[[land]]
+range_m = 900.0
+bearing_deg = -1.0
+width_m = 300.0
+depth_m = 150.0
+height_m = 14.0
+tree_height_m = 14.0
+tree_cover = 0.9
+
+[[land]]
+range_m = 1800.0
+bearing_deg = 6.0
+width_m = 6000.0
+depth_m = 500.0
+height_m = 25.0
+tree_height_m = 16.0
+tree_cover = 0.9

@@ -188,7 +188,7 @@ tree_height_m = 15.0
 tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
 ```
 
-In LWIR the forest stays close to the air's temperature and bare rock follows the sun. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry.
+In LWIR the forest stays close to the air's temperature, bare rock follows the sun, and the ground under the trees stays cool. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry, and [`scenarios/inshore-sentry.toml`](../scenarios/inshore-sentry.toml) sets one wooded coast before a Sentry.
 
 Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings, snow or broadleaved trees; `previs` does not draw it.
 
