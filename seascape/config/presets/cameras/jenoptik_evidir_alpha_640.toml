@@ -10,6 +10,9 @@ height_px = 480
 # grows with the rate as an exponential lag of 20 ms. It includes any filter
 # the camera runs and the recordings' H.264.
 lag_tau_s = 0.020
+# Measured on the same recordings: the lean grows with the rate as 29.7 us a row, 28.1
+# to 31.5 at 95 %.
+row_readout_s = 30e-6
 # <= 20 mK, conditions not given (EVIDIR alpha GigE datasheet, 02/2026).
 netd_k = 0.02
 # Same datasheet.
