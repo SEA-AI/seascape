@@ -8,6 +8,8 @@ surface with that profile has a 2D power density of wavenumber^-3.
 
 import numpy as np
 
+from seascape.physics.houses import FOOTING_M
+
 # Judgement: finer than a stand; the trees, not the facets, draw the skyline.
 CELL_M = 5.0
 # Judgement: deep enough that no wave's trough shows the edge of the ground.
@@ -138,15 +140,21 @@ def settled(
     wooded: np.ndarray,
     count: int,
     rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Where on an `island` houses stand, in villages by the shore: at most `count` flat
-    indices into its samples, fewer where its dry ground runs out, and which samples
-    (N, M) lie in a yard.
+    indices into its samples, fewer where its dry ground runs out, how far each one's
+    floor lies over its sample, and which samples (N, M) lie in a yard.
+
+    A floor is as high as the ground gets a cell around it, and stands only where that
+    ground falls no more than a footing.
     """
     yard = np.zeros(up_m.shape, dtype=bool)
-    dry = np.flatnonzero(up_m > SPRAY_M)
+    about = np.lib.stride_tricks.sliding_window_view(np.pad(up_m, 1, "edge"), (3, 3))
+    top_m = about.max(axis=(2, 3))
+    level = top_m - about.min(axis=(2, 3)) < FOOTING_M
+    dry = np.flatnonzero((up_m > SPRAY_M) & level)
     if not count or not len(dry):
-        return np.empty(0, dtype=int), yard
+        return np.empty(0, dtype=int), np.empty(0), yard
     p_m = np.column_stack([x_m[dry // len(y_m)], y_m[dry % len(y_m)]])
     # Judgement: open ground draws a house ten times as often as the wood.
     log_low = -up_m.flat[dry] / HOUSE_RISE_M - np.log(10.0) * wooded.flat[dry]
@@ -167,7 +175,8 @@ def settled(
         dx_m, dy_m = x_m - p_m[i, 0], y_m - p_m[i, 1]
         near = np.ix_(np.abs(dx_m) < YARD_M, np.abs(dy_m) < YARD_M)
         yard[near] |= np.hypot(dx_m[near[0]], dy_m[near[1]]) < YARD_M
-    return dry[sites], yard
+    at = dry[sites]
+    return at, (top_m - up_m).flat[at], yard
 
 
 def quads(n: int, m: int) -> np.ndarray:

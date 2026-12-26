@@ -200,6 +200,7 @@ def _radiating(tree_height_m: float, heat: Heat) -> Look:
         name="canopy",
         shade_m=CROWN_REACH * tree_height_m,
     )
+    # Limitation: turf in the open shares the floor's material, and so its calm air.
     under = partial(_patchy, shade_m=SHADE_REACH * tree_height_m)
     rock = partial(under, zone=thermal.ROCK, heat=heat, name="rock")
     floor = partial(under, zone=thermal.SOIL, heat=sheltered(heat), name="floor")
@@ -422,7 +423,7 @@ def _ground(
     rng: np.random.Generator,
     settling: np.random.Generator,
 ) -> tuple[bpy.types.Object, np.ndarray]:
-    """The island down to the seabed, in world axes, and where its houses stand (N, 3).
+    """The island down to the seabed, in world axes, and its houses' floors (N, 3).
     Each vertex carries its `HEIGHT` over the sea, 1 in `FOREST` where trees stand and 1
     in `YARD` around a house, else 0.
     """
@@ -440,7 +441,9 @@ def _ground(
         shade_flat=False,
     )
     wooded = terrain.wooded(height, land.tree_cover, rng)
-    sites, yard = terrain.settled(x_m, y_m, height, wooded, land.houses, settling)
+    sites, lift_m, yard = terrain.settled(
+        x_m, y_m, height, wooded, land.houses, settling
+    )
     for key, values in ((FOREST, wooded & ~yard), (YARD, yard), (HEIGHT, height)):
         mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set(
             "value", values.ravel().astype(np.float32)
@@ -448,7 +451,7 @@ def _ground(
     mesh.materials.append(material)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    return obj, points[sites]
+    return obj, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
 
 
 def _house(

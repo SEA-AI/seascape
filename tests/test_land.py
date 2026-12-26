@@ -434,7 +434,8 @@ def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
 
 
 def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
-    scene.build(variant(land=[_coast(tree_cover=1.0, houses=40, height_m=60.0)]), "eo")
+    size = {"width_m": 1200.0, "depth_m": 500.0, "height_m": 60.0}
+    scene.build(variant(land=[_coast(**size, tree_cover=1.0, houses=40)]), "eo")
     stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
     assert len(stood) == 40
     assert {o.pass_index for o in stood} == {0}
@@ -454,6 +455,25 @@ def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
         clear_m = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
         # Tolerance: the yard ends somewhere within the grid's last cell.
         assert clear_m.min() > terrain.YARD_M - terrain.CELL_M
+
+
+def test_a_house_on_a_slope_neither_floats_nor_sinks() -> None:
+    coast = _coast(width_m=2200.0, depth_m=500.0, height_m=46.0, houses=200)
+    scene.build(variant(land=[coast]), "eo")
+    ground = bpy.data.objects["land_0"]
+    ground.modifiers.clear()
+    bpy.context.view_layer.update()
+    over_m = []
+    for house in (o for o in bpy.data.objects if o.name.startswith("house_")):
+        for corner in {tuple(v.co) for v in house.data.vertices if v.co.z < 0.0}:
+            at = house.matrix_world @ Vector(corner)
+            hit, found, *_ = ground.ray_cast(Vector((*at[:2], 500.0)), (0, 0, -1))
+            assert hit
+            over_m.append((found.z - at.z, house.location.z - found.z))
+    foot_m, floor_m = np.array(over_m).T
+    assert foot_m.min() > 0.0
+    # Tolerance: a corner reaches just past the cell its floor is levelled on.
+    assert floor_m.min() > -houses.SILL_M
 
 
 def test_a_house_lies_along_its_shore() -> None:
