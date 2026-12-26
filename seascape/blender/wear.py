@@ -28,9 +28,7 @@ from seascape.physics.thermal import ZONE_NAMES, ZoneName
 UV = "wear_uv"
 CREVICE = "wear_crevice"
 CREVICE_FORMAT = 1
-# Judgement: a crevice is what lies within 0.6 m of other surfaces.
 CREVICE_M = 0.6
-# Judgement: 4 texels across a crevice.
 TEXEL_M = CREVICE_M / 4
 
 
@@ -193,7 +191,7 @@ def unwrap(objects: list[bpy.types.Object]) -> None:
     try:
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.smart_project(island_margin=0.0, scale_to_bounds=False)
-        # Judgement: 0.002 of the atlas; the bake's margin fills the gap.
+        # Judgement: the bake's margin fills the gap.
         bpy.ops.uv.pack_islands(margin=0.002, rotate=True, scale=True)
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
@@ -242,7 +240,7 @@ def bake_crevice(joined: bpy.types.Object, name: str) -> bpy.types.Image:
     sc = bpy.context.scene
     held = sc.render.engine, sc.cycles.samples
     sc.render.engine = "CYCLES"
-    # Judgement: 16 samples of the node's 16 rays; a few grey levels of noise.
+    # Judgement: a few grey levels of noise.
     sc.cycles.samples = 16
     try:
         with bpy.context.temp_override(
@@ -351,7 +349,6 @@ class _Masks:
         t = self.tree
         side = self.nx.op("ABSOLUTE").op("GREATER_THAN", self.ny.op("ABSOLUTE"))
         along = side * self.y + (1.0 - side) * self.x
-        # Judgement: a source every 1/30 of the length, 0.6-4 m apart.
         spacing_m = (self.length / 30.0).op("MAXIMUM", 0.6).op("MINIMUM", 4.0)
         cells = node(t, "ShaderNodeTexVoronoi", voronoi_dimensions="1D")
         feed(t, cells.inputs["W"], along / spacing_m + self.offset * 7.31)
@@ -359,9 +356,8 @@ class _Masks:
         t.links.new(cells.outputs["Color"], draw.inputs["Color"])
         run, width, live = (Num(t, draw.outputs[k]) for k in ("Red", "Green", "Blue"))
         active = live.op("GREATER_THAN", self.amount.madd(-0.7, 0.85))
-        # Judgement: a streak runs a quarter to all of its edge's height above the
-        # water, longer at higher wear, at most 8 m, so a turbine's tower does not
-        # streak from its nacelle to the sea; it holds for the first half of its run.
+        # Judgement: at most 8 m, so a turbine's tower does not streak from its nacelle
+        # to the sea.
         run_m = run.madd(0.75, 0.25) * self.edge_m * self.amount.madd(0.7, 0.3)
         run_m = run_m.op("MINIMUM", 8.0)
         width = width.madd(0.12, 0.03)
@@ -376,7 +372,6 @@ class _Masks:
     def chips(self) -> Num:
         t = self.tree
         bevel = node(t, "ShaderNodeBevel")
-        # Judgement: coating fails within 8 cm of an edge.
         bevel.inputs["Radius"].default_value = 0.08
         geometry = node(t, "ShaderNodeNewGeometry")
         facing = vector(
@@ -386,8 +381,8 @@ class _Masks:
         return edge * self.cover(self.noise(3.0, 7.0), 0.15) * self.region
 
     def droppings(self) -> "_Dropping":
-        # Judgement: splashes 1-3 cm over a few percent of a level top at full wear;
-        # only the noise's peaks pass, which `cover`'s broad threshold would not keep.
+        # Judgement: only the noise's peaks pass, which `cover`'s broad threshold would
+        # not keep.
         threshold = self.amount.madd(-0.08, 0.72)
         field = self.noise(25.0, 9.0, 1.0)
         splash = _smooth(field, threshold, threshold + 0.03)
@@ -398,13 +393,10 @@ class _Masks:
 
     def stain(self) -> Num:
         bow = _smooth(self.y / self.length, 0.32, 0.45)
-        # Judgement: a waterline stain 0.8% of the length tall on GRP, a hand's width
-        # on a yacht; 1.8% on steel, capped at a 1.2 m boot top; higher at the bow.
         tall = self.steel.madd(0.01, 0.008)
         top_m = (self.length * tall).op("MINIMUM", 1.2) * bow.madd(0.8, 1.0)
         patchy = self.noise(0.5, 5.0, 2.0)
         top_m = top_m * patchy.madd(0.8, 0.6)
-        # Judgement: it reaches 0.3 m under the still waterline.
         band = _smooth(self.z, -0.3, 0.0) * (1.0 - _smooth(self.z, top_m * 0.5, top_m))
         return band * self.cover(patchy, 0.3, 0.3)
 
@@ -412,9 +404,6 @@ class _Masks:
         """Weed and slime from the keel up into the splash zone. A hull under way
         polishes it off, so on one it needs high wear and stays near the waterline.
         """
-        # Judgement: a third of the freeboard on a still asset, a tenth on a hull, at
-        # most 2.5 m before the patches stretch it by up to 1.4; a still asset covers
-        # at 0.3 less wear, a hull at 0.3 more.
         reach = self.still.madd(0.23, 0.1)
         top_m = (self.edge_m * reach).op("MINIMUM", 2.5)
         patchy = self.noise(2.0, 23.0, 4.0)
@@ -487,7 +476,6 @@ STAIN = (0.22, 0.14, 0.05, 1.0)
 SOOT = (0.015, 0.014, 0.013, 1.0)
 # Judgement: abraded paint and stress-whitened plastic.
 SCUFF = (0.42, 0.41, 0.38, 1.0)
-# Judgement: bird lime, dried.
 DROPPING = (0.62, 0.61, 0.57, 1.0)
 # Judgement: the faeces in its middle, dried.
 DROPPING_CORE = (0.05, 0.045, 0.03, 1.0)
@@ -520,7 +508,6 @@ def _dirty(material: bpy.types.Material, crevice: bpy.types.Image) -> None:
     fade = cover["fade"] * Num(t, paint)
     faded = node(t, "ShaderNodeHueSaturation")
     feed(t, faded.inputs["Color"], source(shader.inputs["Base Color"]))
-    # Judgement: full fade halves saturation and lifts value 15%.
     feed(t, faded.inputs["Saturation"], fade.madd(-0.5, 1.0))
     feed(t, faded.inputs["Value"], fade.madd(0.15, 1.0))
     t.links.new(faded.outputs["Color"], shader.inputs["Base Color"])

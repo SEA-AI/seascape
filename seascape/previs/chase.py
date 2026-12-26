@@ -39,7 +39,6 @@ class Chase(Lens):
 
     @override
     def _optics(self, data: bpy.types.Camera) -> None:
-        # Judgement: the chase camera's field of view.
         data.angle_x = math.radians(75.0)
 
     @override

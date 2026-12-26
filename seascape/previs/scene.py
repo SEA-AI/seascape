@@ -185,7 +185,6 @@ def _fans(scenario: Scenario) -> dict[str, Rig]:
 
     Apart in height, or overlapping fans fight for depth in stripes.
     """
-    # Judgement: a fan's fill's and edges' opacity at its rig.
     fill_alpha, edge_alpha = 0.22, 0.8
     # Judgement: the height between stacked fans, well under a pixel from either
     # camera.
@@ -258,7 +257,6 @@ def _fading(t: bpy.types.NodeTree, *, framed: bool) -> Any:
     alpha = Num(t, clamped(t, 1.0 - far))
     alpha *= node(t, "ShaderNodeObjectInfo").outputs["Alpha"]
     if framed:
-        # Judgement: the share of the frame it fades over.
         share = 0.1
         x, y = (Num(t, c) for c in separate(t, coords["Window"])[:2])
         edge = x.op("MINIMUM", 1.0 - x).op("MINIMUM", y.op("MINIMUM", 1.0 - y))
@@ -416,7 +414,6 @@ def build(scenario: Scenario, *, framed: bool) -> Scene:
     sea.data.materials.append(_material("sea", _sea, blended=True))
     start = path(0.0)
     _eevee(math.degrees(start.heading_rad), framed=framed)
-    # Judgement: an ownship without a hull is drawn as one this long.
     bare_length_m = 10.0
     asset = scenario.ownship.asset
     return Scene(

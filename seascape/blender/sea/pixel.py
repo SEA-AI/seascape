@@ -19,7 +19,6 @@ from seascape.blender.blend import (
     vector,
 )
 
-# A judgement: the footprints a sea pixel spans.
 FOOTPRINT_RANGE_M = (1e-3, 1e4)
 
 

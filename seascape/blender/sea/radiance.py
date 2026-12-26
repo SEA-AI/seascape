@@ -30,7 +30,6 @@ from seascape.physics import lwir
 SLOPE_ROWS = 16
 VIEW_ROWS = 32
 MIRROR_SAMPLES = 256
-# A judgement: the bearing resolution of a cloud's reflection.
 CLOUD_BEARINGS = 64
 CLOUD_SLOPES = 16
 CLOUD_VIEWS = 8

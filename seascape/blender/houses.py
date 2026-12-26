@@ -12,7 +12,6 @@ from seascape.blender.land_heat import ranged
 from seascape.physics import thermal
 from seascape.physics.houses import Part, shape
 
-# Judgement: how many different houses to build.
 KINDS = 24
 # Judgement: how far weather and grime move what a wall or roof absorbs.
 WEATHERED = 0.2

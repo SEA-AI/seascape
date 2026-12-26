@@ -1,7 +1,6 @@
 """Rejects a Python comment that gives no reason.
 
-`python tools/comments.py FILE...` checks each file. `old-comments.toml` holds how many
-such comments a file may still have; a number only goes down.
+`python tools/comments.py FILE...` checks each file.
 """
 
 import contextlib
@@ -9,13 +8,11 @@ import io
 import re
 import sys
 import tokenize
-import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).parents[1]
-OLD = ROOT / "tools" / "old-comments.toml"
 CHOSEN = re.compile(r"\bJudgement:|\bby hand\b", re.IGNORECASE)
 TEST = re.compile(r"\btest_\w+\b(?!\.py)")
 SOURCE = re.compile(
@@ -145,33 +142,24 @@ def fix(comment: Comment) -> str | None:
     return FIX_TRAILING if comment.trailing else FIX_WHOLE_LINE
 
 
-def check(path: str, source: str, old: int) -> list[str]:
-    """What is wrong with a file that may hold a number of old comments."""
-    found = [
+def check(path: str, source: str) -> list[str]:
+    """What is wrong with a file's comments."""
+    return [
         f"{path}:{comment.line}: {comment.text[:100]}\n  {advice}"
         for comment in comments(source)
         if (advice := fix(comment))
     ]
-    if len(found) > old:
-        count = f"{path}: {len(found)} without a reason, {old} allowed as old."
-        return [*found, f"{count} AGENTS.md lists the reasons that count."]
-    if len(found) < old:
-        return [
-            f"{path}: set its number in {OLD.name} to {len(found)}, or drop it at 0."
-        ]
-    return []
 
 
 def main() -> int:
     """Prints what is wrong with the files named; 1 if anything is."""
-    old = tomllib.loads(OLD.read_text(encoding="utf-8"))
     wrong = []
     for name in sys.argv[1:]:
         path = Path(name).resolve()
-        listed = path.relative_to(ROOT).as_posix()
         source = path.read_text(encoding="utf-8")
-        wrong += check(listed, source, old.get(listed, 0))
-    print(*wrong, sep="\n", end="\n" if wrong else "")
+        wrong += check(path.relative_to(ROOT).as_posix(), source)
+    if wrong:
+        print(*wrong, "AGENTS.md lists the reasons that count.", sep="\n")
     return bool(wrong)
 
 

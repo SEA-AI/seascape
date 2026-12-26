@@ -27,7 +27,6 @@ from seascape.physics import colour
 
 type Socket = bpy.types.NodeSocket
 
-# Judgement: Newton's steps a meter takes from auto-exposure's start.
 METER_STEPS = 3
 
 

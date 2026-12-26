@@ -196,7 +196,9 @@ def _wake(
     behind = along.op("GREATER_THAN", 0.0)
     astern = along.op("MAXIMUM", 0.0)
     side = Num(tree, path.across).op("ABSOLUTE")
-    # A judgement: a beam wide at the stern, widening as distance^(1/5).
+    # Milgram et al. 1993, as Golbraikh et al. quote it
+    # (https://arxiv.org/abs/1001.3352, eq. 3): the width grows as (distance /
+    # length)^(1/5). Judgement: from a beam wide at the stern.
     width = astern.madd(1 / wake.length_m, 1.0).op("POWER", 0.2) * wake.beam_m
     core = behind * _gaussian(side, width * 0.5)
     age = astern / wake.speed_mps
@@ -270,7 +272,6 @@ def _kelvin(
     envelope: Num | float = 1.0
     if wake.froude > NARROWING_FROUDE:
         peak = wake.peak_angle_rad
-        # A judgement: the peak half as wide as its angle.
         envelope = _gaussian(tan_psi.op("ARCTANGENT") - peak, peak / 2)
     # Kriebel & Seelig's height, half of it the amplitude.
     amplitude = (side / wake.length_m).op("MAXIMUM", 1e-2).op("POWER", -1 / 3) * (
@@ -323,7 +324,6 @@ def _patchy(
         extension="REPEAT",
     )
     threshold = lookup(tree, ppf, cover)
-    # A judgement: edges half the tile's sigma wide.
     edge = (Num(tree, texture.outputs["Color"]) - threshold).madd(2.0, 0.5)
     edge.socket.node.use_clamp = True
     return edge * cover.op("GREATER_THAN", 1e-3)

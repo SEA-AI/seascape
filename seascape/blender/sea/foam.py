@@ -42,7 +42,6 @@ FRESH_EDGE = 6.0
 AGED_EDGE = 2.0
 # A judgement: foam's albedo swings this share of fresh foam's per sigma of density.
 FOAM_ALBEDO_SWING = 0.2
-# A judgement: how much the lattice frays a whitecap's outline.
 LACE_RAGGED_WEIGHT = 0.4
 FOAM_SEAM_CELLS = 8
 
@@ -58,7 +57,6 @@ LATTICE_CELLS = 512
 LATTICE_TILE_M = 16.0
 LATTICE_CELL_SIZES_M = (16 / 12, 16 / 40)
 LATTICE_OPENING_M = 2.0
-# A judgement: the width of a cell wall, in metres.
 LATTICE_WALL_M = 0.15
 # A judgement: a lattice edge's ramp, per sigma of the field.
 LATTICE_SHARPNESS = 4.0

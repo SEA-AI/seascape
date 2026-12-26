@@ -8,13 +8,11 @@ from seascape.blender.blend import Num, Operand, combine, mix_shader, node, spre
 from seascape.blender.heat import Heat, emission, reflecting
 from seascape.physics import thermal
 
-# Measured: at 64 samples a pixel, 4 rays to find the open sky halve the grain
-# 1 leaves in a half-shaded ground, and 8 take another fifth.
+# Judgement: at 64 samples a pixel, 4 rays halve the grain 1 leaves in a half-shaded
+# ground, and 8 take only another fifth.
 OCCLUSION_RAYS = 4
-# Measured: how open `_open_sky` finds the leaves of a stand in view, 0.39 with the sun
-# behind it to 0.55 with the sun on it, in renders of 8 and 15 m trees, the sun 20 to 60
-# deg up. A canopy's absorptance is its stand's mean, shade included, so a leaf's own
-# share is taken over this.
+# How open `_open_sky` finds a stand's leaves on average, which
+# test_shade_leaves_a_stand_as_warm_on_the_whole pins.
 CANOPY_OPEN = 0.5
 # Judgement: a stand of one age and species is some tens of metres across, and sets this
 # share of how light its trees are; the rest is each tree's own.
@@ -48,9 +46,10 @@ def canopy_skin(
 
     Limitation: the sky around the sun stands for the sun itself, so a shadow has a wide
     edge, and a tree further than `shade_m` casts none.
+
+    The sun's direction is linked, as Cycles takes the surface's own normal for one left
+    on the socket.
     """
-    # Measured: Cycles takes the surface's own normal for one left on the socket, so
-    # the sun's direction is linked.
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
     dark = 1.0 - tree_tone(tree)

@@ -35,7 +35,6 @@ from seascape.physics.colour import LUMINANCE
 # Judgement: nearer than a lens is to anything it sees.
 HAZE_NEAR_M = 0.1
 
-# Judgement: 2048 texels round the horizon.
 THERMAL_SKY_PX = 2048
 
 # IAU 2015 Resolution B3's solar radius, 6.957e8 m, at 1 au: a semi-diameter of 16

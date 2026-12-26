@@ -300,7 +300,6 @@ def hud(
     time, nav, most = lines
     x, y = inset_px * k, h - inset_px * k
     if m_per_px is not None:
-        # Judgement: a scale bar about a fifth of the view wide.
         bar_m = nice_m(0.2 * w * m_per_px)
         x1 = x + bar_m / m_per_px
         pen.line([(x, y), (x1, y)], muted, thin)
