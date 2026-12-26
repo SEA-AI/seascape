@@ -137,11 +137,12 @@ def add_land(
         else [radiating(land.tree_height_m, heat) for land in scenario.land]
     )
     rocks = boulder_meshes(substream(scenario.seed, "land/boulders"))
-    grown = substream(scenario.seed, "land/trees")
-    wooded = any(land.tree_cover for land in scenario.land)
-    stand, undergrowth = (
-        grown_trees(mix if wooded else {}, grown) for mix in (trees.STAND, trees.BUSHES)
-    )
+    grown = {
+        name: grown_woods(name, substream(scenario.seed, "land/trees"))
+        for name in dict.fromkeys(
+            land.woods for land in scenario.land if land.tree_cover
+        )
+    }
     kinds = []
     if any(land.houses for land in scenario.land):
         lee = None if heat is None else sheltered(heat)
@@ -160,9 +161,9 @@ def add_land(
         tall_m = land.tree_height_m
         layers = [stones(str(i), rocks, look, terrain.BOULDER_COVER)]
         if land.tree_cover:
-            stray = trees.BUSH_STRAY * land.tree_cover
+            stray = trees.WOODS[land.woods].stray * land.tree_cover
             layers += wood(
-                str(i), (stand, undergrowth), look, tall_m, closest_bush_m, stray
+                str(i), grown[land.woods], look, tall_m, closest_bush_m, stray
             )
         planting = substream(scenario.seed, f"land/{i}/planting")
         islands.append(Island(obj, hill, layers, planting))
@@ -209,13 +210,7 @@ def wood(
     """
     stand, undergrowth = grown
     return [
-        Layer(
-            found=_wood(f"trees_{name}", stand, look),
-            spacing_m=trees.SPACING * tall_m,
-            size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
-            wooded=1.0,
-            bare=0.0,
-        ),
+        canopy(name, stand, look, tall_m),
         Layer(
             found=_wood(f"bushes_{name}", undergrowth, look),
             spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
@@ -224,6 +219,26 @@ def wood(
             bare=stray,
         ),
     ]
+
+
+def canopy(
+    name: str,
+    stand: Grown,
+    look: Look,
+    tall_m: float,
+    closest_m: float = 0.0,
+    stray: float = 0.0,
+) -> Layer:
+    """A forest's trees alone, no closer than `closest_m`, which `stray` onto that share
+    of the open ground.
+    """
+    return Layer(
+        found=_wood(f"trees_{name}", stand, look),
+        spacing_m=max(trees.SPACING * tall_m, closest_m),
+        size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
+        wooded=1.0,
+        bare=stray,
+    )
 
 
 def painted() -> Look:
@@ -655,6 +670,12 @@ def _house(
         turn = rng.normal(scale=HOUSE_TURN_RAD)
         house.rotation_euler.z = angles.yaw(land.bearing_deg) + turn
         bpy.context.scene.collection.objects.link(house)
+
+
+def grown_woods(name: trees.WoodsName, rng: np.random.Generator) -> tuple[Grown, Grown]:
+    """The trees and the bushes of those woods."""
+    woods = trees.WOODS[name]
+    return grown_trees(woods.stand, rng), grown_trees(woods.bushes, rng)
 
 
 def grown_trees(

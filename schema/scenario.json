@@ -717,6 +717,30 @@
             }
           ]
         },
+        "woods": {
+          "description": "Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
+          "default": "nordic",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WoodsName"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "boulders": {
           "title": "Boulders",
           "description": "Share of the places for a boulder on its bare ground that hold one: a harbour's few to a skerry's many.",
@@ -1568,6 +1592,30 @@
               "maximum": 60.0,
               "minimum": 5.0,
               "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "woods": {
+          "description": "Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
+          "default": "nordic",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WoodsName"
             },
             {
               "$ref": "#/$defs/Uniform"
@@ -5626,6 +5674,13 @@
       },
       "title": "WarmLayer",
       "type": "object"
+    },
+    "WoodsName": {
+      "enum": [
+        "nordic",
+        "broadleaf"
+      ],
+      "type": "string"
     },
     "Uniform": {
       "additionalProperties": false,

@@ -126,6 +126,7 @@ name = "portsmouth"
 [place.coast]
 chart = "portsmouth"
 range_m = 800.0
+woods = "broadleaf"
 ```
 
 World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
@@ -204,7 +205,7 @@ staggered = false      # true shifts every other row half a spacing
 
 ## Land
 
-`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest of pine, spruce and birch, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
 
 ```toml
 [[land]]
@@ -215,6 +216,7 @@ depth_m = 500.0
 height_m = 25.0     # of its summit, trees aside
 tree_height_m = 15.0
 tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+woods = "nordic"    # pine, spruce and birch; "broadleaf" is oak, ash and hawthorn
 houses = 100        # in villages by the shore
 ```
 

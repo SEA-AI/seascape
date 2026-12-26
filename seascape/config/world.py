@@ -375,6 +375,10 @@ class Land(Model):
         le=60.0,
         description="Mean height of its trees.",
     )
+    woods: trees.WoodsName = Field(
+        default="nordic",
+        description="Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
+    )
     tree_cover: float = Field(
         default=0.8,
         ge=0.0,
@@ -442,6 +446,10 @@ class Coast(Model):
         ge=10.0,
         le=60.0,
         description="Mean height of its trees.",
+    )
+    woods: trees.WoodsName = Field(
+        default="nordic",
+        description="Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
     )
     boulders: float = Field(
         default=0.1,

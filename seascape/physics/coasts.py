@@ -17,7 +17,8 @@ from seascape.physics.buildings import Footprint, Kind
 CELL_M = 8.0
 # ESA WorldCover's classes: Product User Manual v2.0, 2022, table 3,
 # https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf.
-TREES, GRASS, BUILT, WATER, NONE = 10, 30, 50, 80, 0
+TREES, GRASS, CROPS, BUILT, WATER, NONE = 10, 30, 40, 50, 80, 0
+FIELDS = (GRASS, CROPS)
 # Judgement: how steeply a shore rises from the sea and falls under it, the height that
 # takes it to, how far inland the satellite's height takes over, in the open and in a
 # town, and a town's quay over the sea.

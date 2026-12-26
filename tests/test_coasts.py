@@ -391,6 +391,34 @@ def test_low_land_far_off_stays_dry(monkeypatch: pytest.MonkeyPatch) -> None:
     assert up_m.max() == pytest.approx(coasts.SHORE_M, abs=0.01)
 
 
+@pytest.mark.usefixtures("empty_blend")
+def test_trees_stand_on_the_hills_thick_in_woods_and_sparse_in_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    east = chart.far.middles_m > 0.0
+    chart.far.cover[east] = np.where(
+        chart.far.cover[east] == coasts.TREES, coasts.GRASS, coasts.WATER
+    )
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    found = bpy.context.evaluated_depsgraph_get().object_instances
+    feet = [
+        i.matrix_world.translation.xy[:]
+        for i in found
+        if i.is_instance and i.instance_object.name.startswith("trees_coast_hills")
+    ]
+    x_m, y_m = _chart_point(spot, np.array(feet)).T
+    assert y_m.min() > -60.0
+    assert np.maximum(np.abs(x_m), np.abs(y_m)).min() > HALF_M - 60.0
+    in_woods, in_fields = np.sum(x_m < -60.0), np.sum(x_m > 60.0)
+    # Judgement: half to twice the share, as a wood's trees crowd each other out.
+    assert 0.5 < in_fields / in_woods / coast.FIELD_TREES < 2.0
+
+
 @pytest.mark.usefixtures("empty_blend", "charted")
 def test_the_whole_coast_turns_to_its_bearing() -> None:
     east = SHORE.model_copy(update={"bearing_deg": 90.0})
