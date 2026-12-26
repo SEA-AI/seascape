@@ -6,10 +6,8 @@ from functools import partial
 from typing import NamedTuple
 
 import bpy
+import cv2
 import numpy as np
-from mathutils import Vector
-from mathutils.bvhtree import BVHTree
-from mathutils.kdtree import KDTree
 
 from seascape import angles
 from seascape.blender.blend import (
@@ -30,7 +28,7 @@ from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
 from seascape.blender.rigs import View
 from seascape.config import Land, Scenario, substream
-from seascape.physics import earth, terrain, thermal, trees
+from seascape.physics import earth, sight, terrain, thermal, trees
 
 # Judgement: a ledge's height, how much of it is the drop to the next, and how far the
 # rock's relief bends it off the level.
@@ -97,6 +95,14 @@ class Layer(NamedTuple):
         return f"hidden_{self.found.name}"
 
 
+class Island(NamedTuple):
+    """Bare ground, and what will grow on it."""
+
+    obj: bpy.types.Object
+    hill: sight.Hill
+    layers: list[Layer]
+
+
 class Look(NamedTuple):
     """An island's materials."""
 
@@ -141,11 +147,11 @@ def add_land(
     forests_m2 = sum(land.forest_m2 for land in scenario.land)
     closest_bush_m = math.sqrt(forests_m2 / trees.BUSHES_MAX)
     tops_m = []
-    planted: list[tuple[bpy.types.Object, list[Layer]]] = []
+    islands: list[Island] = []
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
         shape = substream(scenario.seed, f"land/{i}/ground")
         settling = substream(scenario.seed, f"land/{i}/houses")
-        island, sites = _ground(
+        obj, hill, sites = _ground(
             f"land_{i}", land, radius_m, look.ground, shape, settling
         )
         _house(f"house_land_{i}", kinds, sites, land, settling)
@@ -180,14 +186,16 @@ def add_land(
                     bare=trees.BUSH_STRAY * land.tree_cover,
                 ),
             ]
-        planted.append((island, layers))
+        islands.append(Island(obj, hill, layers))
         tops_m.append(land.height_m + trees.SPREAD[1] * tall_m)
     if views is not None:
         sky = scenario.sky
         shines = heat is None and sky.sun_elevation_deg is not None and sky.sun_up
-        _hide(planted, views, sky.sun_vector if shines else None)
-    for i, (island, layers) in enumerate(planted):
-        _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
+        _hide(islands, views, sky.sun_vector if shines else None)
+    for i, island in enumerate(islands):
+        _plant(
+            island.obj, island.layers, substream(scenario.seed, f"land/{i}/planting")
+        )
     return tops_m
 
 
@@ -452,8 +460,9 @@ def _ground(
     material: bpy.types.Material,
     rng: np.random.Generator,
     settling: np.random.Generator,
-) -> tuple[bpy.types.Object, np.ndarray]:
-    """The island down to the seabed, in world axes, and its houses' floors (N, 3).
+) -> tuple[bpy.types.Object, sight.Hill, np.ndarray]:
+    """The island down to the seabed, in world axes, its grid, and its houses' floors
+    (N, 3).
     Each vertex carries its `HEIGHT` over the sea, 1 in `FOREST` where trees stand and 1
     in `YARD` around a house, else 0.
     """
@@ -481,11 +490,14 @@ def _ground(
     mesh.materials.append(material)
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    return obj, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
+    hill = sight.Hill(
+        x_m, y_m, points[:, 2].reshape(height.shape), land.centre_m, land.R_world_land
+    )
+    return obj, hill, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
 
 
 def _hide(
-    planted: list[tuple[bpy.types.Object, list[Layer]]],
+    islands: Sequence[Island],
     views: Sequence[View],
     sun: tuple[float, float, float] | None,
 ) -> None:
@@ -496,30 +508,22 @@ def _hide(
     hides every lower one, so each looks only where the next taller is seen.
 
     Args:
-        planted: Each island and what grows on it.
+        islands: Each with what grows on it.
         views: Every camera's pose in every frame.
         sun: The unit vector towards a sun that casts shadows; None casts none.
     """
     highest_m = max(view.matrix.translation.z for view in views)
-    eyes: list[Vector] = []
+    eyes: list[np.ndarray] = []
     for view in views:
-        eye = Vector((*view.matrix.translation.xy, highest_m))
-        if all((eye - e).length > EYE_STEP_M for e in eyes):
+        eye = np.array([*view.matrix.translation.xy, highest_m])
+        if all(np.linalg.norm(eye - e) > EYE_STEP_M for e in eyes):
             eyes.append(eye)
-    bpy.context.view_layer.update()
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    hills = [BVHTree.FromObject(island, depsgraph) for island, _ in planted]
-
-    def clear(point: Vector, eye: Vector) -> bool:
-        ray = eye - point
-        return all(h.ray_cast(point, ray, ray.length)[0] is None for h in hills)
-
-    steps = [0.0] if sun is None else np.linspace(0.0, 1.0, SHADOW_STEPS)
-    for island, layers in planted:
-        n = len(island.data.vertices)
-        ground = floats(island.data.vertices, "co", 3 * n).reshape(-1, 3)
-        up_m = floats(island.data.attributes[HEIGHT].data, "value", n)
-        seen = np.flatnonzero(up_m > 0.0)
+    skylines = [sight.Skyline(eye, [island.hill for island in islands]) for eye in eyes]
+    for obj, hill, layers in islands:
+        n = len(obj.data.vertices)
+        ground = floats(obj.data.vertices, "co", 3 * n).reshape(-1, 3)
+        up_m = floats(obj.data.attributes[HEIGHT].data, "value", n)
+        seen = up_m > 0.0
         for layer in sorted(layers, key=lambda layer: -layer.size_m[1]):
             tallest_m = layer.size_m[1]
             tops = ground.copy()
@@ -528,28 +532,36 @@ def _hide(
             if sun is not None:
                 over_sea_m = np.maximum(up_m, 0.0) + tallest_m
                 ends -= np.outer(over_sea_m / sun[2], sun)
-            waiting = seen
-            for view in views:
-                waiting = waiting[~_framed(view, tops[waiting], ends[waiting])]
-            framed = np.setdiff1d(seen, waiting)
-            shows = [
-                any(
-                    clear(Vector(tops[i]).lerp(Vector(ends[i]), step), eye)
-                    for step in steps
-                    for eye in eyes
-                )
-                for i in framed
-            ]
-            seen = framed[np.array(shows, dtype=bool)]
-            shown = KDTree(len(seen))
-            for i in seen:
-                shown.insert(ground[i], i)
-            shown.balance()
-            nearest_m = [shown.find(p)[2] for p in ground]
-            reach_m = SHADE_REACH * tallest_m
-            hidden = [float(m is None or m > reach_m) for m in nearest_m]
-            kept = island.data.attributes.new(layer.hidden, "FLOAT", "POINT")
-            kept.data.foreach_set("value", hidden)
+            seen[seen] = _shown(views, skylines, tops[seen], ends[seen])
+            unseen = np.uint8(~seen).reshape(hill.z_m.shape)
+            cells = cv2.distanceTransform(unseen, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+            hidden = cells * hill.cell_m > SHADE_REACH * tallest_m
+            kept = obj.data.attributes.new(layer.hidden, "FLOAT", "POINT")
+            kept.data.foreach_set("value", hidden.ravel().astype(np.float32))
+
+
+def _shown(
+    views: Sequence[View],
+    skylines: Sequence[sight.Skyline],
+    starts: np.ndarray,
+    ends: np.ndarray,
+) -> np.ndarray:
+    """Which lines from `starts` to `ends`, (N, 3) each, cross any view's frame and
+    clear the hills somewhere.
+    """
+    outside = np.arange(len(starts))
+    for view in views:
+        outside = outside[~_framed(view, starts[outside], ends[outside])]
+    shown = np.ones(len(starts), dtype=bool)
+    shown[outside] = False
+    behind = np.flatnonzero(shown)
+    steps = SHADOW_STEPS if np.any(starts != ends) else 1
+    for skyline in skylines:
+        for along in np.linspace(0.0, 1.0, steps):
+            points = starts[behind] + along * (ends[behind] - starts[behind])
+            behind = behind[~skyline.clears(points)]
+    shown[behind] = False
+    return shown
 
 
 def _framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
