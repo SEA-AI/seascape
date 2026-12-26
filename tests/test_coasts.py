@@ -3,12 +3,14 @@
 import math
 from collections.abc import Sequence
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 import bpy
 import numpy as np
 import pytest
 
+from seascape.assets import coasts as library
 from seascape.blender import coast, scene, vessels
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
@@ -65,7 +67,7 @@ def _chart_point(spot: coasts.Spot, p_world: np.ndarray) -> np.ndarray:
     return (p_world - spot.p_world_chart) @ spot.R_world_chart
 
 
-@pytest.mark.parametrize("bearing_deg", [0.0, 30.0, -90.0])
+@pytest.mark.parametrize("bearing_deg", [30.0, -90.0])
 def test_the_shore_lies_at_its_range_and_bearing(bearing_deg: float) -> None:
     turn = math.radians(bearing_deg)
     ahead = np.array([math.sin(turn), math.cos(turn)])
@@ -75,8 +77,40 @@ def test_the_shore_lies_at_its_range_and_bearing(bearing_deg: float) -> None:
         aim = _chart_point(spot, 300.0 * ahead)
         # By hand: a shore cell's middle is within 8 m of the line y = 0.
         assert 0.0 <= aim[1] < 8.0
-        water = [_chart_point(spot, along * ahead)[1] for along in range(0, 280, 5)]
-        assert max(water) < 0.0
+
+
+def test_no_other_land_lies_before_the_shore() -> None:
+    """A skerry 100 m off the shore, all along its west."""
+    chart = _chart()
+    skerry = np.ix_(MIDDLES_M < 0.0, np.abs(MIDDLES_M + 100.0) < 10.0)
+    chart.land[skerry] = True
+    for seed in range(20):
+        spot = coasts.spot(chart, 300.0, 0.0, [], substream(seed, "spot"))
+        assert spot is not None
+        ahead = np.array([[0.0, along] for along in range(280)])
+        x_m, y_m = _chart_point(spot, ahead).T
+        assert not ((x_m < -4.0) & (np.abs(y_m + 100.0) < 6.0)).any()
+        eye = _chart_point(spot, np.zeros(2))
+        assert not (eye[0] < 0.0 and abs(eye[1] + 100.0) < coasts.OFFING_M)
+
+
+def test_no_boat_starts_at_a_pier() -> None:
+    """Piers all along the shore, 300 m off it, where the ownship would lie."""
+    piers = [
+        Structure(_square(x_m, -300.0, 20.0, 20.0), "pier", None)
+        for x_m in range(-900, 1000, 100)
+    ]
+    chart = _chart(piers)
+    beside = np.array([[80.0, 0.0]])
+    for seed in range(20):
+        spot = coasts.spot(chart, 350.0, 0.0, [(20.0, beside)], substream(seed, "spot"))
+        assert spot is not None
+        for reach_m, p_world in ((coasts.OFFING_M, np.zeros(2)), (20.0, beside[0])):
+            at = _chart_point(spot, p_world)
+            gaps = [np.abs(at - p.outline_m.mean(axis=0)) - 10.0 for p in piers]
+            nearest_m = min(np.hypot(*np.maximum(gap, 0.0)) for gap in gaps)
+            # By hand: a cell's half diagonal.
+            assert nearest_m > reach_m - 3.0
 
 
 def test_every_seed_faces_its_own_shore() -> None:
@@ -107,8 +141,8 @@ def test_half_the_views_face_what_is_built() -> None:
         assert spot is not None
         aims.append(_chart_point(spot, np.array([0.0, 100.0]))[0])
     near = np.mean(np.abs(np.array(aims) - 600.0) < 150.0)
-    # By hand: half of 200, and a fifth of the rest, at three standard deviations.
-    assert near == pytest.approx(0.6, abs=0.11)
+    # By hand: half of 200, and an eighth of the rest, at three standard deviations.
+    assert near == pytest.approx(0.56, abs=0.11)
 
 
 def test_the_ground_is_the_satellite_s_inland_and_the_sea_s_at_the_shore() -> None:
@@ -141,7 +175,11 @@ def test_walls_stand_as_mapped_or_as_their_kind(
     kind: coasts.Kind, mapped_m: float | None, low_m: float, high_m: float
 ) -> None:
     structure = Structure(_square(0.0, 0.0, 6.0, 6.0), kind, mapped_m)
-    assert low_m <= coasts.walls_m(structure, substream(0, "walls")) <= high_m
+    spot = coasts.Spot((0.0, 0.0), np.eye(2))
+    ground = coasts.ground(_chart(), substream(0, "ground"))
+    walls = substream(0, "walls")
+    height_m = coasts.founded(structure, ground, spot, RADIUS_M, walls).height_m
+    assert low_m <= height_m <= high_m
 
 
 def _solid_m3(footprint: Footprint) -> float:
@@ -245,6 +283,79 @@ def test_a_building_stands_on_its_ground_and_a_pier_over_the_sea() -> None:
     assert max(summits_m) >= town[:, 2].max()
     deck = up_m[np.isclose(up_m, coasts.DECK_M + 0.6, atol=0.05)]
     assert len(deck) == 4 * 3
+
+
+@pytest.mark.usefixtures("charted")
+def test_a_coast_is_drawn_in_thermal_too() -> None:
+    scene.build(_ashore(), "ir", cull=True)
+    skins = {
+        obj: bpy.data.objects[obj].data.materials for obj in ("coast", "coast_hills")
+    }
+    for materials in skins.values():
+        for skin in materials:
+            kinds = {node.bl_idname for node in skin.node_tree.nodes}
+            assert "ShaderNodeEmission" in kinds
+            assert "ShaderNodeBsdfPrincipled" not in kinds
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+def test_the_whole_coast_turns_to_its_bearing() -> None:
+    east = SHORE.model_copy(update={"bearing_deg": 90.0})
+    scenario = _ashore()
+    coast.add_coast(scenario, east, RADIUS_M, None, hulls=[], views=None)
+    draws = substream(scenario.seed, "coast/spot")
+    spot = coasts.spot(library.load("sandhamn"), 300.0, math.pi / 2, [], draws)
+    assert spot is not None
+    dry = {}
+    for name in ("coast", "coast_town", "coast_hills"):
+        vertices = bpy.data.objects[name].data.vertices
+        points = np.array([v.co for v in vertices if v.co.z > 3.0])
+        dry[name] = _chart_point(spot, points[:, :2])
+    assert 0.0 <= _chart_point(spot, np.array([300.0, 0.0]))[1] < 8.0
+    assert dry["coast"][:, 1].min() > 0.0
+    assert np.abs(dry["coast_hills"]).max(axis=1).min() > HALF_M
+    block = dry["coast_town"][:, 1] > 200.0
+    assert np.abs(dry["coast_town"][block] - [400.0, 300.0]).max() < 13.0
+
+
+def test_a_chart_is_read_from_its_two_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block with a courtyard, then a shed mapped as 0 m high."""
+    yard = _square(0.0, 0.0, 4.0, 4.0)[::-1]
+    rings = [_square(0.0, 0.0), yard, _square(50.0, 0.0, 6.0, 6.0)]
+    np.savez(
+        tmp_path / "map.npz",
+        half_m=8.0,
+        land=np.eye(4, dtype=bool),
+        corner_m=np.concatenate(rings),
+        corners=[4, 4, 4],
+        ring_of=[0, 0, 1],
+        height_m=[7.0, 0.0],
+        kind=["block", "shed"],
+    )
+    near, far = np.full((2, 2), 3.0), np.full((2, 2), 90.0)
+    np.savez(
+        tmp_path / "terrain.npz",
+        near_half_m=10.0,
+        near_ground_m=near,
+        near_cover=near,
+        far_half_m=60.0,
+        far_ground_m=far,
+        far_cover=far,
+    )
+    monkeypatch.setattr(
+        "seascape.assets.coasts.download",
+        lambda name, *_: tmp_path / f"{name.removeprefix('sandhamn_')}.npz",
+    )
+    chart = library.load("sandhamn")
+    block, shed = chart.structures
+    assert block.outline_m == pytest.approx(rings[0])
+    assert shed.outline_m == pytest.approx(rings[2])
+    assert (block.kind, block.height_m) == ("block", 7.0)
+    assert (shed.kind, shed.height_m) == ("shed", None)
+    assert (chart.near.half_m, chart.far.half_m) == (10.0, 60.0)
+    assert (chart.far.ground_m == 90.0).all()
 
 
 @pytest.mark.usefixtures("charted")

@@ -23,7 +23,7 @@ from mcp.types import TextContent
 from PIL import ExifTags, Image
 from pydantic import ValidationError
 
-from seascape.assets import skies
+from seascape.assets import coasts, skies
 from seascape.config import Scenario, json_schema, load, resolve
 from seascape.model import ScenarioWarning
 from seascape.server import Settings, State, guide, jobs, tools, transport
@@ -138,6 +138,7 @@ def test_the_catalog_names_what_render_takes(state: State) -> None:
     assert all(listed["schema_sections"].values())
     assert "schema" not in listed
     assert listed["skies"].keys() == skies.library().keys()
+    assert listed["coasts"].keys() == coasts.library().keys()
     rocky = listed["skies"]["rocky_ridge"]
     assert (rocky["cover"], rocky["sun_band"]) == ("partly cloudy", "low sun")
     assert listed["skies"]["mud_road"]["sun_band"] is None

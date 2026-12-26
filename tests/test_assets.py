@@ -3,7 +3,11 @@
 import hashlib
 import re
 import tomllib
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
+from email.message import Message
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -134,3 +138,40 @@ def test_an_asset_s_draught_lies_in_its_own_range() -> None:
     carrier = assets.manifest()["bulk_carrier"].model_dump(exclude={"zones"})
     with pytest.raises(ValidationError, match="outside draught_range_m"):
         assets.Hull.model_validate(carrier | {"draught_range_m": (5.0, 10.0)})
+
+
+PRIVATE = "https://huggingface.co/datasets/a/b/resolve/c/map.npz"
+
+
+@pytest.fixture
+def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Hugging Face whose files only the token `good` reads, and no login."""
+
+    def urlopen(asked: str | urllib.request.Request, **_: float) -> BytesIO:
+        request = asked if isinstance(asked, urllib.request.Request) else None
+        if request and request.unredirected_hdrs == {"Authorization": "Bearer good"}:
+            return BytesIO(BODY)
+        raise urllib.error.HTTPError(PRIVATE, 401, "Unauthorized", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(assets, "CACHE", tmp_path / "cache")
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HF_TOKEN_PATH", raising=False)
+
+
+@pytest.mark.usefixtures("hub")
+def test_a_private_file_is_read_with_the_login_kept(tmp_path: Path) -> None:
+    (tmp_path / "token").write_text("good\n")
+    assert assets.download("map", PRIVATE, DIGEST).read_bytes() == BODY
+
+
+@pytest.mark.usefixtures("hub")
+@pytest.mark.parametrize("token", ["", "expired"])
+def test_a_private_file_says_how_to_log_in(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HF_TOKEN", token)
+    with pytest.raises(PermissionError, match="hf auth login") as refused:
+        assets.download("map", PRIVATE, DIGEST)
+    assert "expired" not in str(refused.value)

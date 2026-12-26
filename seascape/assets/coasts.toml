@@ -1,16 +1,16 @@
-# Real coasts, each a 6 km square with the hills 15 km around it, made by SeaShapes'
-# tools/place.py. OpenStreetMap's part and the satellites' are separate files, as each
+# Real coasts, each a 6 km square with the hills 15 km around it, in a private dataset
+# whose README says what is in them. OpenStreetMap's part and the satellites' are separate files, as each
 # has its own licence.
 [portsmouth]
 description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"
 
 [portsmouth.map]
-url = "https://huggingface.co/datasets/SEA-AI/seashapes/resolve/COMMIT/coasts/portsmouth/map.npz"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/map.npz"
 sha256 = "1262428929744bc660c1d0ee83767dc4067a8747774bd19955f8d7f8491cb12a"
 
 [portsmouth.terrain]
-url = "https://huggingface.co/datasets/SEA-AI/seashapes/resolve/COMMIT/coasts/portsmouth/terrain.npz"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/terrain.npz"
 sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 
 [sandhamn]
@@ -18,9 +18,9 @@ description = "Sandhamn, Sweden: a village on wooded skerries in the outer archi
 style = "nordic"
 
 [sandhamn.map]
-url = "https://huggingface.co/datasets/SEA-AI/seashapes/resolve/COMMIT/coasts/sandhamn/map.npz"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/map.npz"
 sha256 = "35b208f1aff6d048d4cf55cf9ecc5603ab776c5473adf860054505a91085918e"
 
 [sandhamn.terrain]
-url = "https://huggingface.co/datasets/SEA-AI/seashapes/resolve/COMMIT/coasts/sandhamn/terrain.npz"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/terrain.npz"
 sha256 = "7616f0fd9e7247134f887de8946ff2afadee99de8bfe2cfd6d8ce790d050b15d"
