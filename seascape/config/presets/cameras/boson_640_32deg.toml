@@ -10,9 +10,9 @@ height_px = 512
 # Rev 340, table 13), scaled by (f/#)^2 / tau for this lens: 1.00 and 92 % (table
 # 11). An upper bound.
 netd_k = 0.054
-# Measured on lossless 16-bit recordings of empty sky by a Boson and a Boson+, 2024:
-# about 91 % of the noise is left after 1/30 s, and the pattern that stays is 1.2 to
-# 2.1 times the noise that fades, median 1.6.
+# Measured on eight lossless 16-bit recordings of empty sky by Boson and Boson+ 640
+# cameras, 2024: 89 to 93 % of the noise is left after 1/30 s, and the fixed pattern
+# is 1.2 to 2.1 times the noise that fades.
 noise_tau_s = 0.37
 fixed_pattern = 1.6
 pitch_um = 12.0

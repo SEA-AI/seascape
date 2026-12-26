@@ -76,7 +76,7 @@ def _write_thermal(
         fmt: The format written; a png holds counts, any other the tone-mapped frame.
         tone: The camera's automatic gain control, kelvin to 8-bit grey.
         camera: Whose lens and focal plane the frame goes through.
-        noise: The focal plane's.
+        noise: The camera's, carried from frame to frame.
     """
     radiance = blend.read(exr)[::-1, :, 0].astype(np.float64)
     t_k = microbolometer.seen(radiance, camera, noise)

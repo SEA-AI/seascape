@@ -84,7 +84,7 @@ def test_the_noise_is_the_netd_s_radiance(t_k: float) -> None:
     seen = microbolometer.seen(
         radiance,
         camera,
-        microbolometer.Noise(camera.microbolometer, substream(0, "test")),
+        microbolometer.Noise(camera.microbolometer, substream(0, "test"), 0.1),
     )
     background = microbolometer.NETD_BACKGROUND_K
     sigma = lwir.band_radiance(background + netd_k) - lwir.band_radiance(background)
@@ -95,7 +95,9 @@ def test_the_noise_is_the_netd_s_radiance(t_k: float) -> None:
 
 def frames(count: int, step_s: float, **bolometer: float) -> np.ndarray:
     """`count` frames of a camera's noise, in units of its temporal part's sigma."""
-    unit = microbolometer.Noise(Microbolometer(netd_k=0.05), substream(0, "test"))
+    unit = microbolometer.Noise(
+        Microbolometer(netd_k=0.05), substream(0, "test"), step_s
+    )
     noise = microbolometer.Noise(
         Microbolometer(netd_k=0.05, **bolometer), substream(1, "test"), step_s
     )
@@ -112,7 +114,7 @@ def test_the_noise_fades_by_its_time_constant_and_keeps_its_strength() -> None:
 
 
 def test_a_fixed_pattern_stays_when_the_rest_averages_away() -> None:
-    noise = frames(64, 0.1, fixed_pattern=1.5)
+    noise = frames(64, 0.1, noise_tau_s=0.05, fixed_pattern=1.5)
     left_of_fading = 1 / math.sqrt(64)
     assert noise.mean(axis=0).std() == pytest.approx(
         math.hypot(1.5, left_of_fading), abs=0.02

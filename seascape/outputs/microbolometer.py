@@ -103,12 +103,13 @@ class Noise:
         self,
         bolometer: Microbolometer,
         rng: np.random.Generator,
-        step_s: float = math.inf,
+        step_s: float,
     ) -> None:
         tau_s = bolometer.noise_tau_s
         self._keep = math.exp(-step_s / tau_s) if tau_s else 0.0
         self._pattern = bolometer.fixed_pattern
         self._rng = rng
+        (self._pattern_rng,) = rng.spawn(1)
         self._parts: tuple[FloatArray, FloatArray] | None = None
         # The noise is a radiance, so it reads larger in kelvin where the scene is
         # colder: a NETD varies with dW/dT (Boson datasheet 102-2013-40, sec. 11.1).
@@ -116,10 +117,10 @@ class Noise:
         self._sigma -= lwir.band_radiance(NETD_BACKGROUND_K)
 
     def __call__(self, shape: tuple[int, ...]) -> FloatArray:
-        """The next frame's."""
+        """The next frame's noise."""
         fading = self._rng.standard_normal(shape)
         if self._parts is None:
-            fixed = self._pattern * self._rng.standard_normal(shape)
+            fixed = self._pattern * self._pattern_rng.standard_normal(shape)
         else:
             last, fixed = self._parts
             fading = self._keep * last + math.sqrt(1 - self._keep**2) * fading

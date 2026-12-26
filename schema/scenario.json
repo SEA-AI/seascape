@@ -1642,7 +1642,7 @@
         },
         "noise_tau_s": {
           "title": "Noise Tau S",
-          "description": "How long the temporal noise lasts: exp(-t / tau) of it is left after t, as a camera's temporal filter leaves it. At 0, each frame draws its own.",
+          "description": "Time constant of the temporal noise, as a camera's temporal filter gives it: exp(-t / tau) of it is left after t. At 0, each frame draws its own.",
           "default": 0.0,
           "anyOf": [
             {
@@ -1668,7 +1668,7 @@
         },
         "fixed_pattern": {
           "title": "Fixed Pattern",
-          "description": "Noise that keeps its place over a sequence, one standard deviation in units of netd_k.",
+          "description": "Noise that keeps its place over a sequence: its standard deviation as a multiple of netd_k.",
           "default": 0.0,
           "anyOf": [
             {
