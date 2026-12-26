@@ -203,8 +203,9 @@ def emission(
         at.default_value = 0.5 / len(sun_cos)
     else:
         facing = vector(tree, "DOT_PRODUCT", normal, heat.sun)
-        beam = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * lit / sun_cos[-1]
-        at = beam.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
+        reaching = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0))
+        absorbed = (reaching * lit / sun_cos[-1]).op("MINIMUM", reaching)
+        at = absorbed.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
     color = lookup(tree, image, at, y)
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]
 
