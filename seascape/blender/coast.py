@@ -51,7 +51,8 @@ def add_coast(
         radius_m: Earth's effective radius.
         heat: The LWIR build's surroundings; None in EO.
         hulls: What must stay afloat, in every frame.
-        views: Plant only what these see, and what shades it; None plants it all.
+        views: Plant only what these see, and what shades it, and draw buildings outside
+            them as plain blocks; None draws it all.
 
     Raises:
         OverlapError: Nowhere on its water keeps every hull off the land.
@@ -104,11 +105,11 @@ def add_coast(
     draws = substream(seed, "coast/buildings")
     town = [_founded(s, land, spot, radius_m, draws) for s in chart.structures]
     style = library.library()[coast.chart].style
-    add_buildings("coast_town", town, style, heat, draws)
+    built = add_buildings("coast_town", town, style, heat, draws, views)
     far_m = _hills(chart, spot, radius_m, look, tall_m, heat)
     return [
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
-        *(b.ground_m + b.height_m for b in town),
+        max(corner[2] for corner in built.bound_box),
         far_m,
     ]
 

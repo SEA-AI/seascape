@@ -26,7 +26,7 @@ from seascape.blender.faces import floats
 from seascape.blender.heat import Heat, sheltered
 from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
-from seascape.blender.rigs import View
+from seascape.blender.rigs import View, framed
 from seascape.config import Land, Scenario, Sky, substream
 from seascape.physics import earth, sight, terrain, thermal, trees
 
@@ -606,7 +606,7 @@ def _shown(
     """
     outside = np.arange(len(starts))
     for view in views:
-        outside = outside[~_framed(view, starts[outside], ends[outside])]
+        outside = outside[~framed(view, starts[outside], ends[outside])]
     shown = np.ones(len(starts), dtype=bool)
     shown[outside] = False
     behind = np.flatnonzero(shown)
@@ -617,28 +617,6 @@ def _shown(
             behind = behind[~skyline.clears(points)]
     shown[behind] = False
     return shown
-
-
-def _framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
-    """Which lines from `starts` to `ends`, (N, 3) each, cross between the sides of the
-    view's frame; all of them for a fisheye.
-
-    Each side clips a line to the fractions of it inside, by both ends' distances.
-    """
-    if view.mount.camera.lens.fisheye is not None:
-        return np.ones(len(starts), dtype=bool)
-    T_world_camera = np.array(view.matrix)
-    across = math.tan(view.angle_x_rad / 2)
-    sides = np.array([[1.0, 0.0, -across], [-1.0, 0.0, -across]]).T
-    start, end = (
-        (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3] @ sides
-        for points in (starts, ends)
-    )
-    with np.errstate(divide="ignore", invalid="ignore"):
-        crossing = start / (start - end)
-    enters = np.where(start >= 0.0, 0.0, np.where(end >= 0.0, crossing, np.inf))
-    leaves = np.where(end >= 0.0, 1.0, np.where(start >= 0.0, crossing, -np.inf))
-    return enters.max(axis=1) <= leaves.min(axis=1)
 
 
 def _house(

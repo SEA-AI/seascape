@@ -1206,7 +1206,7 @@ def test_shade_leaves_a_stand_as_warm_on_the_whole(
         return blend.scalar(tree, "ADD", land_heat.CANOPY_OPEN, 0.0)
 
     shaded_k = kelvin()
-    monkeypatch.setattr(land_heat, "_open_sky", evenly)
+    monkeypatch.setattr(land_heat, "open_sky", evenly)
     # Judgement: counted twice, the shade cools the stand by 0.29 K, which this must
     # see.
     assert shaded_k == pytest.approx(kelvin(), abs=0.2)

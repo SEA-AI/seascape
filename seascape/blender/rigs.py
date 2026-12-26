@@ -145,3 +145,25 @@ def boresight_deg(camera: bpy.types.Object) -> tuple[float, float]:
     return angles.bearing_deg(forward.x, forward.y), float(
         angles.elevation_deg(forward.z)
     )
+
+
+def framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+    """Which lines from `starts` to `ends`, (N, 3) each, cross between the sides of the
+    view's frame; all of them for a fisheye.
+
+    Each side clips a line to the fractions of it inside, by both ends' distances.
+    """
+    if view.mount.camera.lens.fisheye is not None:
+        return np.ones(len(starts), dtype=bool)
+    T_world_camera = np.array(view.matrix)
+    across = math.tan(view.angle_x_rad / 2)
+    sides = np.array([[1.0, 0.0, -across], [-1.0, 0.0, -across]]).T
+    start, end = (
+        (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3] @ sides
+        for points in (starts, ends)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        crossing = start / (start - end)
+    enters = np.where(start >= 0.0, 0.0, np.where(end >= 0.0, crossing, np.inf))
+    leaves = np.where(end >= 0.0, 1.0, np.where(start >= 0.0, crossing, -np.inf))
+    return enters.max(axis=1) <= leaves.min(axis=1)

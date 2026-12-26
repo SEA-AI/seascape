@@ -28,9 +28,8 @@ QUAY_M = 2.6
 RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
 # Judgement: a town is where this share of the ground this many cells about is built on.
 TOWN, TOWN_CELLS = 0.3, 9
-# Judgement: a storey, and walls where the map gives none: a house's two storeys, a
+# Judgement: walls where the map gives none: a house's two storeys, a
 # small shed's, a large one's, a block's two to four, a church's and a tower's.
-STOREY_M = 3.1
 WALLS_M: dict[Kind, tuple[float, float]] = {
     "house": (4.5, 6.5),
     "block": (5.5, 11.0),
