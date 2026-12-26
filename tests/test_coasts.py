@@ -113,24 +113,30 @@ def test_no_boat_starts_at_a_pier() -> None:
             assert nearest_m > reach_m - 3.0
 
 
-def test_no_hull_reaches_land_past_the_square() -> None:
-    """A headland past the square's west side comes down to 420 m off the shore."""
+@pytest.mark.parametrize("radius_m", [24.0, 60.0])
+def test_no_hull_reaches_land_past_the_square(radius_m: float) -> None:
+    """Islets one far cell wide lie past the square's west side."""
     chart = _chart()
+    chart.land[MIDDLES_M > -400.0] = False
     far = chart.far
     x_m, y_m = np.meshgrid(far.middles_m, far.middles_m, indexing="ij")
-    head = (x_m < -HALF_M) & (y_m > -420.0)
-    far.cover[head] = coasts.TREES
-    far.ground_m[head] = 60.0
-    beside = np.array([[-700.0, -200.0]])
-    past = 0
-    for seed in range(100):
-        spot = coasts.spot(chart, 300.0, 0.0, [(25.0, beside)], substream(seed, "spot"))
+    row, column = np.indices(x_m.shape)
+    islets = (x_m < -HALF_M) & (y_m < 0.0) & (row % 4 == 0) & (column % 4 == 0)
+    far.cover[islets] = coasts.TREES
+    far.ground_m[islets] = 60.0
+    middles_m = np.column_stack([x_m[islets], y_m[islets]])
+    near = 0
+    for seed in range(300):
+        beside = np.array([[-350.0 - 1.5 * seed, -150.0]])
+        spot = coasts.spot(
+            chart, 300.0, 0.0, [(radius_m, beside)], substream(seed, "spot")
+        )
         assert spot is not None
-        x, y = _chart_point(spot, beside[0])
-        if x < -HALF_M:
-            past += 1
-            assert y < -420.0 - 25.0
-    assert past
+        gap_m = np.abs(_chart_point(spot, beside[0]) - middles_m) - 30.0
+        clear_m = np.hypot(*np.maximum(gap_m, 0.0).T).min()
+        near += clear_m < 200.0
+        assert clear_m > radius_m
+    assert near
 
 
 def test_a_pier_may_cross_the_view() -> None:
