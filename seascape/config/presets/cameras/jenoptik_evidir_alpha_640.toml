@@ -7,8 +7,8 @@ height_px = 480
 
 [microbolometer]
 # Measured on recordings of one on a pan-tilt unit at 10 to 30 deg/s, 2025: the smear
-# grows with the rate as an exponential lag of 20 ms. It holds whatever filter the
-# camera runs and the recordings' H.264, besides the detector.
+# grows with the rate as an exponential lag of 20 ms. It includes any filter
+# the camera runs and the recordings' H.264.
 lag_tau_s = 0.020
 # <= 20 mK, conditions not given (EVIDIR alpha GigE datasheet, 02/2026).
 netd_k = 0.02

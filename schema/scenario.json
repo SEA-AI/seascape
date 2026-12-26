@@ -1616,7 +1616,7 @@
       "properties": {
         "lag_tau_s": {
           "title": "Lag Tau S",
-          "description": "Time constant the picture lags the scene with, so a turning camera's smears behind it: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
+          "description": "Time constant of the pixel's lag, which smears a turning camera's picture: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
           "default": 0.0,
           "anyOf": [
             {

@@ -99,9 +99,8 @@ class Microbolometer(Model):
     lag_tau_s: float = Field(
         default=0.0,
         ge=0.0,
-        description="Time constant the picture lags the scene with, so a turning "
-        "camera's smears behind it: exp(-t / tau) of what a pixel saw is left after "
-        "t. A still has none.",
+        description="Time constant of the pixel's lag, which smears a turning camera's "
+        "picture: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
     )
     netd_k: float = Field(
         default=0.0,

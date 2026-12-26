@@ -8,7 +8,7 @@ import fiftyone as fo
 fo.Dataset.from_dir("out/", fo.types.COCODetectionDataset, data_path=".")
 ```
 
-Boxes, masks, `horizon_px` and poses are true at the frame's `time_s`, when the sensor is read. A thermal camera's picture trails them while it turns: by its `lag_tau_s` times the turn rate on average, under a pixel on a boat that rolls gently and several on a fast sweep.
+Boxes, masks, `horizon_px` and poses are true at the frame's `time_s`. While a thermal camera turns, its picture trails them by `lag_tau_s` times the turn rate on average. A small target can trail out of its mask on a fast turn, and is then dropped as `low_contrast`.
 
 A mask is the target's object-index pixels, so an occluding wave leaves it holes or splits it; the box is its extent. It is stored as `segmentation`, COCO's uncompressed run-length encoding with `iscrowd` 0: `size` is `[height, width]` and `counts` alternates background and target runs, background first, counted down each column. supervision decodes it as is:
 

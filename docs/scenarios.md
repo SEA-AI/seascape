@@ -64,11 +64,11 @@ lens.f_number = 5.6
 processing.tone = "emor"
 ```
 
-An LWIR camera can carry a lens and a microbolometer: `lens.vignetting` for natural falloff, and `microbolometer` for the lens's diffraction, the pixel's aperture, its lag and its noise. `lag_tau_s` smears a turning camera's picture behind it, through Blender's motion blur; the waves stand still in the blur. `netd_k` sets the strength of the part that fades over `noise_tau_s`; `fixed_pattern` is the part that stays in place, as a multiple of `netd_k`. The pixel aperture and the lag are Cycles', so an exr carries them; the rest acts on a png or jpg.
+An LWIR camera can carry a lens and a microbolometer: `lens.vignetting` for natural falloff, and `microbolometer` for the lens's diffraction, the pixel's aperture, its lag and its noise. `lag_tau_s` smears a sequence's picture while the camera turns; the waves and a slow turn, under a quarter of a pixel, don't smear. `netd_k` sets the strength of the part that fades over `noise_tau_s`; `fixed_pattern` is the part that stays in place, as a multiple of `netd_k`. The pixel aperture and the lag are Cycles', so an exr carries them; the rest acts on a png or jpg.
 
 ```toml
 [rigs.bow.cameras.ir]
-preset = "boson_640_32deg"   # pitch, f-number and noise
+preset = "boson_640_32deg"   # pitch, f-number, lag and noise
 lens.vignetting = true
 ```
 

@@ -185,7 +185,8 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     """Replace the current Blender session's contents with a scenario.
 
     The sea comes after the hulls, whose poses and beams set the wakes, and the timeline
-    after the last import, which sets fps and fps_base to the file's own.
+    after the last import, which sets fps and fps_base to the file's own. The camera
+    comes after the timeline, whose frames its lag is counted in.
 
     Args:
         scenario: The scene to build, and the times it is keyed at.

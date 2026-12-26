@@ -51,6 +51,11 @@ from seascape.outputs import (
 from seascape.outputs.calibration import CameraCalibration
 from seascape.physics import earth
 
+LABELS = "labels"
+# Judgement: a trail the pixel's own aperture hides. A lower one spends a second scene
+# load on boats that only roll; a higher one leaves a visible smear out.
+MIN_TRAIL_PX = 0.25
+
 
 def _frame(path: Path) -> np.ndarray:
     """An image as written, top row first: RGB, or its one channel."""
@@ -99,9 +104,15 @@ def _index_output(folder: Path) -> bpy.types.CompositorNodeOutputFile:
     Args:
         folder: Where the passes are written.
     """
-    bpy.context.view_layer.use_pass_object_index = True
-    tree = bpy.context.scene.compositing_node_group
-    layers = next(n for n in tree.nodes if n.bl_idname == "CompositorNodeRLayers")
+    sc = bpy.context.scene
+    labelled = sc.view_layers.new(LABELS)
+    labelled.use_motion_blur, labelled.samples = False, 1
+    labelled.use = False
+    for layer in (bpy.context.view_layer, labelled):
+        layer.use_pass_object_index = True
+    tree = sc.compositing_node_group
+    layers = tree.nodes.new("CompositorNodeRLayers")
+    layers.name = "index.layers"
     output = tree.nodes.new("CompositorNodeOutputFile")
     output.name = "index.output"
     output.directory = str(folder)
@@ -218,22 +229,42 @@ def _render_still(path: Path, what: str) -> None:
         )
 
 
-def _render_index(path: Path, what: str) -> None:
-    """Render the active camera's index pass without motion blur, whose rays start at
-    random moments and scramble it, and leave the pass muted for the frame that follows.
-
-    `test_a_lagging_camera_smears_the_picture_and_not_the_labels`.
+def _trail_px(built: scene.Built, mount: Mount, time_s: float) -> float:
+    """How far a turning camera's picture trails the scene at most, in pixels: what a
+    far point in a corner or the centre of the frame moves in one lag time constant.
 
     Args:
-        path: The frame's, which `render.filepath` names; the frame overwrites it.
-        what: The frame, for the error.
+        built: The scene, at `time_s`.
+        mount: The camera.
+        time_s: The frame's time; the sequence starts at rest at 0.
+    """
+    before_s = max(time_s - mount.camera.microbolometer.lag_tau_s, 0.0)
+    R_world_now, R_world_then = (
+        (built.ownship_pose(t) @ built.head_poses[mount.rig_name](t))[:3, :3]
+        for t in (time_s, before_s)
+    )
+    camera = built.cameras[mount.name]
+    corners = np.array(camera.data.view_frame(scene=bpy.context.scene))
+    rays = np.vstack([corners, corners.mean(axis=0)])
+    rays = rays @ np.array(camera.matrix_world.to_3x3()).T
+    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+    moved_rad = np.linalg.norm(rays @ (R_world_then @ R_world_now.T).T - rays, axis=1)
+    return float(moved_rad.max()) / (camera.data.angle_x / mount.camera.width_px)
+
+
+def _blur(trails: bool) -> None:
+    """Render the next frame with motion blur or without. With it, rays start at random
+    moments and scramble the object index, which then comes from the labels' own view
+    layer, at the price of loading the scene twice.
+
+    Args:
+        trails: Whether the camera turns fast enough for its lag to show.
     """
     sc = bpy.context.scene
-    samples = sc.cycles.samples
-    sc.render.use_motion_blur, sc.cycles.samples = False, 1
-    _render_still(path, what)
-    sc.render.use_motion_blur, sc.cycles.samples = True, samples
-    sc.compositing_node_group.nodes["index.output"].mute = True
+    sc.render.use_motion_blur = trails
+    sc.view_layers[LABELS].use = trails
+    layers = sc.compositing_node_group.nodes["index.layers"]
+    layers.layer = LABELS if trails else bpy.context.view_layer.name
 
 
 type Shot = tuple[Mount, CameraCalibration, np.ndarray, np.ndarray]
@@ -320,11 +351,8 @@ def _shoot(
     bpy.context.scene.render.filepath = str(into / stem(mount.name, number))
     ext = "exr" if thermal else fmt
     rendered = into / f"{stem(mount.name, number)}.{ext}"
-    what = f"camera {mount.name}'s frame"
-    if bpy.context.scene.render.use_motion_blur:
-        _render_index(rendered, what)
-    _render_still(rendered, what)
-    tree.nodes["index.output"].mute = False
+    _blur(_trail_px(built, mount, time_s) > MIN_TRAIL_PX)
+    _render_still(rendered, f"camera {mount.name}'s frame")
     camera = scene.calibrate(built, mount, f"{stem(mount.name, number)}.{fmt}", time_s)
     own = mount._replace(camera=mount.rig.cameras[mount.camera_name])
     source = scene.calibrate(built, own, camera.image, time_s)

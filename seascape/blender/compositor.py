@@ -329,27 +329,30 @@ def _set_diffraction(tree: bpy.types.NodeTree, camera: Camera) -> None:
     psf["f_number"], psf["pitch_m"] = f_number, pitch_m
 
 
-# Judgement: a pixel has forgotten after five time constants, with 0.7 % left.
+# Judgement: 0.7 % is left after five. Fewer cut the trail short, more spend samples on
+# moments that weigh nothing.
 LAG_TAUS = 5.0
 
 
 def _lag(tau_s: float) -> None:
-    """Smear each frame of a sequence over what its pixels saw before it, as a
-    bolometer's lag does: motion blur whose shutter closes at the frame's time and
-    weighs a moment t earlier by exp(-t / tau).
+    """Smear the picture over what its pixels saw before it, as a bolometer's lag does:
+    motion blur whose shutter closes at the frame's time and weighs a moment t earlier
+    by exp(-t / tau). Nothing moves before the first frame. The waves, which a shader
+    draws, stand still in the blur.
 
     Args:
         tau_s: The lag's time constant; 0 has none.
     """
-    sc = bpy.context.scene
-    render = sc.render
-    render.use_motion_blur = tau_s > 0 and sc.frame_end > sc.frame_start
-    if not render.use_motion_blur:
+    render = bpy.context.scene.render
+    render.use_motion_blur = tau_s > 0
+    if tau_s == 0:
         return
     render.motion_blur_position = "END"
     render.motion_blur_shutter = LAG_TAUS * tau_s * render.fps / render.fps_base
     mapping = render.motion_blur_shutter_curve
     points = mapping.curves[0].points
+    # Straight lines between 17 stay within 1 % of the exponential:
+    # test_a_lagging_camera_smears_the_picture_and_not_the_labels.
     x = np.linspace(0.0, 1.0, 17)
     while len(points) < len(x):
         points.new(0.5, 0.5)
