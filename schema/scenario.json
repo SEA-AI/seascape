@@ -1414,13 +1414,40 @@
         },
         "tree_cover": {
           "title": "Tree Cover",
-          "description": "Share under forest of its ground clear of the sea's spray.",
+          "description": "Share under forest of its ground clear of the sea's spray, before its houses' clearings.",
           "default": 0.8,
           "anyOf": [
             {
               "maximum": 1.0,
               "minimum": 0.0,
               "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "houses": {
+          "title": "Houses",
+          "description": "How many stand on it, in villages by the shore; fewer where its dry, level ground runs out.",
+          "default": 0,
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
             },
             {
               "$ref": "#/$defs/Uniform"

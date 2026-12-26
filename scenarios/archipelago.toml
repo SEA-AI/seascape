@@ -26,6 +26,7 @@ depth_m = { uniform = [400.0, 1200.0] }
 height_m = { log_uniform = [8.0, 60.0] }
 tree_height_m = { uniform = [8.0, 22.0] }
 tree_cover = { uniform = [0.5, 1.0] }
+houses = { integer = [0, 400] }
 
 # Two islands and a skerry.
 [[land]]
@@ -36,6 +37,7 @@ depth_m = { uniform = [100.0, 400.0] }
 height_m = { log_uniform = [4.0, 30.0] }
 tree_height_m = { uniform = [6.0, 20.0] }
 tree_cover = { uniform = [0.3, 1.0] }
+houses = { integer = [0, 30] }
 
 [[land]]
 range_m = { log_uniform = [600.0, 3000.0] }
@@ -45,6 +47,7 @@ depth_m = { uniform = [100.0, 400.0] }
 height_m = { log_uniform = [4.0, 30.0] }
 tree_height_m = { uniform = [6.0, 20.0] }
 tree_cover = { uniform = [0.3, 1.0] }
+houses = { integer = [0, 30] }
 
 [[land]]
 range_m = { log_uniform = [300.0, 1500.0] }

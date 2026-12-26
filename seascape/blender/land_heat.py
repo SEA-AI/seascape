@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import bpy
 
-from seascape.blender.blend import Num, Operand, combine, mix_shader, node
+from seascape.blender.blend import Num, Operand, combine, mix_shader, node, spread
 from seascape.blender.heat import Heat, emission, reflecting
 from seascape.physics import thermal
 
@@ -16,6 +16,22 @@ OCCLUSION_RAYS = 4
 # deg up. A canopy's absorptance is its stand's mean, shade included, so a leaf's own
 # share is taken over this.
 CANOPY_OPEN = 0.5
+# Judgement: a stand of one age and species is some tens of metres across, and sets this
+# share of how light its trees are; the rest is each tree's own.
+STAND_PER_M = 0.02
+STAND_SHARE = 0.8
+
+
+def tree_tone(tree: bpy.types.NodeTree) -> Num:
+    """How light a tree is among its wood's, 0 to 1, near its neighbours'."""
+    planted = tree.nodes.new("ShaderNodeObjectInfo").outputs
+    stand = node(
+        tree,
+        "ShaderNodeTexNoise",
+        {"Vector": planted["Location"], "Scale": STAND_PER_M, "Detail": 2.0},
+    )
+    stands = Num(tree, spread(tree, stand.outputs["Factor"]))
+    return stands.madd(STAND_SHARE, Num(tree, planted["Random"]) * (1.0 - STAND_SHARE))
 
 
 def canopy_skin(
@@ -37,8 +53,8 @@ def canopy_skin(
     # the sun's direction is linked.
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
-    dark = 1.0 - Num(tree, tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"])
-    glow = _ranged(tree, zone, heat, name, normal, lit, dark.socket)
+    dark = 1.0 - tree_tone(tree)
+    glow = ranged(tree, zone, heat, name, normal, lit, dark.socket)
     return reflecting(tree, glow, zone.emissivity, None)
 
 
@@ -58,7 +74,7 @@ def ground_skin(
     `dark` runs from 0 on its lightest patches, which absorb least, to 1.
     """
     seen = _open_sky(tree, normal, shade_m)
-    glow = _ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
+    glow = ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
     return reflecting(tree, glow, zone.emissivity, None)
 
 
@@ -85,7 +101,7 @@ def _open_sky(
     return sky.outputs["AO"]
 
 
-def _ranged(
+def ranged(
     tree: bpy.types.NodeTree,
     zone: thermal.Zone,
     heat: Heat,

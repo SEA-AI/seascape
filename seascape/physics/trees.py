@@ -25,7 +25,7 @@ BUSH_SPACING = 0.16
 BUSHES_MAX = 1e6
 # Judgement: how much of its density undergrowth keeps past the wood of an island all
 # forest.
-BUSH_STRAY = 0.12
+BUSH_STRAY = 0.4
 # Judgement: how many different trees of each species a wood repeats. It is spring, so
 # some are bare.
 STAND: Mapping[SpeciesName, int] = {"pine": 6, "spruce": 3, "birch": 2, "bare": 1}

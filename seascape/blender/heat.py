@@ -105,6 +105,12 @@ def surroundings(scenario: Scenario) -> Heat:
     return Heat(env, scenario.sea.t_sea_k, sun)
 
 
+def sheltered(heat: Heat) -> Heat:
+    """`heat` out of the sea's wind, among trees or houses."""
+    calm = thermal.sheltered_wind_m_s(heat.env.wind_m_s)
+    return heat._replace(env=replace(heat.env, wind_m_s=calm))
+
+
 def zone_skin(
     zone_name: thermal.ZoneName,
     heat: Heat,
