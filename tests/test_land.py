@@ -991,26 +991,20 @@ def test_no_two_stands_are_as_warm(tmp_path: Path) -> None:
 @pytest.mark.parametrize("elevation_deg", [30.0, 89.0])
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_a_leaf_in_the_open_warms_past_its_stand_s_mean(
-    elevation_deg: float, tmp_path: Path
+def test_a_leaf_in_the_open_warms_by_all_the_sun_that_reaches_it(
+    elevation_deg: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It absorbs more sun than the mean leaf, and no more than reaches it."""
+    """The darkest tree's leaf gets twice its stand's mean sun, more than there is."""
+    canopy = thermal.canopy(15.0)
+    darkest = canopy.absorptance_range[1]
+    dark = replace(canopy, absorptance=darkest, absorptance_range=(darkest, darkest))
+    monkeypatch.setattr(thermal, "canopy", lambda _: dark)
     sunny = heat.surroundings(variant(sky={"sun_elevation_deg": elevation_deg}))
     leaf = land._radiating(15.0, sunny).leaf["pine"]
-    _seen(leaf, tmp_path / "a.exr", sheets=10, sky=0.0)
-    seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
-    canopy = thermal.canopy(15.0)
-    crowns = np.median(seen, axis=(0, 2)) / canopy.emissivity
+    seen = _seen(leaf, tmp_path / "a.exr", sky=0.0)[0] / dark.emissivity
     facing = math.sin(math.radians(elevation_deg))
-    darkest = canopy.absorptance_range[1]
-    mean_k, most_k = (
-        thermal.lit_temperature_k(
-            replace(canopy, absorptance=darkest), sunny.env, sun, 1.0
-        )
-        for sun in (facing, facing / darkest)
-    )
-    # Judgement: the ten trees' draws leave the darkest well past halfway.
-    assert (mean_k + most_k) / 2 < lwir.brightness_temperature(crowns.max()) < most_k
+    warmest_k = thermal.lit_temperature_k(dark, sunny.env, facing / darkest, 1.0)
+    assert lwir.brightness_temperature(seen) == pytest.approx(warmest_k, abs=0.1)
 
 
 @pytest.mark.render
@@ -1057,7 +1051,7 @@ def test_a_leaf_its_crown_hides_from_the_sun_stays_cooler(tmp_path: Path) -> Non
         _kelvin(_seen(leaf, tmp_path / "a.exr", card=card, across_m=0.5))
         for card in (None, 1.5 * sun)
     )
-    # Measured: 0.46 K, or 0.10 K were the shade that of the sky overhead.
+    # Judgement: 0.3 K, well past the 0.1 K the sky overhead's shade makes.
     assert open_k > hidden_k + 0.3
 
 

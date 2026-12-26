@@ -642,6 +642,7 @@ def temperature_table_k(
     (n_up, n_sun). The temperature is smooth in both, so a linear lookup needs no fine
     grid.
     """
-    sun_cos = np.linspace(0.0, 1.0 / zone.absorptance, n_sun)
+    most = 1.0 / zone.absorptance if zone.absorptance else 1.0
+    sun_cos = np.linspace(0.0, most, n_sun)
     up = np.linspace(-1.0, 1.0, n_up)
     return sun_cos, up, lit_temperature_k(zone, env, sun_cos[None, :], up[:, None])
