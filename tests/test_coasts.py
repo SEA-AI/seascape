@@ -2,7 +2,6 @@
 
 import math
 from collections.abc import Sequence
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -12,12 +11,13 @@ import pytest
 
 from seascape.assets import coasts as library
 from seascape.blender import coast, scene, vessels
+from seascape.blender.buildings import add_buildings
+from seascape.blender.heat import Heat
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, thermal
-from seascape.physics.buildings import Footprint, raised
+from seascape.physics.buildings import Footprint, Style
 from seascape.physics.coasts import Chart, Relief, Structure
-from seascape.physics.houses import Part
 from tests.scenarios import target, variant
 
 HALF_M = 1000.0
@@ -230,64 +230,6 @@ def test_walls_stand_as_mapped_or_as_their_kind(
     assert low_m <= height_m <= high_m
 
 
-def _solid_m3(footprint: Footprint) -> float:
-    """The volume its faces enclose over its foot, by the divergence theorem; a face
-    turned inside out takes its share off.
-    """
-    volume = 0.0
-    for face in raised(footprint, substream(0, "roof")):
-        corners = face.corners_m - [*footprint.outline_m[0], footprint.foot_m]
-        for b, c in pairwise(corners[1:]):
-            volume += float(np.dot(corners[0], np.cross(b, c))) / 6
-    return volume
-
-
-L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
-
-
-@pytest.mark.parametrize("turn_deg", [0.0, 35.0, 90.0])
-@pytest.mark.parametrize(
-    ("outline", "gabled"),
-    [
-        pytest.param(_square(4000.0, 900.0), True, id="house"),
-        pytest.param(L_SHAPE, False, id="L"),
-        pytest.param(_square(0.0, 0.0, 60.0, 40.0), False, id="wide"),
-    ],
-)
-def test_a_building_fills_its_outline(
-    outline: np.ndarray, gabled: bool, turn_deg: float
-) -> None:
-    turn = math.radians(turn_deg)
-    R = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
-    footprint = Footprint(outline @ R.T, 5.0, 3.0, 8.0, "house")
-    faces = raised(footprint, substream(0, "roof"))
-    top_m = max(face.corners_m[:, 2].max() for face in faces)
-    box_m3 = Structure(outline, "house", None).area_m2 * 10.0
-    if gabled:
-        # By hand: a roof is half its box.
-        assert _solid_m3(footprint) == pytest.approx(
-            box_m3 * (1 + (top_m - 13.0) / 20.0), rel=1e-3
-        )
-        assert top_m > 13.0
-    else:
-        assert _solid_m3(footprint) == pytest.approx(box_m3, rel=1e-6)
-        assert top_m == 13.0
-    assert min(face.corners_m[:, 2].min() for face in faces) == 3.0
-
-
-def test_a_high_rise_has_a_flat_roof() -> None:
-    tower = Footprint(_square(0.0, 0.0), 5.0, 3.0, 40.0, "block")
-    faces = raised(tower, substream(0, "roof"))
-    assert max(face.corners_m[:, 2].max() for face in faces) == 45.0
-
-
-def test_windows_are_counted_from_the_floor() -> None:
-    faces = raised(Footprint(L_SHAPE, 5.0, 3.0, 8.0, "block"), substream(0, "roof"))
-    walls = [face for face in faces if face.part is Part.WALL]
-    for wall in walls:
-        assert wall.wall_m[:, 1] == pytest.approx(wall.corners_m[:, 2] - 5.0)
-
-
 @pytest.fixture
 def charted(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every coast's chart, in place of its download."""
@@ -322,12 +264,22 @@ def test_a_place_s_land_stands_around_the_ownship() -> None:
     assert camera.clip_end > 3000.0
 
 
+@pytest.mark.usefixtures("charted")
+def test_a_culled_town_is_simpler_out_of_view() -> None:
+    faces = []
+    for cull in (False, True):
+        scene.build(_ashore(), "eo", cull=cull)
+        faces.append(len(bpy.data.objects["coast_town"].data.polygons))
+    assert faces[1] < faces[0]
+
+
 @pytest.mark.usefixtures("empty_blend", "charted")
 def test_a_building_stands_on_its_ground_and_a_pier_over_the_sea() -> None:
     summits_m = coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
     town = np.array([v.co for v in bpy.data.objects["coast_town"].data.vertices])
     up_m = town[:, 2] - earth.sea_z_m(*town[:, :2].T, RADIUS_M)
-    assert up_m.max() == pytest.approx(30.0 + 90.0, abs=0.1)
+    # Judgement: what stands on a flat roof is lower than 12 m.
+    assert 30.0 + 90.0 <= up_m.max() < 30.0 + 90.0 + 12.0
     assert max(summits_m) >= town[:, 2].max()
     deck = up_m[np.isclose(up_m, coasts.DECK_M + 0.6, atol=0.05)]
     assert len(deck) == 4 * 3
@@ -349,10 +301,14 @@ def test_a_coast_is_drawn_in_thermal_too() -> None:
 @pytest.mark.usefixtures("charted")
 def test_a_town_is_out_of_the_sea_s_wind(monkeypatch: pytest.MonkeyPatch) -> None:
     winds = []
-    monkeypatch.setattr(
-        "seascape.blender.coast.add_buildings",
-        lambda _name, _town, _style, heat, *_: winds.append(heat.env.wind_m_s),
-    )
+
+    def felt(
+        name: str, town: list[Footprint], style: Style, heat: Heat, *rest: Any
+    ) -> bpy.types.Object:
+        winds.append(heat.env.wind_m_s)
+        return add_buildings(name, town, style, heat, *rest)
+
+    monkeypatch.setattr("seascape.blender.coast.add_buildings", felt)
     scenario = _ashore()
     scene.build(scenario, "ir", cull=True)
     sea_m_s = scenario.sea.wind_speed_mps

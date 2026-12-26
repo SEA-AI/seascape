@@ -1,21 +1,39 @@
-"""The shape of a town's buildings and piers, raised from their outlines."""
+"""The shape of a town's buildings, grown from their outlines on a map.
+
+A map gives an outline and sometimes a height. The rest, its roof, its windows and what
+clutters them, is drawn from the building's own stream.
+"""
 
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from enum import IntEnum
+from itertools import pairwise
 from typing import Literal, NamedTuple
 
 import cv2
 import numpy as np
 
-from seascape.physics.houses import Part
-
 type Kind = Literal["house", "block", "shed", "church", "tower", "pier"]
+type Style = Literal["nordic", "british"]
+type Roof = Literal["flat", "gabled", "hipped", "mansard"]
+type Rgb = tuple[float, float, float]
 
-# Judgement: a gable spans no more than this, over a plan that fills its rectangle this
-# far, on walls no taller than this; anything wider, taller or more broken up is flat.
-GABLE_M = 17.0
-GABLED_WALLS_M = 18.0
-RECTANGULAR = 0.78
-PITCH_RAD = (0.45, 0.8)
+# Judgement: a storey's height.
+STOREY_M = 3.1
+# Judgement: taller than this, a town's roofs are flat.
+PITCHED_LEVELS = 6
+# Judgement: a corner that turns less, or an edge that is shorter, is mapping noise.
+TURN_SIN, EDGE_M = 0.04, 0.4
+# Judgement: a wall has windows from this length up.
+WINDOWED_M = 1.7
+# Judgement: the range a pitched roof's rise is capped in, and its eaves' overhang and
+# depth.
+RISE_M, EAVES_M, EAVES_DEEP_M = (3.8, 5.5), 0.45, 0.22
+# Judgement: how far a mansard climbs inward, the widest that fits.
+MANSARD_M = (6.0, 4.5, 3.2, 2.2, 1.4)
+# Judgement: a balcony's slab, and its rail's top over the floor.
+SLAB_M, RAIL_M = 0.2, 1.0
 
 
 class Footprint(NamedTuple):
@@ -32,71 +50,731 @@ class Footprint(NamedTuple):
     kind: Kind
 
 
-class Face(NamedTuple):
-    """Corners (N, 3) in world, anticlockwise seen from outside, and what they are of.
+class Part(IntEnum):
+    """What a face is of. Only a `WALL` has windows."""
 
-    `wall_m` (N, 2) is each corner's place on its wall: along it, and up from the floor.
+    WALL = 0
+    TRIM = 1
+    ROOF = 2
+    DECK = 3
+
+
+class Facade(NamedTuple):
+    """How a wall's windows look: the share of a bay and of a storey each spans, whether
+    shops line the street, and `seed`, 0 to 1, for the rest.
     """
 
-    part: Part
-    corners_m: np.ndarray
-    wall_m: np.ndarray
+    width: float = 0.0
+    height: float = 0.0
+    shops: bool = False
+    seed: float = 0.0
 
 
-def raised(footprint: Footprint, rng: np.random.Generator) -> list[Face]:
-    """A structure's walls and its roof or deck, gabled along its longer side where it
-    is narrow, low and near enough a rectangle.
+BLANK = Facade()
+
+
+@dataclass
+class Faces:
+    """Faces side by side, each with corners of its own, anticlockwise from outside.
+
+    `bays` holds each corner's place on its wall, in windows along and storeys up from
+    the floor, and
+    how many metres under the wall's top it is. `wear` holds how shabby each face is,
+    from 0 to 1: `worn` as it was added.
     """
-    outline = footprint.outline_m
-    origin = outline[0]
-    (middle, size, turn_deg) = cv2.minAreaRect((outline - origin).astype(np.float32))
-    long_m, short_m = max(size), min(size)
-    x, y = (outline - origin).T
-    area_m2 = float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
-    gabled = (
-        footprint.kind in ("house", "block", "shed", "church")
-        and short_m < GABLE_M
-        and footprint.height_m <= GABLED_WALLS_M
-        and area_m2 > RECTANGULAR * long_m * short_m
-    )
-    if not gabled:
-        top = footprint.ground_m + footprint.height_m
-        return [*_walls(footprint, outline), _level(outline, top)]
-    turn = math.radians(turn_deg) + (math.pi / 2 if size[1] > size[0] else 0.0)
-    along = np.array([math.cos(turn), math.sin(turn)]) * long_m / 2
-    out = np.array([-math.sin(turn), math.cos(turn)]) * short_m / 2
-    centre = origin + middle
-    plan = centre + np.array([-along - out, along - out, along + out, out - along])
-    eaves = footprint.ground_m + footprint.height_m
-    ridge = eaves + short_m / 2 * math.tan(rng.uniform(*PITCH_RAD))
-    a, b, c, d = (np.array([*corner, eaves]) for corner in plan)
-    aft, fore = (np.array([*(centre + s * along), ridge]) for s in (-1.0, 1.0))
-    roof = [[a, b, fore, aft], [c, d, aft, fore]]
-    ends = [[b, c, fore], [d, a, aft]]
-    return [
-        *_walls(footprint, plan),
-        *(_plain(Part.ROOF, corners) for corners in roof),
-        *(_plain(Part.WALL, corners) for corners in ends),
-    ]
+
+    corners: list[Sequence[float]] = field(default_factory=list)
+    bays: list[tuple[float, float, float]] = field(default_factory=list)
+    sizes: list[int] = field(default_factory=list)
+    parts: list[Part] = field(default_factory=list)
+    colours: list[Rgb] = field(default_factory=list)
+    facades: list[Facade] = field(default_factory=list)
+    wear: list[float] = field(default_factory=list)
+    worn: float = 0.0
+
+    def add(
+        self,
+        corners: Sequence[Sequence[float]],
+        part: Part,
+        rgb: Rgb,
+        bays: Sequence[tuple[float, float]] | None = None,
+        facade: Facade = BLANK,
+    ) -> None:
+        """One face, `rgb` its linear visible reflectance."""
+        self.corners.extend(corners)
+        top_m = max(corner[2] for corner in corners)
+        for (u, v), corner in zip(
+            bays or [(0.0, 0.0)] * len(corners), corners, strict=True
+        ):
+            self.bays.append((u, v, top_m - corner[2]))
+        self.wear.append(self.worn)
+        self.sizes.append(len(corners))
+        self.parts.append(part)
+        self.colours.append(rgb)
+        self.facades.append(facade)
+
+    def band(
+        self,
+        low: tuple[np.ndarray, float],
+        high: tuple[np.ndarray, float],
+        part: Part,
+        rgb: Rgb,
+    ) -> None:
+        """A strip from one ring, (N, 2) at its height, up to another."""
+        (a, za), (b, zb) = low, high
+        after = np.roll(a, -1, 0), np.roll(b, -1, 0)
+        for p, q, s, t in zip(a, after[0], after[1], b, strict=True):
+            self.add([(*p, za), (*q, za), (*s, zb), (*t, zb)], part, rgb)
+
+    def box(
+        self,
+        plan: np.ndarray,
+        z0: float,
+        z1: float,
+        rgb: Rgb,
+        top: Rgb | None = None,
+        cap: Part = Part.TRIM,
+    ) -> None:
+        """A closed box on `plan`, (N, 2)."""
+        self.band((plan, z0), (plan, z1), Part.TRIM, rgb)
+        self.add([(*p, z1) for p in plan], cap, top or rgb)
 
 
-def _walls(footprint: Footprint, plan: np.ndarray) -> list[Face]:
+class Manner(NamedTuple):
+    """How a region builds. `pitched` to `dormers` are chances."""
+
+    walls: tuple[Rgb, ...]
+    roofs: tuple[Rgb, ...]
+    pitched: float
+    hipped: float
+    balconies: float
+    dormers: float
+    pitch_rad: tuple[float, float]
+    chimney_every_m: float
+
+
+# Judgement: brick and slate, and painted timber.
+MANNERS: dict[Style, Manner] = {
+    "british": Manner(
+        walls=(
+            (0.23, 0.095, 0.065),
+            (0.2, 0.08, 0.055),
+            (0.26, 0.13, 0.09),
+            (0.28, 0.2, 0.14),
+            (0.42, 0.39, 0.34),
+            (0.5, 0.48, 0.44),
+            (0.3, 0.28, 0.25),
+        ),
+        roofs=((0.09, 0.085, 0.09), (0.12, 0.07, 0.05), (0.2, 0.085, 0.055)),
+        pitched=0.85,
+        hipped=0.2,
+        balconies=0.3,
+        dormers=0.4,
+        pitch_rad=(0.6, 0.8),
+        chimney_every_m=6.0,
+    ),
+    "nordic": Manner(
+        walls=(
+            (0.58, 0.56, 0.52),
+            (0.56, 0.55, 0.52),
+            (0.6, 0.59, 0.56),
+            (0.52, 0.47, 0.38),
+            (0.5, 0.42, 0.27),
+            (0.3, 0.1, 0.07),
+            (0.24, 0.05, 0.035),
+            (0.3, 0.31, 0.32),
+            (0.36, 0.4, 0.4),
+            (0.16, 0.15, 0.14),
+        ),
+        roofs=((0.06, 0.06, 0.065), (0.09, 0.085, 0.08), (0.17, 0.07, 0.045)),
+        pitched=0.9,
+        hipped=0.2,
+        balconies=0.4,
+        dormers=0.5,
+        pitch_rad=(0.55, 0.85),
+        chimney_every_m=12.0,
+    ),
+}
+# Judgement: sheet cladding, bitumen and gravel, brick, stone, render, planks, copper.
+CLADDING: tuple[Rgb, ...] = (
+    (0.35, 0.36, 0.36),
+    (0.24, 0.28, 0.32),
+    (0.42, 0.4, 0.34),
+    (0.28, 0.1, 0.07),
+    (0.48, 0.48, 0.46),
+)
+FELT: Rgb = (0.17, 0.165, 0.16)
+BRICK: Rgb = (0.2, 0.09, 0.065)
+STONE: Rgb = (0.3, 0.29, 0.27)
+PLASTER: Rgb = (0.55, 0.54, 0.51)
+PLANK: Rgb = (0.17, 0.16, 0.14)
+COPPER: Rgb = (0.06, 0.12, 0.1)
+RAILS: tuple[Rgb, ...] = ((0.55, 0.54, 0.52), (0.2, 0.24, 0.26), (0.3, 0.32, 0.33))
+
+
+class Box(NamedTuple):
+    """The smallest rectangle about an outline: its middle, the unit vectors along and
+    across it, and its size that way, the longer first.
+    """
+
+    middle: np.ndarray
+    along: np.ndarray
+    across: np.ndarray
+    long_m: float
+    short_m: float
+
+    def plan(self) -> np.ndarray:
+        """Its corners, (4, 2), anticlockwise from the back left."""
+        u, v = self.along * self.long_m / 2, self.across * self.short_m / 2
+        return self.middle + np.array([-u - v, u - v, u + v, -u + v])
+
+
+@dataclass(frozen=True)
+class _Design:
+    """What a building's parts agree on."""
+
+    outline: np.ndarray
+    box: Box
+    floor_m: float
+    foot_m: float
+    top_m: float
+    levels: int
+    bay_m: float
+    kind: Kind
+    manner: Manner
+    wall: Rgb
+    trim: Rgb
+    tile: Rgb
+    facade: Facade
+
+    @property
+    def storey_m(self) -> float:
+        return (self.top_m - self.floor_m) / self.levels
+
+    @property
+    def oblong(self) -> bool:
+        """Whether one ridge can span it: its box, near full, hardly leaves it."""
+        # Judgement: from four fifths full.
+        if area_m2(self.outline) < 0.8 * self.box.long_m * self.box.short_m:
+            return False
+        return keeps_to(self.outline, self.box.plan())
+
+
+def area_m2(outline: np.ndarray) -> float:
+    """Of a ring, (N, 2); negative where it runs clockwise."""
+    x, y = (outline - outline[0]).T
+    return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+
+
+def tidied(outline: np.ndarray) -> np.ndarray:
+    """`outline` without the corners that hardly turn or crowd each other."""
+    outline = outline[np.hypot(*(np.roll(outline, -1, 0) - outline).T) > 0.0]
+    while len(outline) > 4:
+        before = outline - np.roll(outline, 1, 0)
+        after = np.roll(outline, -1, 0) - outline
+        long = np.hypot(*before.T), np.hypot(*after.T)
+        cross = np.abs(before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0])
+        turn = cross / np.maximum(long[0] * long[1], 1e-9)
+        turn[np.minimum(*long) < EDGE_M] = 0.0
+        least = int(np.argmin(turn))
+        if turn[least] > TURN_SIN:
+            break
+        outline = np.delete(outline, least, 0)
+    return outline
+
+
+def boxed(outline: np.ndarray) -> Box:
+    """The smallest rectangle about `outline`, found near the origin as OpenCV takes
+    single precision.
+    """
+    near = (outline - outline[0]).astype(np.float32)
+    middle, (long_m, short_m), turn_deg = cv2.minAreaRect(near)
+    turn = math.radians(turn_deg)
+    along = np.array([math.cos(turn), math.sin(turn)])
+    across = np.array([-along[1], along[0]])
+    if long_m < short_m:
+        along, across, long_m, short_m = across, -along, short_m, long_m
+    return Box(outline[0] + middle, along, across, long_m, short_m)
+
+
+def inset(outline: np.ndarray, by_m: float) -> np.ndarray | None:
+    """`outline` with each edge moved in by `by_m`, out where negative, corner for
+    corner; None where it would fold over itself.
+    """
+    edges = np.roll(outline, -1, 0) - outline
+    long = np.hypot(*edges.T)
+    inward = np.c_[-edges[:, 1], edges[:, 0]] / long[:, None]
+    before = np.roll(inward, 1, 0)
+    miter = 1.0 + (before * inward).sum(1)
+    if (miter < 0.15).any():  # Judgement: a spike's corner would fly off.
+        return None
+    moved = outline + by_m * (before + inward) / miter[:, None]
+    if by_m <= 0.0:
+        return moved
+    kept = ((np.roll(moved, -1, 0) - moved) * edges).sum(1)
+    offset = moved[:, None] - outline[None]
+    at = np.clip((offset * edges[None]).sum(2) / long**2, 0.0, 1.0)
+    clear = np.hypot(*np.moveaxis(offset - at[..., None] * edges[None], 2, 0)).min(1)
+    # Judgement: an edge that keeps a third of itself still reads as the same edge.
+    folded = (kept < 0.3 * long**2).any() or (clear < 0.97 * by_m).any()
+    return None if folded else moved
+
+
+def within(outline: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Which of `points`, (M, 2), lie inside `outline`, (M,)."""
+    ring = (outline - outline[0]).astype(np.float32)
+    near = (points - outline[0]).tolist()
+    return np.array([cv2.pointPolygonTest(ring, at, False) > 0 for at in near])
+
+
+def keeps_to(outline: np.ndarray, plan: np.ndarray) -> bool:
+    """Whether the sides of `plan`, (N, 2), hardly leave `outline`."""
+    ring = (outline - outline[0]).astype(np.float32)
+    corners = plan - outline[0]
+    along = np.linspace(corners, np.roll(corners, -1, 0), 9).reshape(-1, 2)
+    # Judgement: a boat that keeps clear of the outline still clears this.
+    return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
+
+
+def _shade(rgb: Rgb, by: float) -> Rgb:
+    r, g, b = (min(channel * by, 0.8) for channel in rgb)
+    return (r, g, b)
+
+
+def _pick(rng: np.random.Generator, choices: Sequence[Rgb]) -> Rgb:
+    return _shade(choices[int(rng.integers(len(choices)))], rng.uniform(0.85, 1.12))
+
+
+def block(faces: Faces, footprint: Footprint) -> None:
+    """Adds a building as its walls and a flat top, enough to cast a shadow and a
+    reflection.
+    """
+    faces.worn = 0.0
+    top = footprint.ground_m + footprint.height_m
+    faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
+
+
+def grow(
+    faces: Faces, footprint: Footprint, style: Style, rng: np.random.Generator
+) -> None:
+    """Adds a building to `faces`, whole, and as shabby as it happens to be."""
+    # Judgement: no building by the sea looks new.
+    faces.worn = rng.spawn(1)[0].uniform(0.2, 1.0)
+    outline = tidied(np.asarray(footprint.outline_m, dtype=float))
+    if len(outline) < 3 or abs(area_m2(outline)) < 1.0:
+        return
+    if area_m2(outline) < 0.0:
+        outline = outline[::-1]
     foot = footprint.foot_m
     top = footprint.ground_m + footprint.height_m
-    low, high = foot - footprint.ground_m, footprint.height_m
-    faces = []
-    for a, b in zip(plan, np.roll(plan, -1, axis=0), strict=True):
-        long = math.dist(a, b)
-        corners = np.array([[*a, foot], [*b, foot], [*b, top], [*a, top]])
-        wall = np.array([[0.0, low], [long, low], [long, high], [0.0, high]])
-        faces.append(Face(Part.WALL, corners, wall))
-    return faces
+    if footprint.kind in ("tower", "pier"):
+        pier = footprint.kind == "pier"
+        rgb = _pick(rng, (PLANK if pier else STONE,))
+        faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
+        return
+    design = _design(footprint, outline, foot, top, MANNERS[style], rng)
+    if footprint.kind == "church":
+        _church(faces, design, rng)
+        return
+    roof = _roof(design, rng)
+    if roof in ("gabled", "hipped"):
+        design = _squared(design, rng)
+        _walls(faces, design, design.outline, design.floor_m, design.top_m)
+        _pitched(faces, design, roof == "hipped", rng)
+    else:
+        _walls(faces, design, outline, design.floor_m, design.top_m)
+        if roof == "flat" or not _mansard(faces, design, rng):
+            _flat(faces, design, rng)
+    many = design.kind == "block" and design.levels >= 3
+    if many and rng.random() < design.manner.balconies:
+        _balconies(faces, design, rng)
 
 
-def _level(plan: np.ndarray, up_m: float) -> Face:
-    return _plain(Part.ROOF, np.column_stack([plan, np.full(len(plan), up_m)]))
+def _levels(height_m: float) -> int:
+    return max(1, round(height_m / STOREY_M))
 
 
-def _plain(part: Part, corners: np.ndarray | list[np.ndarray]) -> Face:
-    """A face with no windows: all of it at its wall's floor."""
-    return Face(part, np.asarray(corners), np.zeros((len(corners), 2)))
+def _design(
+    footprint: Footprint,
+    outline: np.ndarray,
+    foot_m: float,
+    top_m: float,
+    manner: Manner,
+    rng: np.random.Generator,
+) -> _Design:
+    shed = footprint.kind == "shed"
+    levels = _levels(footprint.height_m)
+    width = rng.uniform(0.3, 0.5)
+    # Judgement: three in ten bigger blocks have glass most of the way along.
+    if footprint.kind == "block" and levels >= 4 and rng.random() < 0.3:
+        width = rng.uniform(0.6, 0.85)
+    facade = Facade(
+        width=width,
+        height=rng.uniform(0.42, 0.58),
+        shops=footprint.kind == "block" and rng.random() < 0.5,
+        seed=rng.random(),
+    )
+    church = footprint.kind == "church"
+    if church:
+        levels = 1
+        # Judgement: tall and narrow.
+        facade = Facade(width=0.25, height=0.7, seed=facade.seed)
+    return _Design(
+        outline=outline,
+        box=boxed(outline),
+        floor_m=footprint.ground_m,
+        foot_m=foot_m,
+        top_m=top_m,
+        levels=levels,
+        bay_m=rng.uniform(2.4, 3.6),  # Judgement: a room's width.
+        kind=footprint.kind,
+        manner=manner,
+        wall=_pick(rng, CLADDING if shed else (PLASTER,) if church else manner.walls),
+        trim=_pick(rng, (PLASTER,)),
+        tile=_pick(rng, manner.roofs),
+        facade=BLANK if shed else facade,
+    )
+
+
+def _roof(design: _Design, rng: np.random.Generator) -> Roof:
+    """What its region builds, where the outline can carry it."""
+    manner, box = design.manner, design.box
+    # Judgement: sheds are low and wide, and most have a slight gable.
+    chance = 0.75 if design.kind == "shed" else manner.pitched
+    if design.levels > PITCHED_LEVELS:
+        chance = 0.0
+    hipped = design.kind != "shed" and rng.random() < manner.hipped
+    if rng.random() >= chance:
+        return "flat"
+    # Judgement: no ridge spans more than a barn's depth.
+    deepest_m = 24.0 if design.kind == "shed" else 15.0
+    if not (design.oblong and box.short_m < deepest_m):
+        return "flat" if design.kind == "shed" else "mansard"
+    return "hipped" if hipped else "gabled"
+
+
+def _squared(design: _Design, rng: np.random.Generator) -> _Design:
+    """`design` on its box, a house's eaves lower by some of its roof."""
+    top_m = design.top_m
+    if design.kind == "house":
+        sunk = 0.15 * design.box.short_m * rng.uniform(0.5, 1.0)
+        top_m = max(top_m - sunk, min(top_m, design.floor_m + 2.3))
+    levels = _levels(top_m - design.floor_m)
+    return replace(design, outline=design.box.plan(), top_m=top_m, levels=levels)
+
+
+def _walls(
+    faces: Faces,
+    design: _Design,
+    outline: np.ndarray,
+    low_m: float,
+    high_m: float,
+    facade: Facade | None = None,
+) -> None:
+    """Walls in whole bays. From the floor they run on down to the foot, storey by
+    storey, as a slope can bare a side of them. Each wall starts at a bay of its own, so
+    no two draw the same blinds.
+    """
+    facade = facade or design.facade
+    below = design.foot_m if low_m == design.floor_m else low_m
+    levels = max(1, round((high_m - low_m) / design.storey_m))
+    storey_m = (high_m - low_m) / levels
+    v = (below - low_m) / storey_m
+    first_storey = 0 if low_m == design.floor_m else design.levels
+    for i, (a, b) in enumerate(zip(outline, np.roll(outline, -1, 0), strict=True)):
+        long_m = math.dist(a, b)
+        n = max(1, round(long_m / design.bay_m)) if long_m > WINDOWED_M else 0
+        first = 64.0 * i
+        corners = [(*a, below), (*b, below), (*b, high_m), (*a, high_m)]
+        low, high = first_storey + v, first_storey + levels
+        bays = [(first, low), (first + n, low), (first + n, high), (first, high)]
+        faces.add(corners, Part.WALL, design.wall, bays, facade)
+
+
+def _pitched(
+    faces: Faces, design: _Design, hipped: bool, rng: np.random.Generator
+) -> None:
+    """A ridge along the box, between gables or hips, on eaves that stand out."""
+    box, manner, top_m = design.box, design.manner, design.top_m
+    shed = design.kind == "shed"
+    half = box.short_m / 2
+    pitch = rng.uniform(0.15, 0.35) if shed else rng.uniform(*manner.pitch_rad)
+    slope = min(math.tan(pitch), rng.uniform(*RISE_M) / half)
+    out = min(EAVES_M, 0.06 * box.short_m)
+    ridge_m, eaves_m = top_m + half * slope, top_m - out * slope
+    under_m = eaves_m - EAVES_DEEP_M
+    back = min(half, 0.4 * box.long_m) if hipped else -out
+    ends = [box.middle + s * box.along * (box.long_m / 2 - back) for s in (-1, 1)]
+    eaves = inset(design.outline, -out)
+    assert eaves is not None, "a rectangle grows without folding"
+    for a, b, start, stop in ((0, 1, *ends), (2, 3, *ends[::-1])):
+        slope_corners = [(*eaves[a], eaves_m), (*eaves[b], eaves_m)]
+        slope_corners += [(*stop, ridge_m), (*start, ridge_m)]
+        faces.add(slope_corners, Part.ROOF, design.tile)
+        if not shed and half * slope > 1.8 and rng.random() < manner.dormers:
+            along = (eaves[b] - eaves[a]) / math.dist(eaves[a], eaves[b])
+            row = eaves[a] + along * max(back, 0.0), eaves[b] - along * max(back, 0.0)
+            _dormers(faces, design, row, eaves_m, slope, half, rng)
+    faces.band((eaves, under_m), (eaves, eaves_m), Part.TRIM, design.trim)
+    faces.band((design.outline, under_m), (eaves, under_m), Part.TRIM, design.trim)
+    for a, b, end in ((1, 2, ends[1]), (3, 0, ends[0])):
+        if hipped:
+            hip = [(*eaves[a], eaves_m), (*eaves[b], eaves_m), (*end, ridge_m)]
+            faces.add(hip, Part.ROOF, design.tile)
+        else:
+            _gable(faces, design, design.outline[[a, b]], ridge_m)
+    if not shed:
+        for _ in range(max(1, int(box.long_m // manner.chimney_every_m))):
+            along = rng.uniform(-0.5, 0.5) * (box.long_m - 2 * max(back, 0.0) - 1.0)
+            _chimney(faces, design, box.middle + box.along * along, ridge_m, rng)
+
+
+def _gable(faces: Faces, design: _Design, wall: np.ndarray, ridge_m: float) -> None:
+    """The triangle over an end `wall`, (2, 2), with a window or more in the loft."""
+    a, b = wall
+    top_m, middle = design.top_m, (a + b) / 2
+    corners = [(*a, top_m), (*b, top_m), (*middle, ridge_m)]
+    faces.add(corners, Part.TRIM, design.wall)
+    rise, wide = ridge_m - top_m, math.dist(a, b)
+    # Judgement: a loft window's bay is 2.4 m, and its head 1.9 m up.
+    n = int(wide * (1.0 - 1.9 / rise) / 2.4)
+    if design.kind in ("shed", "church") or n < 1:
+        return
+    along = (b - a) / wide
+    # Judgement: 4 cm off the wall keeps the two from sharing a plane.
+    at = middle + np.array([along[1], -along[0]]) * 0.04
+    left, right = at - along * 1.15 * n, at + along * 1.15 * n
+    low, high = top_m + 0.1, top_m + 1.9
+    corners = [(*left, low), (*right, low), (*right, high), (*left, high)]
+    loft = Facade(width=0.42, height=0.72, seed=design.facade.seed)
+    low, high = design.levels, design.levels + 1
+    bays = [(0.0, low), (n, low), (n, high), (0.0, high)]
+    faces.add(corners, Part.WALL, design.wall, bays, loft)
+
+
+def _dormers(
+    faces: Faces,
+    design: _Design,
+    row: tuple[np.ndarray, np.ndarray],
+    eaves_m: float,
+    slope: float,
+    run_m: float,
+    rng: np.random.Generator,
+) -> None:
+    """Windows that stand out of a roof along the eaves `row`, which climbs by `slope`
+    over `run_m`.
+    """
+    a, b = row
+    long_m = math.dist(a, b)
+    n = int(long_m // rng.uniform(3.4, 5.0))
+    if n < 1:
+        return
+    along = (b - a) / long_m
+    inward = np.array([-along[1], along[0]])
+    # Judgement: a dormer's place up the roof, height and half width.
+    set_m, tall_m, half = 0.7, 1.45, 0.7 * along
+    low = eaves_m + set_m * slope
+    deep = min(tall_m / slope, run_m - set_m)
+    pane = Facade(width=0.7, height=0.75, seed=design.facade.seed)
+    for k in range(n):
+        front = a + along * (k + 0.5) * long_m / n + inward * set_m
+        back = front + inward * deep
+        plan = [front - half, front + half, back + half, back - half]
+        top = low + tall_m
+        corners = [(*plan[0], low), (*plan[1], low), (*plan[1], top), (*plan[0], top)]
+        up, over = design.levels, design.levels + 1
+        bays = [(0.0, up), (1.0, up), (1.0, over), (0.0, over)]
+        faces.add(corners, Part.WALL, design.wall, bays, pane)
+        right = [(*plan[1], low), (*plan[2], top), (*plan[1], top)]
+        left = [(*plan[0], low), (*plan[0], top), (*plan[3], top)]
+        faces.add(right, Part.TRIM, design.tile)
+        faces.add(left, Part.TRIM, design.tile)
+        faces.add([(*p, top + 0.05) for p in plan], Part.ROOF, design.tile)
+
+
+def _chimney(
+    faces: Faces,
+    design: _Design,
+    at: np.ndarray,
+    roof_m: float,
+    rng: np.random.Generator,
+) -> None:
+    half = rng.uniform(0.3, 0.55)
+    box = design.box._replace(middle=at, long_m=2 * half, short_m=0.8)
+    rgb = _shade(BRICK if rng.random() < 0.7 else STONE, rng.uniform(0.7, 1.3))
+    top_m = roof_m + rng.uniform(0.8, 1.5)
+    faces.box(box.plan(), roof_m - 1.6, top_m, rgb, top=_shade(rgb, 0.3))
+
+
+def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
+    """Slopes up from every wall to a flat crown, if the outline is wide enough for one.
+    From the water it reads as a hipped roof of any shape.
+    """
+    outline, top_m = design.outline, design.top_m
+    fits = ((by_m, inset(outline, by_m)) for by_m in MANSARD_M)
+    run_m, crown = next(((r, c) for r, c in fits if c is not None), (0.0, None))
+    eaves = inset(outline, -EAVES_M)
+    if crown is None or eaves is None:
+        return False
+    slope = math.tan(rng.uniform(*design.manner.pitch_rad))
+    crown_m, eaves_m = top_m + run_m * slope, top_m - EAVES_M * slope
+    under_m = eaves_m - EAVES_DEEP_M
+    faces.band((eaves, eaves_m), (crown, crown_m), Part.ROOF, design.tile)
+    faces.band((eaves, under_m), (eaves, eaves_m), Part.TRIM, design.trim)
+    faces.band((outline, under_m), (eaves, under_m), Part.TRIM, design.trim)
+    faces.add([(*p, crown_m) for p in crown], Part.DECK, _pick(rng, (FELT,)))
+    if run_m * slope > 1.8 and rng.random() < design.manner.dormers:
+        for row in zip(eaves, np.roll(eaves, -1, 0), strict=True):
+            _dormers(faces, design, row, eaves_m, slope, run_m, rng)
+    for _ in range(1 + int(area_m2(outline) // 150)):
+        at = 0.6 * crown[rng.integers(len(crown))] + 0.4 * crown.mean(0)
+        if within(crown, at[None])[0]:
+            _chimney(faces, design, at, crown_m, rng)
+    return True
+
+
+def _flat(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """A deck behind a cornice, at times under a penthouse, and what stands on it."""
+    top_m, felt = design.top_m, _shade(FELT, rng.uniform(0.6, 1.5))
+    _cornice(faces, design, design.outline, top_m, rng)
+    deck = design.outline
+    faces.add([(*p, top_m) for p in deck], Part.DECK, felt)
+    if design.kind == "block" and design.levels >= 5 and rng.random() < 0.55:
+        upper = inset(deck, rng.uniform(1.8, 3.2))
+        if upper is not None and area_m2(upper) > 40.0:
+            glazed = Facade(width=0.7, height=0.7, seed=design.facade.seed)
+            _walls(faces, design, upper, top_m, top_m + STOREY_M, glazed)
+            deck, top_m = upper, top_m + STOREY_M
+            _cornice(faces, design, deck, top_m, rng)
+            faces.add([(*p, top_m) for p in deck], Part.DECK, felt)
+    area = area_m2(deck)
+    if area > 60.0:
+        _clutter(faces, design, deck, top_m, min(int(area / 120.0), 12), rng)
+
+
+def _cornice(
+    faces: Faces,
+    design: _Design,
+    ring: np.ndarray,
+    top_m: float,
+    rng: np.random.Generator,
+) -> None:
+    """The lip round a flat roof, which shades the wall under it."""
+    lip = inset(ring, -rng.uniform(0.12, 0.45))
+    if lip is None:
+        return
+    rgb = design.trim if rng.random() < 0.6 else design.wall
+    low, high = top_m - 0.1, top_m + rng.uniform(0.25, 0.7)
+    faces.band((ring, low), (lip, low), Part.TRIM, rgb)
+    faces.band((lip, low), (lip, high), Part.TRIM, rgb)
+    faces.band((lip, high), (ring, high), Part.TRIM, rgb)
+
+
+def _clutter(
+    faces: Faces,
+    design: _Design,
+    deck: np.ndarray,
+    top_m: float,
+    count: int,
+    rng: np.random.Generator,
+) -> None:
+    """A stair head, a mast, and `count` vents and plant boxes on a flat roof."""
+    # Judgement: each one's half sizes and height.
+    things = [((0.3, 0.8), (0.3, 0.7), (0.6, 1.9))] * count
+    if design.levels >= 3:
+        things.append(((1.3, 2.6), (1.2, 2.0), (2.2, 3.6)))
+        things.append(((0.06, 0.06), (0.06, 0.06), (3.0, 7.0)))
+    low, high = deck.min(0), deck.max(0)
+    for along, across, tall in things:
+        grey = rng.uniform(0.25, 0.55)
+        at = rng.uniform(low, high)
+        box = Box(
+            at,
+            design.box.along,
+            design.box.across,
+            2 * rng.uniform(*along),
+            2 * rng.uniform(*across),
+        )
+        if within(deck, box.plan()).all():
+            faces.box(box.plan(), top_m, top_m + rng.uniform(*tall), (grey, grey, grey))
+
+
+def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """Balconies on most long walls, one to a flat or in runs along each floor, but
+    for the lowest over the ground.
+    """
+    outline = design.outline
+    deep = rng.uniform(1.0, 1.7)
+    runs = rng.random() < 0.45
+    rail = _pick(rng, (*RAILS, design.wall))
+    every = int(rng.integers(2, 4))
+    wide = 1 if every == 2 else int(rng.integers(1, 3))
+    clear = (design.foot_m - design.floor_m) / design.storey_m
+    lowest = min(1, math.floor(clear) + 2)
+    floors = design.floor_m + design.storey_m * np.arange(lowest, design.levels)
+    for a, b in zip(outline, np.roll(outline, -1, 0), strict=True):
+        long_m = math.dist(a, b)
+        if long_m < 6.5 or rng.random() < 0.25:
+            continue
+        along = (b - a) / long_m
+        out = np.array([along[1], -along[0]]) * deep
+        n = max(1, round(long_m / design.bay_m))
+        bay = long_m / n
+        spans = [(0.6, long_m - 0.6)]
+        if not runs:
+            firsts = range(int(rng.integers(0, 2)), n, every)
+            spans = [(k * bay + 0.15, min(k + wide, n) * bay - 0.15) for k in firsts]
+        for start, stop in spans:
+            left, right = a + along * start, a + along * stop
+            plan = np.array([left, left + out, right + out, right])
+            for floor in floors:
+                _balcony(faces, plan, float(floor), design.trim, rail)
+
+
+def _balcony(
+    faces: Faces, plan: np.ndarray, floor_m: float, slab: Rgb, rail: Rgb
+) -> None:
+    low = floor_m - SLAB_M
+    faces.add([(*p, low) for p in plan[::-1]], Part.TRIM, slab)
+    for a, b in pairwise(plan):
+        for z0, z1, rgb in ((low, floor_m, slab), (floor_m, floor_m + RAIL_M, rail)):
+            faces.add([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], Part.TRIM, rgb)
+
+
+def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """A steep nave with a spire inside one end; on a cross or another plan that no one
+    ridge spans, a mansard with the spire over its middle where the plan has room.
+    """
+    box, top_m = design.box, design.top_m
+    # Judgement: a tower's width of its nave's, and its walls' and spire's height of
+    # that width.
+    side = min(0.45 * box.short_m, 8.0)
+    belfry_m = top_m + 1.5 * side
+    at = box.middle
+    if design.oblong:
+        # Judgement: 30 cm proud of the end wall.
+        at = box.middle - box.along * ((box.long_m - side) / 2 + 0.3)
+        design = replace(design, outline=box.plan())
+        _nave(faces, design)
+    else:
+        _walls(faces, design, design.outline, design.floor_m, top_m)
+        if not _mansard(faces, design, rng):
+            _flat(faces, design, rng)
+    tower = box._replace(middle=at, long_m=side, short_m=side).plan()
+    if not keeps_to(design.outline, tower):
+        return
+    faces.band((tower, design.foot_m), (tower, belfry_m), Part.TRIM, design.wall)
+    tip = at + 0.05 * (tower - at)
+    faces.band((tower, belfry_m), (tip, belfry_m + 2.4 * side), Part.ROOF, COPPER)
+
+
+def _nave(faces: Faces, design: _Design) -> None:
+    box, top_m, ring = design.box, design.top_m, design.outline
+    _walls(faces, design, ring, design.floor_m, top_m)
+    ridge_m = top_m + 0.55 * box.short_m
+    ends = [box.middle + s * box.along * box.long_m / 2 for s in (-1, 1)]
+    for a, b, start, stop in ((0, 1, *ends), (2, 3, *ends[::-1])):
+        corners = [(*ring[a], top_m), (*ring[b], top_m), (*stop, ridge_m)]
+        faces.add([*corners, (*start, ridge_m)], Part.ROOF, design.tile)
+    for a, b in ((1, 2), (3, 0)):
+        _gable(faces, design, ring[[a, b]], ridge_m)

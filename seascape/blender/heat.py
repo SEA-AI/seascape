@@ -275,6 +275,7 @@ def reflecting(
     emission: bpy.types.NodeSocket,
     emissivity: float,
     zone_name: str | None,
+    normal: bpy.types.NodeSocket | None = None,
 ) -> bpy.types.NodeSocket:
     """An emission weighted by its emissivity, the rest a white reflection: the Mix
     Shader already weights it by 1 - eps, so a grey would absorb part of it twice.
@@ -286,6 +287,7 @@ def reflecting(
             rest is what it reflects.
         zone_name: A zone of `SPECULAR_ZONES` reflects as a sharp mirror; any other,
             or None, scatters.
+        normal: The way a mirror faces, in world; the surface's own by default.
     """
     white = (1.0, 1.0, 1.0, 1.0)
     if zone_name in SPECULAR_ZONES:
@@ -295,6 +297,8 @@ def reflecting(
             {"Color": white, "Roughness": 0.0},
             distribution="GGX",
         )
+        if normal is not None:
+            tree.links.new(normal, scatter.inputs["Normal"])
     else:
         scatter = node(tree, "ShaderNodeBsdfDiffuse", {"Color": white})
     return mix_shader(tree, emissivity, scatter.outputs["BSDF"], emission)

@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from seascape.physics import earth, terrain
-from seascape.physics.buildings import Footprint, Kind
+from seascape.physics.buildings import Footprint, Kind, area_m2
 
 # Judgement: a town's quay and streets show at this, as a boulder's width does.
 CELL_M = 8.0
@@ -28,9 +28,8 @@ QUAY_M = 2.6
 RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
 # Judgement: a town is where this share of the ground this many cells about is built on.
 TOWN, TOWN_CELLS = 0.3, 9
-# Judgement: a storey, and walls where the map gives none: a house's two storeys, a
-# small shed's, a large one's, a block's two to four, a church's and a tower's.
-STOREY_M = 3.1
+# Judgement: walls where the map gives none: a house's two storeys, a small
+# shed's, a large one's, a block's two to four, a church's and a tower's.
 WALLS_M: dict[Kind, tuple[float, float]] = {
     "house": (4.5, 6.5),
     "block": (5.5, 11.0),
@@ -65,8 +64,7 @@ class Structure(NamedTuple):
     @property
     def area_m2(self) -> float:
         """The area of its plan."""
-        x, y = (self.outline_m - self.outline_m[0]).T
-        return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+        return area_m2(self.outline_m)
 
 
 class Relief(NamedTuple):

@@ -11,7 +11,7 @@ from seascape.physics import thermal
 # Judgement: at 64 samples a pixel, 4 rays halve the grain 1 leaves in a half-shaded
 # ground, and 8 take only another fifth.
 OCCLUSION_RAYS = 4
-# How open `_open_sky` finds a stand's leaves on average, which
+# How open `open_sky` finds a stand's leaves on average, which
 # test_shade_leaves_a_stand_as_warm_on_the_whole pins.
 CANOPY_OPEN = 0.5
 # Judgement: a stand of one age and species is some tens of metres across, and sets this
@@ -51,7 +51,7 @@ def canopy_skin(
     on the socket.
     """
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
-    lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
+    lit = Num(tree, open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
     dark = 1.0 - tree_tone(tree)
     glow = ranged(tree, zone, heat, name, normal, lit, dark.socket)
     return reflecting(tree, glow, zone.emissivity, None)
@@ -72,7 +72,7 @@ def ground_skin(
 
     `dark` runs from 0 on its lightest patches, which absorb least, to 1.
     """
-    seen = _open_sky(tree, normal, shade_m)
+    seen = open_sky(tree, normal, shade_m)
     glow = ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
     return reflecting(tree, glow, zone.emissivity, None)
 
@@ -85,7 +85,7 @@ def bark_skin(
     return reflecting(tree, glow, zone.emissivity, None)
 
 
-def _open_sky(
+def open_sky(
     tree: bpy.types.NodeTree, towards: bpy.types.NodeSocket, reach_m: float
 ) -> bpy.types.NodeSocket:
     """The share of the half of the sky about `towards`, a world direction, that nothing

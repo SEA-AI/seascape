@@ -4,13 +4,13 @@ import tomllib
 from functools import cache
 from importlib import resources
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 from pydantic import Field
 
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
+from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
 
 LIBRARY = resources.files("seascape.assets") / "coasts.toml"
@@ -26,8 +26,6 @@ TERRAIN_CREDIT = (
     "WorldDEM-30. © ESA WorldCover project 2021 / Contains modified Copernicus "
     "Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0"
 )
-
-type Style = Literal["nordic", "british"]
 
 
 class Coast(FrozenModel):

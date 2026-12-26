@@ -1,37 +1,67 @@
-"""A town as one mesh, painted in EO and at its heat balance in LWIR."""
+"""A town's buildings as one mesh, and what their walls, windows and roofs look like."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import NamedTuple
 
 import bpy
 import numpy as np
 
-from seascape.assets.coasts import Style
-from seascape.blender.blend import Num, attribute, mix_shader, node, separate
-from seascape.blender.heat import Heat
-from seascape.blender.houses import PANE, ROOFS, WALLS, Finish, surface
-from seascape.physics.buildings import Footprint, raised
-from seascape.physics.coasts import STOREY_M
-from seascape.physics.houses import (
-    SILL_M,
-    WINDOW_M,
-    WINDOW_SPACING_M,
-    Part,
+from seascape.blender.blend import (
+    Num,
+    Operand,
+    attribute,
+    clamped,
+    combine,
+    mix_shader,
+    node,
+    separate,
+    spread,
+    vector,
 )
+from seascape.blender.heat import Heat, emission, reflecting
+from seascape.blender.land_heat import ranged
+from seascape.blender.rigs import View, boxes_framed
+from seascape.physics import lwir, thermal
+from seascape.physics.buildings import Faces, Footprint, Part, Style, block, grow
 
-# Judgement: red and yellow brick, soot-dark brick, and painted render.
-BRICK = (
-    Finish((0.2, 0.08, 0.055), "wood_composite", 0.65),
-    Finish((0.18, 0.12, 0.09), "wood_composite", 0.75),
-    Finish((0.34, 0.29, 0.22), "wood_composite", 0.55),
-    Finish((0.5, 0.48, 0.44), "paint_superstructure", 0.35),
-)
-TOWN: Mapping[Style, tuple[Finish, ...]] = {"nordic": WALLS, "british": BRICK}
-# Judgement: clad sheds, pale concrete, and weathered planks or stone.
-SHED = Finish((0.36, 0.37, 0.37), "paint_superstructure", 0.5)
-TOWER = Finish((0.5, 0.49, 0.46), "paint_superstructure", 0.4)
-DECK = Finish((0.17, 0.16, 0.14), "wood_composite", 0.7)
-WALL_UV = "wall_m"
-GRIME = "grime"
+WALLS: dict[Style, thermal.Zone] = {
+    "british": thermal.BRICK,
+    "nordic": thermal.TIMBER,
+}
+RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
+# Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
+# damp walls and on old roofs.
+SOOT = (0.4, 0.36, 0.3)
+BARE = (0.24, 0.22, 0.19)
+ALGAE = (0.12, 0.115, 0.085)
+MOSS = (0.1, 0.1, 0.06)
+# Judgement: a balcony or eaves further than this shades no wall.
+SHADE_M = 4.0
+# Judgement: twice the most a pane's unit normal shifts per axis, so no two mirror one
+# spot.
+LEAN = 0.05
+# Judgement: the share of windows that stand open.
+OPEN_SHARE = 0.015
+
+
+class _Window(NamedTuple):
+    """Where on its wall a point falls, as masks, in storeys `above` the floor and in
+    metres `below_m` the top; draws from 0 to 1 of its bay, and of
+    its house; and its pane's normal.
+    """
+
+    pane: Num
+    frame: Num
+    blind: Num
+    reveal: Num
+    drip: Num
+    above: Num
+    below_m: Num
+    cloth: Num
+    room: Num
+    house: Num
+    lean: bpy.types.NodeSocket
 
 
 def add_buildings(
@@ -40,84 +70,308 @@ def add_buildings(
     style: Style,
     heat: Heat | None,
     rng: np.random.Generator,
+    views: Sequence[View] | None = None,
 ) -> bpy.types.Object:
     """Every structure of `footprints`, in one object.
 
     Args:
         name: The object's.
         footprints: Where each stands.
-        style: What its houses look like.
+        style: How its region builds.
         heat: The LWIR build's surroundings; None in EO.
-        rng: Its draws: each one's roof, finish and grime.
+        rng: Spawns a stream for each, so drawing one plain changes no other.
+        views: Draw plain blocks outside these; None draws every building whole.
     """
-    finishes = TOWN[style]
-    slots = [(f, True) for f in finishes]
-    slots += [(f, False) for f in (*ROOFS, SHED, TOWER, DECK)]
-    slot_of = {slot: i for i, slot in enumerate(slots)}
-    parts, materials, grime = [], [], []
-    for footprint in footprints:
-        faces = raised(footprint, rng)
-        house = finishes[rng.integers(len(finishes))], True
-        roof = ROOFS[rng.integers(len(ROOFS))], False
-        plain = {"shed": SHED, "tower": TOWER, "pier": DECK}.get(footprint.kind)
-        wall = house if plain is None else (plain, False)
-        roof = (DECK, False) if footprint.kind == "pier" else roof
-        materials += [slot_of[roof if f.part is Part.ROOF else wall] for f in faces]
-        grime += [rng.random()] * len(faces)
-        parts += faces
-    mesh = _joined(name, [f.corners_m for f in parts])
-    uv = mesh.uv_layers.new(name=WALL_UV)
-    uv.data.foreach_set("uv", np.concatenate([f.wall_m for f in parts]).ravel())
-    mesh.attributes.new(GRIME, "FLOAT", "FACE").data.foreach_set("value", grime)
-    for finish, windowed in slots:
-        mesh.materials.append(_material(finish, heat, windowed))
-    mesh.polygons.foreach_set("material_index", np.array(materials, np.int32))
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    return obj
+    faces = Faces()
+    plain = np.zeros(len(footprints), dtype=bool)
+    if views is not None and footprints:
+        plain = ~_seen(footprints, views)
+    streams = rng.spawn(len(footprints))
+    for footprint, own, bare in zip(footprints, streams, plain, strict=True):
+        if bare:
+            block(faces, footprint)
+        else:
+            grow(faces, footprint, style, own)
+    return raised(name, faces, style, heat)
 
 
-def _joined(name: str, faces: Sequence[np.ndarray]) -> bpy.types.Mesh:
-    """A mesh of `faces`, each its corners (N, 3), sharing none."""
-    corners = np.concatenate(faces)
-    sides = np.array([len(face) for face in faces])
+def raised(
+    name: str, faces: Faces, style: Style, heat: Heat | None
+) -> bpy.types.Object:
+    """`faces` as one object, in the band's materials."""
+    mesh = _mesh(name, faces)
+    for part in Part:
+        mesh.materials.append(_skin(part, WALLS[style], heat))
+    made = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(made)
+    return made
+
+
+def _seen(footprints: Sequence[Footprint], views: Sequence[View]) -> np.ndarray:
+    """Which stand between the sides of any view's frame, (N,)."""
+    low = np.array([(*f.outline_m.min(0), f.foot_m) for f in footprints])
+    high = np.array(
+        [(*f.outline_m.max(0), f.ground_m + f.height_m) for f in footprints]
+    )
+    # Judgement: no balcony, eaves or spire stands out more.
+    low -= np.array([8.0, 8.0, 0.0])
+    high += np.array([8.0, 8.0, 32.0])
+    seen = [boxes_framed(view, low, high) for view in views]
+    return np.any(seen, axis=0)
+
+
+def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
+    corners = np.array(faces.corners, np.float32).reshape(-1, 3)
+    sizes = np.array(faces.sizes, np.int32)
     mesh = bpy.data.meshes.new(name)
     mesh.vertices.add(len(corners))
     mesh.vertices.foreach_set("co", corners.ravel())
     mesh.loops.add(len(corners))
     mesh.loops.foreach_set("vertex_index", np.arange(len(corners), dtype=np.int32))
-    mesh.polygons.add(len(faces))
-    starts = np.cumsum(sides) - sides
-    mesh.polygons.foreach_set("loop_start", starts.astype(np.int32))
+    mesh.polygons.add(len(sizes))
+    mesh.polygons.foreach_set("loop_start", np.cumsum(sizes) - sizes)
+    mesh.polygons.foreach_set("material_index", np.array(faces.parts, np.int32))
+    bays = np.array(faces.bays, np.float32)
+    looks = np.array(faces.facades, np.float32).reshape(-1, 4)
+    colours = np.array(faces.colours, np.float32)
+    for key, values in ((RGB, colours), (GLAZED, looks[:, [0, 1, 3]])):
+        made = mesh.attributes.new(key, "FLOAT_VECTOR", "FACE")
+        made.data.foreach_set("vector", values.ravel())
+    for key, values in ((SHOPS, looks[:, 2]), (WEAR, np.array(faces.wear, "f4"))):
+        made = mesh.attributes.new(key, "FLOAT", "FACE")
+        made.data.foreach_set("value", values)
+    made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "POINT")
+    made.data.foreach_set("vector", bays.ravel())
     mesh.update(calc_edges=True)
     return mesh
 
 
-def _material(finish: Finish, heat: Heat | None, windowed: bool) -> bpy.types.Material:
-    material = bpy.data.materials.new("building")
+def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Material:
+    material = bpy.data.materials.new(f"building_{part.name.lower()}")
     tree = material.node_tree
     tree.nodes.clear()
-    own = attribute(tree, GRIME).outputs["Factor"]
-    skin = surface(tree, finish, heat, own)
-    if windowed:
-        skin = mix_shader(tree, _windows(tree), skin, surface(tree, PANE, heat, own))
+    rgb = attribute(tree, RGB).outputs["Color"]
+    window = _window(tree) if part is Part.WALL else None
+    colour = _aged(tree, part, rgb, window)
+    if heat is None:
+        skin = _painted(tree, colour, window)
+    else:
+        skin = _radiating(tree, part, wall, colour, window, heat)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 
 
-def _windows(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
-    """1 in a window, one row to a storey, from the ground floor up."""
-    place = node(tree, "ShaderNodeUVMap", uv_map=WALL_UV).outputs["UV"]
-    along, up, _ = separate(tree, place)
-    wide, tall = WINDOW_M
-    pier = (WINDOW_SPACING_M - wide) / 2
-    column = Num(tree, along) / WINDOW_SPACING_M
-    storey = Num(tree, up) / STOREY_M
-    across, height = column.op("FRACT"), storey.op("FRACT")
-    inside = (
-        across.op("GREATER_THAN", pier / WINDOW_SPACING_M)
-        * across.op("LESS_THAN", (pier + wide) / WINDOW_SPACING_M)
-        * height.op("GREATER_THAN", SILL_M / STOREY_M)
-        * height.op("LESS_THAN", (SILL_M + tall) / STOREY_M)
+def _aged(
+    tree: bpy.types.NodeTree,
+    part: Part,
+    rgb: bpy.types.NodeSocket,
+    window: _Window | None,
+) -> bpy.types.NodeSocket:
+    """The colour that weather leaves of `rgb`, on some buildings more than on others.
+    Rain draws dirt down a wall, so its noise is fine across and long down.
+
+    Judgement: every share and size here is set by hand to what tells an old harbour
+    front from a new one some hundreds of metres off.
+    """
+    worn = Num(tree, attribute(tree, WEAR).outputs["Factor"])
+    at = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    faded = _noise(tree, at, 0.12)
+    tone = 1.0 - faded * worn * 0.5
+    colour = vector(tree, "SCALE", rgb, tone)
+    blotches = _noise(tree, at, 0.45)
+    if part in (Part.ROOF, Part.DECK):
+        colour = _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
+        grown = _over(tree, _noise(tree, at, 0.3), 1.0 - worn * 0.55)
+        return _mixed(tree, grown * 0.8, colour, MOSS)
+    x, y, z = separate(tree, at)
+    runs = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.08).socket), 0.6)
+    if window is None:
+        return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
+    peeled = _over(tree, blotches, 1.0 - worn * worn * 0.45)
+    colour = _mixed(tree, peeled * 0.85, colour, BARE)
+    under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
+    dirt = runs * runs * (under_eaves * 0.7 + 0.7) + window.drip
+    dirt = Num(tree, clamped(tree, dirt * worn * 1.2))
+    colour = _mixed(tree, dirt, colour, _sooty(tree, rgb))
+    damp = _over(tree, blotches - window.above * 1.4, 0.0) * worn * 0.9
+    return _mixed(tree, damp, colour, ALGAE)
+
+
+def _sooty(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
+    return vector(tree, "MULTIPLY", rgb, SOOT)
+
+
+def _over(tree: bpy.types.NodeTree, x: Num, edge: Operand) -> Num:
+    """0 up to `edge`, and 1 from a soft step past it."""
+    return Num(tree, clamped(tree, (x - edge) * 6.0))
+
+
+def _noise(tree: bpy.types.NodeTree, at: bpy.types.NodeSocket, per_m: float) -> Num:
+    """From 0 to 1."""
+    made = node(
+        tree, "ShaderNodeTexNoise", {"Vector": at, "Scale": per_m, "Detail": 3.0}
     )
-    return (inside * Num(tree, up).op("GREATER_THAN", 0.0)).socket
+    return Num(tree, spread(tree, made.outputs["Factor"]))
+
+
+def _draws(tree: bpy.types.NodeTree, *seeds: Num) -> bpy.types.NodeSocket:
+    """Three draws from 0 to 1 that change with any of three `seeds`."""
+    at = combine(tree, *(seed.socket for seed in seeds))
+    made = node(tree, "ShaderNodeTexWhiteNoise", {"Vector": at}, noise_dimensions="3D")
+    return made.outputs["Color"]
+
+
+def _between(x: Num, low: Operand, high: Operand) -> Num:
+    return x.op("GREATER_THAN", low) * x.op("LESS_THAN", high)
+
+
+def _window(tree: bpy.types.NodeTree) -> _Window:
+    """The windows of a wall, one in each bay of each storey.
+
+    Judgement: every share here is of a bay about 3 m wide and a storey about 3 m tall,
+    set by hand to the frames and blinds of a common sash or casement.
+    """
+    bay = attribute(tree, BAYS).outputs["Vector"]
+    u, v, below_m = (Num(tree, s) for s in separate(tree, bay))
+    glazed = separate(tree, attribute(tree, GLAZED).outputs["Vector"])
+    wide, tall, house = (Num(tree, s) for s in glazed)
+    shops = Num(tree, attribute(tree, SHOPS).outputs["Factor"])
+    column, floor = u.op("FLOOR"), v.op("FLOOR")
+    across, up = (u - column - 0.5).op("ABSOLUTE"), v - floor
+    drawn = _draws(tree, column + house * 911.0, floor + house * 577.0, house * 131.0)
+    first, second, third = (Num(tree, s) for s in separate(tree, drawn))
+    stair = _draws(tree, column + house * 313.0, house * 71.0, house)
+    narrow = Num(tree, separate(tree, stair)[0]).op("LESS_THAN", 0.16)
+    street = _between(v, 0.0, 1.0) * shops
+    upstairs = 1.0 - street
+    has_any = wide.op("GREATER_THAN", 0.0)
+
+    wide = wide * (1.0 - narrow * 0.45)
+    wide = wide + street * (0.82 - wide)
+    tall = tall + street * (0.68 - tall)
+    sill = (0.93 - tall) * 0.62 * upstairs + street * 0.05
+    head = sill + tall
+    level = _between(up, sill, head) * has_any
+    opening = across.op("LESS_THAN", wide * 0.5) * level
+    rim = (wide * 0.5 - across).op("MINIMUM", up - sill).op("MINIMUM", head - up)
+    mullion = across.op("LESS_THAN", 0.013) * (1.0 - narrow)
+    on_frame = rim.op("LESS_THAN", 0.028).op("MAXIMUM", mullion)
+    drawn_down = (first - 0.5).op("MAXIMUM", 0.0) * 1.7
+    blind = (head - up).op("LESS_THAN", tall * drawn_down) * upstairs
+    under = sill - up
+    drip = _between(across, wide * 0.36, wide * 0.6) * _between(under, 0.0, 0.33)
+    return _Window(
+        pane=opening * (1.0 - on_frame),
+        frame=opening * on_frame,
+        blind=blind,
+        reveal=((head - up) * 7.0).op("MINIMUM", 1.0).op("MAXIMUM", 0.3),
+        drip=drip * (1.0 - under * 3.0) * has_any,
+        above=v,
+        below_m=below_m,
+        cloth=second,
+        room=third,
+        house=house,
+        lean=_leaning(tree, drawn),
+    )
+
+
+def _leaning(
+    tree: bpy.types.NodeTree, drawn: bpy.types.NodeSocket
+) -> bpy.types.NodeSocket:
+    """The wall's normal, tilted a little by a pane's own draws."""
+    normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    centred = vector(tree, "SUBTRACT", drawn, (0.5, 0.5, 0.5))
+    off = vector(tree, "MULTIPLY", centred, (LEAN, LEAN, LEAN))
+    return vector(tree, "NORMALIZE", vector(tree, "ADD", normal, off))
+
+
+def _mixed(
+    tree: bpy.types.NodeTree,
+    share: Num,
+    first: bpy.types.NodeSocket | tuple[float, float, float],
+    second: bpy.types.NodeSocket | tuple[float, float, float],
+) -> bpy.types.NodeSocket:
+    """A colour `share` of the way from `first` to `second`."""
+    made = node(
+        tree,
+        "ShaderNodeMix",
+        {"Factor": share.socket, "A": first, "B": second},
+        data_type="VECTOR",
+    )
+    return made.outputs["Result"]
+
+
+def _painted(
+    tree: bpy.types.NodeTree,
+    colour: bpy.types.NodeSocket,
+    window: _Window | None,
+) -> bpy.types.NodeSocket:
+    """The skin in EO: matte, but for the panes, which show a dim room, a curtain or a
+    blind behind what they mirror.
+    """
+    if window is None:
+        return node(tree, "ShaderNodeBsdfDiffuse", {"Color": colour}).outputs["BSDF"]
+    # Judgement: white frames on most houses, dark on the rest.
+    dark = window.house.op("GREATER_THAN", 0.75)
+    frame = _mixed(tree, dark, (0.5, 0.49, 0.46), (0.1, 0.09, 0.08))
+    colour = _mixed(tree, window.frame, colour, frame)
+    matte = node(tree, "ShaderNodeBsdfDiffuse", {"Color": colour}).outputs["BSDF"]
+    # Judgement: from an unlit room to a pale curtain, and white to beige blinds.
+    room = _mixed(
+        tree, window.room * window.room, (0.012, 0.014, 0.016), (0.13, 0.115, 0.095)
+    )
+    cloth = _mixed(tree, window.cloth, (0.5, 0.48, 0.43), (0.27, 0.25, 0.22))
+    behind = _mixed(tree, window.blind, room, cloth)
+    behind = _mixed(tree, window.reveal, (0.0, 0.0, 0.0), behind)
+    pane = node(
+        tree,
+        "ShaderNodeBsdfPrincipled",
+        {"Base Color": behind, "Roughness": 0.12, "Normal": window.lean},
+    )
+    return mix_shader(tree, window.pane.socket, matte, pane.outputs["BSDF"])
+
+
+def _radiating(
+    tree: bpy.types.NodeTree,
+    part: Part,
+    wall: thermal.Zone,
+    colour: bpy.types.NodeSocket,
+    window: _Window | None,
+    heat: Heat,
+) -> bpy.types.NodeSocket:
+    """The skin in LWIR. A face absorbs what it doesn't reflect in EO, so a pale wall
+    runs cooler than a dark one.
+
+    Judgement: the visible reflectance stands for the whole sun's.
+    """
+    sheet = part in (Part.ROOF, Part.DECK)
+    zone = thermal.ZONES["deck"] if sheet else wall
+    low, high = thermal.PAINT_ABSORPTANCE
+    zone = replace(zone, absorptance_range=(low, high))
+    pale = Num(tree, node(tree, "ShaderNodeRGBToBW", {"Color": colour}).outputs["Val"])
+    share = clamped(tree, (1.0 - pale - low) / (high - low))
+    normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    lit = 1.0 if sheet else _lit(tree, heat)
+    glow = ranged(tree, zone, heat, f"building_{part.name}", normal, lit, share)
+    skin = reflecting(tree, glow, zone.emissivity, None)
+    if window is None:
+        return skin
+    glass = thermal.DOUBLE_GLAZING
+    shining = emission(tree, glass, heat, "building_pane", lit=lit)
+    pane = reflecting(tree, shining, glass.emissivity, "glass", window.lean)
+    indoors = lwir.band_radiance(heat.env.interior_k("cabin"))
+    room = node(tree, "ShaderNodeEmission", {"Strength": indoors})
+    stands_open = window.room.op("LESS_THAN", OPEN_SHARE)
+    pane = mix_shader(tree, stands_open.socket, pane, room.outputs["Emission"])
+    return mix_shader(tree, window.pane.socket, skin, pane)
+
+
+def _lit(tree: bpy.types.NodeTree, heat: Heat) -> Num:
+    """1 where a wall sees the sun, 0 in the shadow of the eaves or a balcony."""
+    ray = {
+        "Position": tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"],
+        "Direction": combine(tree, *(heat.sun or (0.0, 0.0, 1.0))),
+        "Length": SHADE_M,
+    }
+    hit = node(tree, "ShaderNodeRaycast", ray).outputs["Is Hit"]
+    return 1.0 - Num(tree, hit)
