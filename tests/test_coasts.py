@@ -11,9 +11,12 @@ import pytest
 
 from seascape.assets import coasts as library
 from seascape.blender import coast, scene, vessels
+from seascape.blender.buildings import add_buildings
+from seascape.blender.heat import Heat
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, thermal
+from seascape.physics.buildings import Footprint, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from tests.scenarios import target, variant
 
@@ -255,10 +258,14 @@ def test_a_coast_is_drawn_in_thermal_too() -> None:
 @pytest.mark.usefixtures("charted")
 def test_a_town_is_out_of_the_sea_s_wind(monkeypatch: pytest.MonkeyPatch) -> None:
     winds = []
-    monkeypatch.setattr(
-        "seascape.blender.coast.add_buildings",
-        lambda _name, _town, _style, heat, *_: winds.append(heat.env.wind_m_s),
-    )
+
+    def felt(
+        name: str, town: list[Footprint], style: Style, heat: Heat, *rest: Any
+    ) -> bpy.types.Object:
+        winds.append(heat.env.wind_m_s)
+        return add_buildings(name, town, style, heat, *rest)
+
+    monkeypatch.setattr("seascape.blender.coast.add_buildings", felt)
     scenario = _ashore()
     scene.build(scenario, "ir", cull=True)
     sea_m_s = scenario.sea.wind_speed_mps
