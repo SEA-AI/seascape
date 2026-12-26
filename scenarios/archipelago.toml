@@ -6,6 +6,7 @@ extends = "randomized.toml"
 [rigs.bow]
 # Judgement: a small ferry's or a leisure boat's roof.
 height_m = { uniform = [2.0, 8.0] }
+cameras.ir.agc = { preset = "clahe" }
 
 [sea]
 # Judgement: sheltered water.

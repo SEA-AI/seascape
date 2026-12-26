@@ -1,4 +1,5 @@
-"""The shape of an island: a dome whose shore and hills are eroded by fractal noise.
+"""The shape of an island, a dome whose shore and hills are eroded by fractal noise, and
+of its boulders.
 
 Turcotte, Fractals and Chaos in Geology and Geophysics, 2nd ed., Cambridge, 1997, ch. 7:
 the power of a topographic profile falls as wavenumber^-2, Brownian noise. An isotropic
@@ -12,12 +13,20 @@ CELL_M = 5.0
 # Judgement: deep enough that no wave's trough shows the edge of the ground.
 SEABED_M = 5.0
 # Judgement: how high the sea's spray keeps trees off the rock.
-SPRAY_M = 1.5
+SPRAY_M = 0.8
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
 # Visible reflectance, linear RGB, darkest and lightest. Judgement: weathered granite,
-# up to a quarter.
-ROCK_RGB = ((0.09, 0.09, 0.085, 1.0), (0.27, 0.25, 0.23, 1.0))
+# and last year's grass and moss.
+ROCK_RGB = ((0.08, 0.083, 0.08, 1.0), (0.24, 0.24, 0.232, 1.0))
+FLOOR_RGB = ((0.04, 0.045, 0.018, 1.0), (0.15, 0.15, 0.055, 1.0))
+# Judgement: boulders, m across, and the closest two.
+BOULDER_M = (0.3, 2.2)
+BOULDER_SPACING_M = 2.5
+# Judgement: the share of the places for a boulder on bare rock that hold one.
+BOULDER_COVER = 0.5
+# Judgement: how many splits shape a boulder.
+SPLITS = 14
 # Judgement: the share of its height noise can take off an island, under 1. More breaks
 # it into skerries; less leaves the bare dome.
 EROSION = 0.8
@@ -92,14 +101,39 @@ def offshore_m(p_land: np.ndarray, width_m: float, depth_m: float) -> float:
 
 
 def wooded(up_m: np.ndarray, cover: float, rng: np.random.Generator) -> np.ndarray:
-    """Which cells (N - 1, M - 1) of an `island`'s heights (N, M) stand under forest:
-    stands and clearings over `cover` of the cells clear of the spray.
+    """Which samples of an `island`'s heights (N, M) stand under forest: stands and
+    clearings over `cover` of those clear of the spray.
     """
     stands = fractal(up_m.shape, CELL_M, STAND_M, rng)
-    corners = np.lib.stride_tricks.sliding_window_view(up_m, (2, 2))
-    inland = (corners > SPRAY_M).all(axis=(2, 3))
-    stands = np.lib.stride_tricks.sliding_window_view(stands, (2, 2)).mean(axis=(2, 3))
+    inland = up_m > SPRAY_M
     order = np.argsort(np.where(inland, stands, np.inf), axis=None)
     under = np.zeros(inland.size, dtype=bool)
     under[order[: round(cover * inland.sum())]] = True
     return under.reshape(inland.shape)
+
+
+def quads(n: int, m: int) -> np.ndarray:
+    """The faces (F, 4) between the points of an (n, m) grid laid out row by row."""
+    corner = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
+    return corner[:, None] + np.array([0, m, m + 1, 1])
+
+
+def boulder(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """A rock 1 m across at its widest, a ball split along planes: points (N, 3) and
+    quads (F, 4).
+    """
+    down = np.linspace(0.0, np.pi, 17)[:, None]
+    turn = np.linspace(0.0, 2.0 * np.pi, 33)
+    ways = np.stack(
+        np.broadcast_arrays(
+            np.sin(down) * np.cos(turn), np.sin(down) * np.sin(turn), np.cos(down)
+        ),
+        axis=-1,
+    )
+    normals = rng.standard_normal((SPLITS, 3))
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    # Judgement: a split takes at most half the ball's radius, less from its top.
+    distance = rng.uniform(0.5, 1.0, SPLITS)
+    past = np.max(ways @ (normals * [1.0, 1.0, 0.8]).T / distance, axis=-1)
+    points = (ways / np.maximum(past, 1.0)[..., None]).reshape(-1, 3)
+    return points / np.ptp(points, axis=0).max(), quads(len(down), len(turn))

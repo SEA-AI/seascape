@@ -9,13 +9,14 @@ import numpy as np
 import pytest
 from mathutils import Matrix
 
-from seascape.blender import blend, land, scene, vessels
+from seascape.blender import blend, faces, heat, land, scene, vessels
 from seascape.config import Band, Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal, trees
 from tests.scenarios import variant
 
 RADIUS_M = earth.earth_radius_m(variant().sea.refraction_k)
+SUNNY = heat.surroundings(variant(sky={"sun_elevation_deg": 50.0}))
 
 
 def _coast(**land: float) -> Land:
@@ -52,6 +53,36 @@ def test_noise_never_takes_the_whole_summit(monkeypatch: pytest.MonkeyPatch) -> 
     _, _, up = terrain.island(100.0, 100.0, 25.0, np.random.default_rng(0))
     middle = tuple(size // 2 for size in up.shape)
     assert up[middle] > 0.0
+
+
+def test_a_flat_clump_is_lit_from_above_and_below() -> None:
+    flat = trees.SPECIES["pine"]._replace(flat=0.2)
+    tree = trees.grow(flat, np.random.default_rng(0))
+    leaves = tree.faces[tree.leafy, 0]
+    # Judgement: a ball's normals stand half upright.
+    assert np.abs(tree.normals[leaves, 2]).mean() > 0.6
+
+
+def test_branches_carry_leaves_as_wide_as_the_crown() -> None:
+    kind = trees.SPECIES["pine"]
+    tree = trees.grow(kind, np.random.default_rng(0))
+    limbs, leaves = (
+        np.linalg.norm(tree.points[np.unique(tree.faces[side]), :2], axis=1)
+        for side in (~tree.leafy, tree.leafy)
+    )
+    # Judgement: a branch reaches up to 1.25 times the outline, and as much again on
+    # the side the tree leans.
+    assert 0.8 * kind.crown < limbs.max() < 1.25**2 * kind.crown
+    assert 0.8 * kind.crown < np.quantile(leaves, 0.98) < 1.25**2 * kind.crown
+    assert tree.points[:, 2].max() == pytest.approx(1.0)
+
+
+def test_every_boulder_splits_its_own_way() -> None:
+    rng = np.random.default_rng(0)
+    (one, faces), (other, _) = terrain.boulder(rng), terrain.boulder(rng)
+    assert np.ptp(one, axis=0).max() == pytest.approx(1.0)
+    assert faces.max() == len(one) - 1
+    assert not np.allclose(one, other)
 
 
 @pytest.mark.parametrize("turn_deg", [10.0, 60.0, 100.0, 170.0, 260.0, 345.0])
@@ -165,6 +196,15 @@ def _instances() -> list[tuple[bpy.types.Object, Matrix]]:
     ]
 
 
+def _wooded(name: str, found: list[tuple[bpy.types.Object, Matrix]]) -> np.ndarray:
+    """1 for each of `found` that stands nearest a wooded vertex of island `name`."""
+    mesh, corners = _corners(name)
+    forest = faces.floats(mesh.attributes["forest"].data, "value", len(corners))
+    at = np.array([m.translation for _, m in found])
+    near = [np.argmin(np.linalg.norm(corners[:, :2] - p[:2], axis=1)) for p in at]
+    return forest[near]
+
+
 def _corners(name: str) -> tuple[bpy.types.Mesh, np.ndarray]:
     mesh = bpy.data.objects[name].data
     return mesh, np.array([v.co for v in mesh.vertices])
@@ -193,26 +233,28 @@ def test_every_seed_and_island_draws_its_own_shape() -> None:
 
 
 def test_every_seed_plants_its_own_trees() -> None:
-    """On ground of one shape, so only the planting differs."""
-    planted = set()
+    seeds = set()
     for seed in (0, 1):
         scene.build(variant(seed=seed, land=[_coast()]), "eo")
-        island = bpy.data.objects["land_0"].modifiers["forest"].node_group
-        scatter = next(
-            n
-            for n in island.nodes
+        planting = bpy.data.objects["land_0"].modifiers["planting"].node_group
+        seeds |= {
+            n.inputs["Seed"].default_value
+            for n in planting.nodes
             if n.bl_idname == "GeometryNodeDistributePointsOnFaces"
-        )
-        planted.add(scatter.inputs["Seed"].default_value)
-    assert len(planted) == 2
+        }
+    trees_bushes_and_boulders = 3
+    assert len(seeds) == 2 * trees_bushes_and_boulders
+
+
+SKINS = ("ground", "stone", "leaf", "bark")
 
 
 @pytest.mark.parametrize("band", ["eo", "ir"])
 def test_land_is_seen_through_the_haze(band: Band) -> None:
     built = scene.build(variant(land=[_coast()]), band)
     assert built.cameras
-    skins = [m for m in bpy.data.materials if m.name.startswith(("rock", "foliage"))]
-    assert len(skins) == 2
+    skins = [m for m in bpy.data.materials if m.name.startswith(SKINS)]
+    assert {m.name.split("_")[0] for m in skins} == set(SKINS)
     for skin in skins:
         (surface,) = skin.node_tree.get_output_node("CYCLES").inputs["Surface"].links
         assert surface.from_node.name == "haze", skin.name
@@ -221,11 +263,18 @@ def test_land_is_seen_through_the_haze(band: Band) -> None:
 def test_each_island_s_canopy_settles_by_its_own_trees() -> None:
     forests = [_coast(tree_height_m=h) for h in (5.0, 40.0)]
     scene.build(variant(land=forests), "ir")
+    leaves = {
+        slot.material
+        for i in (0, 1)
+        for tree in bpy.data.collections[f"trees_{i}"].objects
+        for slot in tree.material_slots
+        if slot.material.name.startswith("leaf")
+    }
     tables = {
         bytes(np.float32(n.image.pixels[:]))
-        for i in (0, 1)
-        for n in bpy.data.materials[f"foliage_{i}"].node_tree.nodes
-        if n.bl_idname == "ShaderNodeTexImage" and n.image.name.startswith("foliage")
+        for leaf in leaves
+        for n in leaf.node_tree.nodes
+        if n.bl_idname == "ShaderNodeTexImage" and n.image.name.startswith("canopy")
     }
     assert len(tables) == 2
 
@@ -249,44 +298,100 @@ class TestWoodedCoast:
         land = _coast(range_m=1500.0, bearing_deg=5.0, width_m=4000.0, tree_cover=0.7)
         return scene.build(variant(land=[land]), "eo")
 
+    @staticmethod
+    def standing(kind: str) -> list[tuple[bpy.types.Object, Matrix]]:
+        return [(o, m) for o, m in _instances() if o.name.startswith(kind)]
+
     def test_forest_covers_its_share_of_the_ground_above_the_spray(self) -> None:
         mesh, corners = _corners("land_0")
         up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
-        found = [
-            (p.material_index == land.WOODED_SLOT, up[list(p.vertices)].min())
-            for p in mesh.polygons
-        ]
-        wooded, low_m = map(np.array, zip(*found, strict=True))
-        inland = low_m > terrain.SPRAY_M
-        assert not wooded[~inland].any()
-        assert wooded[inland].mean() == pytest.approx(0.7, abs=0.01)
+        forest = faces.floats(mesh.attributes["forest"].data, "value", len(up))
+        inland = up > terrain.SPRAY_M
+        assert not forest[~inland].any()
+        assert forest[inland].mean() == pytest.approx(0.7, abs=0.01)
 
-    def test_trees_stand_upright_on_dry_land(self) -> None:
-        trees = _instances()
-        roots = np.array([m.translation for _, m in trees])
+    # Judgement: undergrowth strays a little past the wood, whose edge lies between a
+    # vertex and the next. Strewn evenly, 0.7 would stand in it.
+    @pytest.mark.parametrize(("kind", "share"), [("trees", 0.85), ("bushes", 0.8)])
+    def test_the_wood_stands_in_the_forest(self, kind: str, share: float) -> None:
+        found = self.standing(kind)
+        assert len(found) > 1000
+        assert _wooded("land_0", found[::10]).mean() > share
+
+    def test_boulders_lie_clear_of_the_wood(self) -> None:
+        found = self.standing("boulders")
+        assert len(found) > 100
+        assert _wooded("land_0", found[::10]).mean() < 0.2
+
+    def test_a_wood_mixes_its_species(self) -> None:
+        found = Counter(
+            o.name.split("_")[2].split(".")[0] for o, _ in self.standing("trees")
+        )
+        assert set(found) == set(trees.STAND)
+        assert found.most_common(1)[0][0] == "pine"
+
+    def test_trees_stand_nearly_upright_on_dry_land(self) -> None:
+        found = self.standing("trees")
+        roots = np.array([m.translation for _, m in found])
         up = roots[:, 2] - [earth.sea_z_m(x, y, RADIUS_M) for x, y, _ in roots]
-        lean = [m.to_3x3().normalized().col[2].z for _, m in trees]
-        assert up.min() > 0.0
-        assert lean == pytest.approx(np.ones(len(trees)), abs=1e-5)
+        lean = [m.to_3x3().normalized().col[2].z for _, m in found]
+        assert up.min() > terrain.SPRAY_M
+        assert min(lean) > 0.998
 
     def test_trees_keep_apart(self) -> None:
-        roots = np.array([m.translation for _, m in _instances()])
+        roots = np.array([m.translation for _, m in self.standing("trees")])
         apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
         # Tolerance: float32's rounding at 1.5 km.
         assert apart.min() >= trees.SPACING * 15.0 - 0.01
 
     def test_trees_are_of_every_height_a_mixed_stand_has(self) -> None:
-        tall = np.array([m.to_scale().z for _, m in _instances()]) / 15.0
-        # Tolerance: the mean of thousands, uniform within 40% of it, scatters under 1%.
+        tall = np.array([m.to_scale().z for _, m in self.standing("trees")]) / 15.0
+        # Tolerance: the mean of thousands, uniform within 45% of it, scatters under 1%.
         assert tall.mean() == pytest.approx(1.0, rel=0.02)
         assert (tall.min(), tall.max()) == pytest.approx(trees.SPREAD, abs=0.02)
 
-    def test_trees_are_no_target(self) -> None:
+    def test_a_tree_s_leaves_are_leaf_and_its_limbs_bark(self) -> None:
+        pine = next(o for o, _ in self.standing("trees_0_pine"))
+        drawn = Counter(
+            pine.material_slots[f.material_index].material.name
+            for f in pine.data.polygons
+        )
+        assert drawn["leaf_pine"] == trees.SPECIES["pine"].leaves
+        assert drawn["bark_pine"] == len(pine.data.polygons) - drawn["leaf_pine"]
+
+    def test_a_tree_s_leaves_are_lit_from_outside(self) -> None:
+        pine = next(o for o, _ in self.standing("trees_0_pine")).data
+        leaves = [f for f in pine.polygons if f.material_index][::50]
+        lit = np.array([pine.corner_normals[f.loop_start].vector.xy for f in leaves])
+        out = np.array([f.center.xy for f in leaves])
+        # Judgement: by its faces' own normals, half would.
+        assert ((out * lit).sum(axis=1) > 0.0).mean() > 0.75
+
+    def test_what_stands_on_land_is_no_target(self) -> None:
         assert {obj.pass_index for obj, _ in _instances()} == {0}
 
 
+def test_a_bare_skerry_carries_boulders_no_wider_than_theirs() -> None:
+    scene.build(variant(land=[_coast(tree_cover=0.0)]), "eo")
+    found = _instances()
+    assert len(found) > 100
+    across = [max(o.dimensions) * m.to_scale().x for o, m in found]
+    assert max(across) <= terrain.BOULDER_M[1] * (1 + 1e-5)
+
+
+def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
+    size = {"width_m": 3000.0, "depth_m": 1000.0, "tree_height_m": 5.0}
+    ahead, astern = (
+        _coast(**size, bearing_deg=b, tree_cover=1.0) for b in (0.0, 180.0)
+    )
+    scene.build(variant(land=[ahead, astern]), "eo")
+    bushes = sum(o.name.startswith("bushes") for o, _ in _instances())
+    # Measured: on ground this eroded, one place in four holds one.
+    assert 0 < bushes < trees.BUSHES_MAX / 3
+
+
 def test_the_labelled_horizon_lies_behind_the_land() -> None:
-    """The ridge is high and wide enough to hide the line whatever its noise."""
+    """The ridge, or a boulder on it, hides the line whatever its noise."""
     ridge = _coast(width_m=8000.0, depth_m=800.0, height_m=60.0, tree_cover=0.0)
     coast = scene.build(variant(land=[ridge]), "eo")
     mount = variant().band_mounts("eo")[0]
@@ -300,7 +405,9 @@ def test_the_labelled_horizon_lies_behind_the_land() -> None:
         toward = T_world_camera[:3, :3] @ ray
         hit, *_, obj, _ = sc.ray_cast(depsgraph, T_world_camera[:3, 3], toward)
         hits.add(obj.name if hit else None)
-    assert hits == {"land_0"}
+    assert hits
+    assert "sea" not in hits
+    assert None not in hits
 
 
 def test_sailing_onto_land_is_refused() -> None:
@@ -350,3 +457,113 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     assert forest_k == pytest.approx(air_k, abs=4.5)
     # Judgement: past the noise of a median over 576 pixels.
     assert rock_k > forest_k + 1.0
+
+
+def _seen(
+    material: bpy.types.Material,
+    path: Path,
+    forest: float = 0.0,
+    height_m: float = 5.0,
+    camera_m: float = 10.0,
+    roof_m: float | None = None,
+) -> np.ndarray:
+    """The median pixel (3,) of a level sheet of `material`, `forest` and `height_m`
+    all over, under a white sky, from `camera_m` over it or, negative, under.
+    """
+    for left in list(bpy.data.objects):
+        bpy.data.objects.remove(left)
+    sc = bpy.context.scene
+    sc.render.engine, sc.cycles.samples = "CYCLES", 16
+    sc.render.resolution_x = sc.render.resolution_y = 24
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    sc.world = bpy.data.worlds.new("white")
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1,) * 4
+    bpy.ops.mesh.primitive_plane_add(size=60.0)
+    sheet = bpy.context.object.data
+    for name, value in ((land.FOREST, forest), (land.HEIGHT, height_m)):
+        sheet.attributes.new(name, "FLOAT", "POINT").data.foreach_set(
+            "value", [value] * len(sheet.vertices)
+        )
+    sheet.materials.append(material)
+    if roof_m is not None:
+        bpy.ops.mesh.primitive_plane_add(size=80.0, location=(0.0, 0.0, roof_m))
+    turn = 0.0 if camera_m > 0.0 else math.pi
+    bpy.ops.object.camera_add(location=(0.0, 0.0, camera_m), rotation=(turn, 0.0, 0.0))
+    sc.camera = bpy.context.object
+    sc.camera.data.type, sc.camera.data.ortho_scale = "ORTHO", 40.0
+    sc.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    return np.median(blend.read(path)[..., :3].reshape(-1, 3), axis=0)
+
+
+def _kelvin(pixel: np.ndarray) -> float:
+    return float(lwir.brightness_temperature(pixel[0]))
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
+    ground = land._painted().ground
+    floor, rock = (_seen(ground, tmp_path / "a.exr", forest=f) for f in (1.0, 0.0))
+    assert floor[1] > 1.5 * floor[2]
+    assert rock[1] < 1.1 * rock[2]
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_rock_the_sea_splashes_is_dark(tmp_path: Path) -> None:
+    ground = land._painted().ground
+    wet, dry = (_seen(ground, tmp_path / "a.exr", height_m=h) for h in (0.0, 5.0))
+    # Judgement: more than the belt's share where its edge strays.
+    assert 0.2 < wet[1] / dry[1] < 0.6
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_leaf_is_lit_the_way_it_faces_from_either_side(tmp_path: Path) -> None:
+    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+    above, below = (
+        _kelvin(_seen(leaf, tmp_path / "a.exr", camera_m=z)) for z in (10.0, -10.0)
+    )
+    assert below == pytest.approx(above, abs=0.05)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_bark_stays_cooler_than_the_sunny_leaf(tmp_path: Path) -> None:
+    look = land._radiating(15.0, SUNNY)
+    leaf, bark = (
+        _kelvin(_seen(skin["pine"], tmp_path / "a.exr"))
+        for skin in (look.leaf, look.bark)
+    )
+    assert leaf > bark + 0.5
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
+    look = land._radiating(15.0, SUNNY)
+    open_k, shaded_k = (
+        _kelvin(_seen(look.stone, tmp_path / "a.exr", camera_m=3.0, roof_m=z))
+        for z in (None, 5.0)
+    )
+    # Judgement: past the noise of a median over 576 pixels.
+    assert open_k > shaded_k + 3.0
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -> None:
+    low_k, tall_k = (
+        _kelvin(
+            _seen(
+                land._radiating(tall_m, SUNNY).stone,
+                tmp_path / "a.exr",
+                camera_m=3.0,
+                roof_m=20.0,
+            )
+        )
+        for tall_m in (5.0, 15.0)
+    )
+    # Judgement: past the noise of a median over 576 pixels.
+    assert low_k > tall_k + 1.0

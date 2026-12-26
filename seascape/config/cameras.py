@@ -5,7 +5,9 @@ from typing import Annotated, Literal, NamedTuple, get_args
 
 import numpy as np
 from pydantic import (
+    Discriminator,
     Field,
+    Tag,
     model_validator,
 )
 
@@ -115,8 +117,8 @@ class Microbolometer(Model):
 class Agc(Model):
     """FLIR's AGC: one equalisation, with or without its information-based mode, and
     a share of linear ramp. Defaults are a Boson+'s factory settings, Product
-    Datasheet 102-2013-45 Rev 100 §6.8; the presets in `presets/agc` are FLIR's for its
-    Boson-based M364C LR.
+    Datasheet 102-2013-45 Rev 100 §6.8; the presets in `presets/agc`, but
+    `clahe`, are FLIR's for its Boson-based M364C LR.
     """
 
     # §6.8.1, AGC Mode.
@@ -193,6 +195,28 @@ class Agc(Model):
     )
 
 
+class Clahe(Model):
+    """Contrast-limited adaptive histogram equalisation (Zuiderveld, Graphics Gems IV,
+    1994, ch. VIII.5) of the raw counts. Each tile takes its own curve, so a temperature
+    is not one grey over the frame.
+    """
+
+    kind: Literal["clahe"] = Field(description="In place of FLIR's AGC.")
+
+
+def _toning(value: object) -> str:
+    """FLIR's takes no `kind`."""
+    if isinstance(value, dict):
+        return "clahe" if "kind" in value else "flir"
+    return "clahe" if isinstance(value, Clahe) else "flir"
+
+
+type Toning = Annotated[
+    Annotated[Agc, Tag("flir")] | Annotated[Clahe, Tag("clahe")],
+    Discriminator(_toning),
+]
+
+
 class Processing(Model):
     """The camera's ISP. All but exposure_ev and tone need a sensor."""
 
@@ -264,7 +288,7 @@ class Camera(Model):
     lens: Lens = Field(default_factory=Lens)
     processing: Processing = Field(default_factory=Processing)
     microbolometer: Microbolometer = Field(default_factory=Microbolometer)
-    agc: Agc = Field(
+    agc: Toning = Field(
         default_factory=Agc,
         description="How an ir jpg, and the montage, panorama and video of an ir "
         "png, turn temperature into grey.",

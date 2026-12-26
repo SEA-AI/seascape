@@ -23,6 +23,7 @@ from seascape.config import (
     Microbolometer,
     Processing,
     Sensor,
+    Toning,
 )
 from seascape.model import Model
 from seascape.outputs.calibration import (
@@ -82,7 +83,7 @@ class Image(Model):
     lens: Lens | None = None
     processing: Processing | None = None
     microbolometer: Microbolometer | None = None
-    agc: Agc | None = None
+    agc: Toning | None = None
 
 
 class Category(Model):
@@ -710,7 +711,7 @@ def _fisheye_horizon(
     return found
 
 
-def agcs(folder: Path) -> dict[str, Agc]:
+def agcs(folder: Path) -> dict[str, Toning]:
     """Each camera's AGC, by name, as its thermal frames record it, the default for a
     camera with none, or for every camera in a folder without labels. A merged set is
     refused.
@@ -718,7 +719,7 @@ def agcs(folder: Path) -> dict[str, Agc]:
     Args:
         folder: One seed's render output, whose labels record each frame's AGC.
     """
-    found: dict[str, Agc] = defaultdict(Agc)
+    found: dict[str, Toning] = defaultdict(Agc)
     path = folder / FILENAME
     if not path.exists():
         return found

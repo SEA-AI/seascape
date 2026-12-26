@@ -203,6 +203,37 @@ def clamped(tree: bpy.types.NodeTree, x: Operand) -> bpy.types.NodeSocket:
     return out
 
 
+def ramp(
+    tree: bpy.types.NodeTree,
+    x: Operand,
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> bpy.types.NodeSocket:
+    """The line from `start` to `end`, each an x and its value, held level past both."""
+    made = node(
+        tree,
+        "ShaderNodeMapRange",
+        {
+            "Value": x,
+            "From Min": start[0],
+            "From Max": end[0],
+            "To Min": start[1],
+            "To Max": end[1],
+        },
+        data_type="FLOAT",
+        clamp=True,
+    )
+    return made.outputs["Result"]
+
+
+def spread(tree: bpy.types.NodeTree, noise: Operand) -> bpy.types.NodeSocket:
+    """A fractal noise's Factor stretched over 0 to 1.
+
+    Judgement: it keeps mostly between 0.35 and 0.65.
+    """
+    return ramp(tree, noise, (0.35, 0.0), (0.65, 1.0))
+
+
 @dataclass(frozen=True, slots=True)
 class Num:
     """A Math node's output; `a * b + c` makes the nodes in Python's evaluation order.

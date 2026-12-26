@@ -379,7 +379,7 @@ class Land(Model):
         # FAO, Global Forest Resources Assessment 2020: a forest's trees pass 5 m.
         ge=5.0,
         le=60.0,
-        description="Mean height of its conifers.",
+        description="Mean height of its trees.",
     )
     tree_cover: float = Field(
         default=0.8,
@@ -391,8 +391,12 @@ class Land(Model):
     @property
     def tree_places(self) -> float:
         """The places for trees in its forest, were none of it eroded."""
-        area_m2 = math.pi / 4 * self.width_m * self.depth_m
-        return self.tree_cover * area_m2 / (trees.SPACING * self.tree_height_m) ** 2
+        return self.forest_m2 / (trees.SPACING * self.tree_height_m) ** 2
+
+    @property
+    def forest_m2(self) -> float:
+        """The most its forest can cover, were none of it eroded."""
+        return self.tree_cover * math.pi / 4 * self.width_m * self.depth_m
 
     @property
     def centre_m(self) -> tuple[float, float]:
