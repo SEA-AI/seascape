@@ -32,13 +32,13 @@ class Lens(ABC):
     framed: ClassVar[bool]
 
     def __init__(self, scene: Scene) -> None:
+        """Puts the far clip plane, which cuts in silence, past the sea's edge."""
         sc = bpy.context.scene
         self.camera = bpy.data.objects.new(self.view, bpy.data.cameras.new(self.view))
         self._optics(self.camera.data)
         sc.collection.objects.link(self.camera)
         self.camera.data.sensor_fit = "HORIZONTAL"
         self.camera.data.clip_start = 1.0
-        # The far clip plane cuts in silence: past the sea's edge, from either camera.
         self.camera.data.clip_end = 2.0 * scene.reach_m
         sc.frame_set(0)
         hulls_deg = [

@@ -31,8 +31,6 @@ def pytest_collection_modifyitems(
     if shard is None:
         return
     index, count = shard
-    # Round robin in collection order: a test's parametrisations, which tend to cost
-    # alike, land on different shards.
     dropped = [i for n, i in enumerate(items) if n % count != index - 1]
     config.hook.pytest_deselected(items=dropped)
     items[:] = items[index - 1 :: count]
@@ -53,7 +51,7 @@ def skinned() -> bpy.types.Object:
     bpy.ops.object.mode_set(mode="EDIT")
     rig.data.edit_bones.new("bone").tail = (0.0, 0.0, 1.0)
     bpy.ops.object.mode_set(mode="OBJECT")
-    rig.pose.bones["bone"].location = (0.0, 5.0, 0.0)  # bone y is world -z
+    rig.pose.bones["bone"].location = (0.0, 5.0, 0.0)
     mesh = bpy.data.meshes.new("skinned")
     mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
     part = bpy.data.objects.new("skinned", mesh)

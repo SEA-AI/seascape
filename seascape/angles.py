@@ -8,7 +8,7 @@ from typing import overload
 import numpy as np
 import numpy.typing as npt
 
-# A +X right, +Y ahead, +Z up frame's axes as OpenCV's: +X right, +Y down, +Z ahead.
+# By hand: from +X right, +Y ahead, +Z up to OpenCV's +X right, +Y down, +Z ahead.
 TO_CV = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 
@@ -47,7 +47,8 @@ def bearing_deg(
     east: float | np.ndarray, north: float | np.ndarray
 ) -> float | np.ndarray:
     """The compass bearing towards points `east` and `north`, in (-180, 180]."""
-    # + 0.0 turns an east of -0.0 into 0.0, which atan2 would read as -180 due south.
+    # By hand: + 0.0 turns an east of -0.0 into 0.0, which atan2 would read as -180 due
+    # south.
     bearing = np.degrees(np.arctan2(east + 0.0, north))
     return float(bearing) if np.ndim(bearing) == 0 else bearing
 
@@ -91,7 +92,6 @@ def pitch_to_deg(ray: np.ndarray, elevation_deg: float) -> float:
         ValueError: No pitch reaches it, or the ray faces aft of the beam.
     """
     _, y, z = ray
-    # Past the beam a pitch lowers the ray, and asin's branch no longer holds.
     if y <= 0.0:
         raise ValueError("a ray facing aft of the beam has no pitch")
     sine = math.sin(math.radians(elevation_deg)) / math.hypot(y, z)

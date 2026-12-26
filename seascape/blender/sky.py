@@ -35,17 +35,21 @@ from seascape.physics.colour import LUMINANCE
 # Judgement: nearer than a lens is to anything it sees.
 HAZE_NEAR_M = 0.1
 
-# Judgement.
+# Judgement: 2048 texels round the horizon.
 THERMAL_SKY_PX = 2048
 
-# The Astronomical Almanac: the sun's mean semi-diameter is 16 arcminutes.
+# IAU 2015 Resolution B3's solar radius, 6.957e8 m, at 1 au: a semi-diameter of 16
+# arcminutes.
 SUN_DIAMETER_DEG = 32.0 / 60.0
 
 
 def add_world(sky: Sky, band: Band) -> bpy.types.World:
-    """The world `band` sees."""
+    """The world `band` sees.
+
+    With a nonzero `sun_threshold`, EEVEE turns world light above it into a sun a mirror
+    cannot see.
+    """
     world = bpy.data.worlds.new("sky")
-    # Nonzero, EEVEE turns world light above it into a sun a mirror cannot see.
     world.sun_threshold = 0.0
     tree = world.node_tree
     if band == "ir":
@@ -71,11 +75,8 @@ def add_world(sky: Sky, band: Band) -> bpy.types.World:
         tree.links.new(node.outputs["Color"], background)
         return world
     clear = _clear_eo(tree, sky, world, ray)
-    # The sun's disc alone: the sky with it less the sky without.
     disc = vector(tree, "SUBTRACT", node.outputs["Color"], clear)
     kept = value(tree, "fog_sun", sky.sun_transmittance)
-    # aerosol.sun_transmittance, as the sun moves.
-    # Numerics: the floor keeps the beam depth finite with the sun on the horizon.
     drive(
         kept,
         "default_value",
@@ -90,6 +91,9 @@ def add_world(sky: Sky, band: Band) -> bpy.types.World:
 
 
 def _add_hidden_sun(sky: Sky) -> None:
+    """The sun a photo's cloud hides, shown to camera rays, from which Blender hides a
+    new Sun.
+    """
     assert sky.sun_diffuse_fraction is not None
     assert sky.sun_elevation_deg is not None
     diffuse = sky.photo.diffuse_irradiance
@@ -99,15 +103,9 @@ def _add_hidden_sun(sky: Sky) -> None:
     )
     light = bpy.data.lights.new("sun", "SUN")
     light.angle = math.radians(SUN_DIAMETER_DEG)
-    # Measured: a Sun's strength is its irradiance across the beam, in the units the
-    # world's radiance integrates to.
-    # Limitation: the diffuse light is the unmisted photo's, and the beam fog takes is
-    # not given back as diffuse light, as LWIR gives it.
     light.energy = beam * sky.sun_transmittance
     sun = bpy.data.objects.new("sun", light)
-    # Blender hides a new Sun from camera rays. Shown, it is the beam through the cloud.
     sun.visible_camera = True
-    # A Sun shines down its -Z.
     sun.rotation_euler = Vector(sky.sun_vector).to_track_quat("Z", "Y").to_euler()
     bpy.context.scene.collection.objects.link(sun)
 
@@ -131,7 +129,6 @@ def _fogged_photo(
     colour = _photo(tree, sky, direction)
     horizon = _photo(tree, sky, _horizon(tree, direction))
     misted = _misted(tree, sky, colour, horizon)
-    # The mist keeps 1 - fog_weight of the disc.
     extra = sun_kept - (1.0 - sky.fog_weight)
     floor = sky.photo.sun_floor
     if floor is None or not extra:
@@ -152,11 +149,13 @@ def _clear_eo(
     world: bpy.types.World,
     direction: bpy.types.NodeSocket,
 ) -> bpy.types.NodeSocket:
-    """The Sky Texture without its sun disc in `direction`, its sun the world's."""
+    """The Sky Texture without its sun disc in `direction`, its sun the world's.
+
+    The sun disc disables the Vector input, and a link to it is then ignored.
+    """
     node = _sky_texture(tree, sky)
     for prop in SUN:
         drive(node, prop, "sky", world, sky=f'["{prop}"]')
-    # The sun disc disables the Vector input, and a link to it is then ignored.
     node.sun_disc = False
     tree.links.new(direction, node.inputs["Vector"])
     return node.outputs["Color"]
@@ -237,15 +236,16 @@ def _turned(
 
 
 def _sky_texture(tree: bpy.types.NodeTree, sky: Sky) -> bpy.types.Node:
+    """Haze is `aerosol_density`: `turbidity` is silently ignored by the scattering
+    models.
+    """
     assert sky.sun_elevation_deg is not None
     # Its aerosol stays at Blender's default: more darkens its horizon, where maritime
     # aerosol, nearly non-absorbing and grey across the visible (Hess et al. 1998),
     # whitens it. `visibility_km` hazes what is in front of it.
     texture = tree.nodes.new("ShaderNodeTexSky")
-    # `turbidity` belongs to Preetham and Hosek-Wilkie and is silently ignored here.
     texture.sky_type = "MULTIPLE_SCATTERING"
     texture.sun_elevation = math.radians(sky.sun_elevation_deg)
-    # An azimuth, clockwise from +Y, though Blender calls it a rotation.
     texture.sun_rotation = math.radians(sky.sun_bearing_deg)
     return texture
 
@@ -266,11 +266,9 @@ def add_haze(sky: Sky, band: Band, far_m: float) -> None:
             "Shader", in_out=in_out, socket_type="NodeSocketShader"
         )
     geometry = group.nodes.new("ShaderNodeNewGeometry")
-    # Incoming points back at the camera.
     ahead = vector(
         group, "SCALE", geometry.outputs["Incoming"], -1.0, name="haze_ahead"
     )
-    # Below the horizon the sky is the ground's, not the air's.
     horizon = vector(group, "MAXIMUM", ahead, (-1.0, -1.0, 0.0), name="haze_horizon")
     airlight = node(group, "ShaderNodeEmission", name="haze_airlight")
     group.links.new(_sky_ahead(group, sky, band, horizon), airlight.inputs["Color"])
@@ -290,6 +288,9 @@ def haze(material: bpy.types.Material) -> None:
     """Put the build's haze between a material's surface and its output. `build` does
     it for every material it makes; one made after is seen through clear air.
 
+    Not a light, though the airlight emits: each light sample would run the whole shader
+    for what the rays that hit it already bring back.
+
     Args:
         material: Hazed once; a second call changes nothing.
     """
@@ -301,7 +302,6 @@ def haze(material: bpy.types.Material) -> None:
     if output is None or not output.inputs["Surface"].links:
         return
     surface = output.inputs["Surface"].links[0].from_node
-    # Twice would haze it twice.
     if getattr(surface, "node_tree", None) == group:
         return
     wrapper = node(tree, "ShaderNodeGroup", name="haze", node_tree=group)
@@ -309,8 +309,6 @@ def haze(material: bpy.types.Material) -> None:
         output.inputs["Surface"].links[0].from_socket, wrapper.inputs["Shader"]
     )
     tree.links.new(wrapper.outputs["Shader"], output.inputs["Surface"])
-    # The airlight emits, and in LWIR so does every surface. As a light, each sample
-    # runs the whole shader for light the rays that hit it already bring back.
     material.cycles.emission_sampling = "NONE"
 
 
@@ -322,7 +320,6 @@ def _sky_ahead(
         return _ir_sky(tree, sky, direction)
     if sky.hdri is not None:
         if sky.fog_weight:
-            # The Sky Texture's airlight has no disc either.
             return _fogged_photo(tree, sky, direction, 0.0)
         return _photo(tree, sky, direction)
 
@@ -354,7 +351,6 @@ def _optical_depth(
     light_path = tree.nodes.new("ShaderNodeLightPath")
     secondary = scalar(tree, "SUBTRACT", 1.0, light_path.outputs["Is Camera Ray"])
     distance = tree.nodes.new("ShaderNodeCameraData").outputs["View Distance"]
-    # Cycles starts a camera ray at the near plane; the air starts at the lens.
     start = scalar(
         tree,
         "MULTIPLY",
@@ -375,11 +371,10 @@ def _optical_depth(
     span = far_m / HAZE_NEAR_M
 
     def at(range_m: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
-        # Blender's log of a negative number is 0, which is a range inside the table.
+        """Clamped, as Blender's log of a negative is 0, a range inside the table."""
         texel = Num(tree, range_m).op("MAXIMUM", HAZE_NEAR_M).op("LOGARITHM", span)
         return lookup(tree, image, (texel - math.log(HAZE_NEAR_M, span)))
 
-    # at(0) reads the depth to HAZE_NEAR_M, not 0.
     behind = scalar(tree, "MULTIPLY", at(start), secondary)
     return scalar(tree, "SUBTRACT", at(distance), behind)
 
@@ -392,8 +387,6 @@ def _sky_image(sky: Sky) -> bpy.types.Image:
     and no arcsine node is needed. Below the horizon Z is clamped to 0, where the curve
     holds at its first texel.
     """
-    # The world baked it first; `build` starts from factory settings, so the name is
-    # this build's.
     if (baked := bpy.data.images.get("sky_radiance")) is not None:
         return baked
     return curve_image("sky_radiance", _table_sky(sky, _curve_elevation()))
@@ -435,31 +428,26 @@ def _cloud_images(sky: Sky) -> tuple[bpy.types.Image, bpy.types.Image]:
     """The photo's cloud share at its own resolution, and `lwir.cloudy_sky_radiance`
     under it at THERMAL_SKY_PX, both laid out as the photo.
     """
-    # An earlier call baked them.
     if (baked := bpy.data.images.get("cloudy_sky_radiance")) is not None:
         return bpy.data.images["cloud_share"], baked
     photo = _photo_image(sky)
     rgba = pixels(photo)
     bpy.data.images.remove(photo)
-    # Bottom row first, as Blender stores an image; `skies` reads top row first.
     share = skies.cloud(rgba[::-1, :, :3], sky.photo)[::-1]
-    # Judgement: steps of 1/255 of a whole cloud, for a quarter of a float image.
     share_image = curve_image("cloud_share", share, float_buffer=False)
     h, w = share.shape
     f = max(1, w // THERMAL_SKY_PX)
     cloud = cv2.resize(share, (w // f, h // f), interpolation=cv2.INTER_AREA)
     rows = cloud.shape[0]
     elevation = np.radians(texels(rows) * 180.0 - 90.0)
-    # As the shader draws it: affine in the share.
     clear = _table_sky(sky, elevation)[:, None]
     excess = _cloud_excess(sky, elevation)[:, None]
     image = curve_image("cloudy_sky_radiance", clear + cloud * excess)
     curve_image("cloud_excess", _cloud_excess(sky, _curve_elevation()))
-    # As a horizontal surface sees the sky: each row by its projected solid angle.
     up = elevation > 0
     weight = np.sin(elevation[up]) * np.cos(elevation[up])
     fraction = weight @ cloud[up].mean(axis=1) / weight.sum()
-    # A weighted mean of values in [0, 1] can round past 1.
+    # By hand: a weighted mean of values in [0, 1] can round past 1.
     image["cloud_fraction"] = float(np.clip(fraction, 0.0, 1.0))
     return share_image, image
 
@@ -477,7 +465,6 @@ def _cloudy_sky(
     """
     share_image, _ = _cloud_images(sky)
     share = _turned(tree, share_image, sky.photo_turn_rad, direction)
-    # Linear shows the texel grid where a texel spans several pixels.
     share.node.interpolation = "Cubic"
     up = _sin_elevation(tree, direction)
     excess = lookup(tree, _cloud_excess_image(sky), up)
@@ -510,7 +497,6 @@ def _clouds(sky: Sky) -> sea.Clouds | None:
     _, image = _cloud_images(sky)
     rgba = pixels(image)
     h = rgba.shape[0]
-    # Bottom row first, as `_cloud_images` lays it out.
     elevation = np.radians(texels(h) * 180.0 - 90.0)
     radiance = rgba[..., 0].astype(np.float64)
     return sea.Clouds(elevation, radiance, sky.photo_turn_rad)
@@ -529,6 +515,9 @@ def _sky_round(sky: Sky, clouds: sea.Clouds | None) -> sea.SkyCurve:
 def _thermal_sky(world: bpy.types.World, sky: Sky) -> bpy.types.World:
     """Downwelling radiance, as raw W m^-2 sr^-1: against elevation, or under the
     photo's clouds. A rough glossy ray sees none of it (`_less_sky`).
+
+    The world is not sampled as a light: such a sample is no glossy ray, so it would add
+    the sky the sea's tables already hold.
     """
     tree = world.node_tree
     tree.nodes.clear()
@@ -538,8 +527,6 @@ def _thermal_sky(world: bpy.types.World, sky: Sky) -> bpy.types.World:
     scaled = vector(tree, "SCALE", radiance, shown)
     background = node(tree, "ShaderNodeBackground", {"Color": scaled})
     node(tree, "ShaderNodeOutputWorld", {"Surface": background.outputs["Background"]})
-    # A light sample reads the world as no glossy ray, so it would add the sky the
-    # sea's tables already hold.
     world.cycles.sampling_method = "NONE"
     return world
 

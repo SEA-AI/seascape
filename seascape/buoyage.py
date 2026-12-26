@@ -39,14 +39,11 @@ BUOY_WEAR = 0.5
 # minute, sideways to the cameras so it changes range more than bearing. Each buoy
 # draws its own period, so they fall out of step.
 BUOY_FISHTAIL = {"sway_m": 0.5, "surge_m": 0.25, "period_s": {"uniform": [45.0, 75.0]}}
-# The smallest box a pair's coarser video is assumed to detect (SEA.AI's internal sync
-# specification).
 BUOY_PX = 6.0
 # Judgement: the share of the narrowest video the container spans.
 CONTAINER_FILL = 1.0 / 3.0
 # Judgement: what a buoy keeps clear of a frame's edge, and the horizon of its top.
 MARGIN_DEG = 0.5
-# The decimals a range, a bearing or an elevation is stored to.
 DECIMALS = 1
 
 
@@ -59,7 +56,6 @@ class View:
     right_deg: float
     focal_px: float
     width_px: float
-    # The narrowest span one of its cameras covers: a stitch's camera's, else its own.
     camera_deg: float
 
 
@@ -114,17 +110,13 @@ def _span(camera: CameraCalibration) -> tuple[float, float]:
     """
     (fx, _, cx), (_, fy, cy), _ = camera.K
     R_head_camera = np.array(camera.extrinsics["head"])[:3, :3]
-    # Pixel centres sit at integers, so a frame's edges are half a pixel out. OpenCV's
-    # +Y is down.
     top, bottom = (-0.5 - cy) / fy, (camera.height_px - 0.5 - cy) / fy
     rays = []
     for x in ((-0.5 - cx) / fx, (camera.width_px - 0.5 - cx) / fx):
-        # Up in the head along the edge is a + b y: level where it is zero.
         up = R_head_camera[2]
         a, b = up[0] * x + up[2], up[1]
         y = -a / b if b else 0.0
         rays.append(R_head_camera @ (x, float(np.clip(y, top, bottom)), 1.0))
-    # Each edge as a turn off the optical axis, so a span across the stern stays whole.
     axis = angles.bearing_deg(*R_head_camera[:2, 2])
     left, right = (
         axis + angles.wrapped_deg(angles.bearing_deg(x, y) - axis) for x, y, _ in rays
@@ -137,8 +129,6 @@ def _edges(camera: CameraCalibration) -> np.ndarray:
     head's frame.
     """
     (fx, _, cx), (_, fy, cy), _ = camera.K
-    # OpenCV's +Y is down; pixel centres sit at integers. A crop moves the principal
-    # point off the frame's middle column.
     across = ((camera.width_px - 1) / 2 - cx) / fx
     rows = np.array(
         [
@@ -157,7 +147,6 @@ def views(rig: Rig) -> list[View]:
     for name, camera in recorded(rig).items():
         left, right = _span(camera)
         video = rig.videos.get(name)
-        # Each camera of a stitch is crossed on its own.
         stitched = video.cameras if isinstance(video, Stitch) else ()
         narrowest = min(
             (rig.rendered[c].hfov_deg for c in stitched), default=right - left
@@ -277,10 +266,8 @@ def _elevation_deg(rig: Rig, height_m: float, near_m: float) -> float | None:
         except ValueError as err:
             raise ValueError(f"video {name}: {err}") from err
     if rig.ptu is not None:
-        # The pitch is stored as the unit's elevation, which it bounds.
         least = max(least, PTU_ELEVATION_DEG[0])
         most = min(most, PTU_ELEVATION_DEG[1])
-    # The stored pitch is rounded, so it is the rounded one that must fit.
     pitch_deg = round((least + most) / 2, DECIMALS)
     if not least <= pitch_deg <= most:
         raise ValueError(
@@ -308,7 +295,6 @@ def stage(scenario: Scenario) -> Staging:
             keeps every ring in view.
     """
     name, rig, turn = one_rig(scenario)
-    # The container is placed once, where the rig starts: a hull under way leaves it.
     if scenario.ownship.speed_mps:
         raise ValueError(
             f"the ownship makes {scenario.ownship.speed_mps:g} m/s: a course needs "
@@ -317,8 +303,6 @@ def stage(scenario: Scenario) -> Staging:
     videos = views(rig)
     if not (circles := rings(videos)):
         raise ValueError("no two videos of the rig overlap: a course needs a pair")
-    # A ring is centred on the ownship, so its nearest buoy stands two of the rig's
-    # offsets nearer the cameras than the ring's range.
     off_m = math.hypot(rig.offset_x_m, rig.offset_y_m)
     near_m = circles[0].range_m - 2 * off_m
     elevation_deg = _elevation_deg(rig, scenario.head_height_m(name), near_m)
@@ -327,17 +311,13 @@ def stage(scenario: Scenario) -> Staging:
     narrow = min(videos, key=lambda v: v.right_deg - v.left_deg)
     box = asset(CONTAINER, Debris)
     box_m = box.length_m * narrow.focal_px / (CONTAINER_FILL * narrow.width_px)
-    # Limitation: every video must hold it, so only a rig that looks forward fits.
     middle = math.radians(rig.azimuth_deg((narrow.left_deg + narrow.right_deg) / 2))
     east = start.east_m + box_m * math.sin(middle)
     north = start.north_m + box_m * math.cos(middle)
-    # Broadside to the line of sight from the origin. World +Y is the ownship's bow
-    # at the start, so a world bearing is a scenario bearing.
     entries: list[dict[str, Any]] = [
         {
             "asset": CONTAINER,
             "range_m": round(math.hypot(east, north), DECIMALS),
-            # Plus 0.0, so a bearing rounded from just port of the bow is 0.0, not -0.0.
             "bearing_deg": round(angles.bearing_deg(east, north), DECIMALS) + 0.0,
             "heading_deg": 90.0,
             "heading_from": "line_of_sight",
@@ -346,9 +326,7 @@ def stage(scenario: Scenario) -> Staging:
     colours = {"choice": sorted(asset(BUOY, Buoy).sold_in)}
     stops_deg = [0.0, *(move.to_deg for move in turn.moves)]
     for k, ring in enumerate(circles):
-        # Each camera of a stitch gets its own crossings.
         span_deg = min(v.camera_deg for v in videos if v.name in ring.videos)
-        # Down to a stored decimal, so the stored step still fits the camera.
         fits_deg = span_deg - 2 * (buoy_half_deg(ring.range_m) + MARGIN_DEG)
         step_deg = math.floor(fits_deg * 10**DECIMALS) / 10**DECIMALS
         if step_deg <= 0.0:
@@ -358,7 +336,6 @@ def stage(scenario: Scenario) -> Staging:
             )
         swept_deg = max(stops_deg) - min(stops_deg)
         count = math.floor(swept_deg / step_deg) + 1
-        # Centred on the sweep, each ring shifted a share of a step off the last.
         first_deg = (
             min(stops_deg)
             + (swept_deg - (count - 1) * step_deg) / 2
@@ -371,10 +348,8 @@ def stage(scenario: Scenario) -> Staging:
                 "bearing_deg": round(rig.azimuth_deg(first_deg), DECIMALS),
                 "count": count,
                 "spacing_deg": step_deg,
-                # Each buoy draws one of the colours its asset comes in.
                 "colour": colours,
                 "wear": BUOY_WEAR,
-                # Bow across the line of sight, so its sway runs along it.
                 "heading_deg": 90.0,
                 "heading_from": "line_of_sight",
                 "fishtail": BUOY_FISHTAIL,

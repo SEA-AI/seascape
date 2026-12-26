@@ -31,9 +31,7 @@ from seascape.server.jobs import (
 
 # Judgement: each image costs the client tokens.
 PREVIEWS = 8
-# A client may end a tool call after a minute.
 WAIT_S = 45.0
-# Progress report interval; keeps a client's idle timeout from ending the wait.
 PROGRESS_S = 5.0
 # Judgement: far more and longer than a scenario's overrides.
 MAX_OVERRIDES = 50
@@ -117,37 +115,29 @@ async def render(
     settings = state.settings
     if (path := state.scenarios().get(scenario)) is None:
         raise ToolError(f"no scenario {scenario!r} in {sorted(state.scenarios())}")
-    # Each variant writes an image at least, so this refuses before loading.
     if variants > (most := min(settings.max_variants, settings.max_images)):
         raise ToolError(f"at most {most} variants")
     lines = overrides or []
     state.renders.mkdir(parents=True, exist_ok=True)
     await prune(state)
-    # Refuse before loading, which is the cost. No await from here to the job's place
-    # in the queue, or a burst all sees it empty.
     ahead = sum(j.waiting for j in state.jobs.values())
     if ahead >= settings.max_queued:
         raise ToolError(
             f"{ahead} jobs queued; the server takes at most {settings.max_queued}"
         )
     name = uuid.uuid4().hex
-    # Queued while it loads, so a burst fills the queue before any call pays for a
-    # load.
     job = Job(state.renders / name, scenario, [], overrides=lines)
     state.jobs[name] = job
     loading = asyncio.create_task(load(state, path, lines, variants))
     try:
         try:
             job.scenes, job.worst_bytes, warned, tree = await asyncio.shield(loading)
-        # The loader, pydantic and tomllib raise ValueError; a missing file OSError.
         except ValueError as error:
             raise ToolError(str(error)) from error
         except OSError as error:
             raise ToolError(
                 f"{type(error).__name__}: a file the scenario names could not be read"
             ) from error
-        # A running job's images count twice, as written and as still to come; a
-        # finishing one still writes its zip.
         writing = [j for j in state.jobs.values() if j is not job and j.writing]
         free = shutil.disk_usage(state.renders).free - sum(
             j.size_bytes for j in writing
@@ -161,7 +151,7 @@ async def render(
         try:
             job.pin(tree)
             job.save()
-        except OSError as error:  # as above, without the server's paths
+        except OSError as error:
             raise ToolError(
                 f"{type(error).__name__}: the job could not be saved"
             ) from error
@@ -173,8 +163,6 @@ async def render(
             "warnings": warned,
         }
     finally:
-        # Refused, failed or abandoned. The load thread cannot be stopped, so the
-        # place is kept until it ends.
         if job.task is None:
             loading.add_done_callback(partial(drop, state, name))
 
@@ -261,7 +249,6 @@ async def preview(
         raise ToolError("an exr holds radiance and has no preview")
     try:
         return await asyncio.to_thread(_view, found, variant, camera)
-    # The trace holds this server's paths.
     except OSError as error:
         raise ToolError(
             f"{type(error).__name__}: the picture could not be read"
@@ -275,13 +262,10 @@ async def cancel(job: str, ctx: Context[State, Any]) -> dict[str, Any]:
         raise ToolError(f"no job {job!r}")
     if not found.waiting:
         raise ToolError(f"job {job!r} is {found.state}")
-    # Still loading: not yet the client's.
     if found.task is None:
         raise ToolError(f"no job {job!r}")
     found.task.cancel()
     found.state = "cancelled"
-    # Once the task ends, the process is gone and the GPU free. Saved here too: a job
-    # queued on a draining server has already ended.
     await asyncio.wait({found.task})
     found.save()
     await asyncio.to_thread(shutil.rmtree, found.folder, ignore_errors=True)
@@ -301,7 +285,6 @@ def jobs(ctx: Context[State, Any]) -> dict[str, Any]:
                 "status": job.state,
                 "images": job.total,
                 "age_s": round(time.time() - job.created_s),
-                # The archive is written when the job finishes.
                 **(
                     {
                         "archive_mb": round(archive.stat().st_size / 2**20),

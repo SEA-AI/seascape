@@ -58,7 +58,6 @@ def spreading_delta(
     return np.tanh(SPREAD_A0 + SPREAD_AP * (c / c_p) ** 2.5 + a_m * (c_m / c) ** 2.5)
 
 
-# Angles off downwind the spread's CDF is tabled at.
 _DOWNWIND_RAD = np.linspace(-math.pi / 2, math.pi / 2, 361)
 
 
@@ -120,14 +119,12 @@ def _bins(
         return np.empty(0), np.empty(0), np.empty(0)
     peak = peak_omega_rad_s(wind_speed_mps, fetch_m)
     low = LOWEST_OF_PEAK * peak
-    # Elfouhaily's k_m, the minimum phase speed: past it omega^2 = g k fails.
     high = math.sqrt(GRAVITY_MS2 * CAPILLARY_PEAK_RAD_M)
     if low >= high:
         return np.empty(0), np.empty(0), np.empty(0)
     edges = np.geomspace(low, high, WIND_WAVES + 1)
     omega = np.sqrt(edges[:-1] * edges[1:])
     k = omega**2 / GRAVITY_MS2
-    # S(k) dk with dk = 2 omega / g d omega: deep water, as the drawn waves run.
     density = curvature_spectrum(k, wind_speed_mps, fetch_m) * k**-3 * 2 * omega
     return edges, omega, density / GRAVITY_MS2 * np.diff(edges)
 
@@ -161,11 +158,7 @@ def wind_sea(
     edges, _, variance = _bins(wind_speed_mps, fetch_m)
     if not len(variance):
         return ()
-    # Anywhere in its bin: on the bins' centres, the few waves that carry the slope
-    # keep a fixed spacing and beat into bands.
     omega = np.exp(rng.uniform(np.log(edges[:-1]), np.log(edges[1:])))
-    # One share of the spread per wave in a run, shuffled so heading does not track
-    # frequency.
     runs = np.tile(np.arange(SPREAD_STRATA), (len(variance) // SPREAD_STRATA, 1))
     share = rng.permuted(runs, axis=1).ravel()
     delta = spreading_delta(omega, wind_speed_mps, fetch_m)
@@ -180,8 +173,6 @@ def wind_sea(
     )
     toward = toward_rad(wind_from_deg) + off
     phase = rng.uniform(0.0, 2 * math.pi, len(omega))
-    # Limitation: a loop rounds each period to a whole fraction of its span, so
-    # neighbouring waves can land on the same frequency again, more so in a short loop.
     field = tuple(
         Wave(math.sqrt(2 * v), w, t, p, c, b)
         for v, w, t, p, c, b in zip(

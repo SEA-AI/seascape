@@ -94,7 +94,6 @@ def gerstner_rest_m(
             < 1e-9
         ):
             break
-        # d(rest + offset)/d(rest).
         ee = 1 - np.tensordot(along * k_east**2, cosine, 1)
         nn = 1 - np.tensordot(along * k_north**2, cosine, 1)
         en = -np.tensordot(along * k_east * k_north, cosine, 1)
@@ -116,7 +115,6 @@ class Waterplane(NamedTuple):
     heading_rad: float = 0.0
     length_m: float = 0.0
     beam_m: float = 0.0
-    # Waterplane area over length, and displaced volume over waterplane area.
     box_beam_m: float = 0.0
     box_draught_m: float = 0.0
     east_mps: float = 0.0
@@ -139,11 +137,8 @@ def attitude(
     if not field:
         return 0.0, 0.0
     w = _under(field, hull, t_s)
-    # 1, x, y are orthogonal over a hull centred at the rest position, so each wave's
-    # slope separates. -sin(at) is Im(e^{-i at}).
     rise_along = w.amplitude * w.k_along * _lever(w.u) * np.sinc(w.v / math.pi)
     rise_along = rise_along * (response(field, hull) * np.exp(-1j * w.at)).imag
-    # Water higher to port rolls the hull starboard down.
     drop_across = w.amplitude * np.sin(w.at) * w.k_across * _lever(w.v)
     drop_across = drop_across * np.sinc(w.u / math.pi)
     return math.atan(float(rise_along.sum())), math.atan(float(drop_across.sum()))
@@ -170,9 +165,6 @@ def yaw_rad(field: tuple[Wave, ...], hull: Waterplane, t_s: float) -> float:
     if not field or length2 + beam2 == 0.0:
         return 0.0
     w = _under(field, hull, t_s)
-    # The offset across is -a k_across / k sin(phase), along -a k_along / k sin(phase);
-    # each one's mean moment against x or y is `_lever`'s slope times x^2's mean,
-    # here times 12.
     along = length2 * _lever(w.u) * np.sinc(w.v / math.pi)
     across = beam2 * _lever(w.v) * np.sinc(w.u / math.pi)
     offset = -w.amplitude / w.k * np.cos(w.at)
@@ -219,11 +211,10 @@ def response(field: tuple[Wave, ...], hull: Waterplane) -> np.ndarray:
     # Eq. 2.5's A, over k B alpha^2 so a point or a still encounter divides by nothing.
     s = k * breadth_m * alpha**2 / 2
     a_over = np.sinc(s / math.pi) * np.exp(-k * draught_m * alpha**2)
-    damping = 2 * s * a_over**2  # A^2 / (k B alpha^2)
+    damping = 2 * s * a_over**2
     excite = (1 - k * draught_m) + 1j * k * breadth_m * alpha * a_over**2
     respond = (1 - 2 * k * draught_m * alpha**2) + 1j * damping
     gain = np.exp(-np.abs(k_along) * draught_m) * excite / respond
-    # The wave overtaken turns the other way at the hull.
     return np.where(met < 0, gain.conj(), gain)
 
 

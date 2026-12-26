@@ -30,20 +30,20 @@ from seascape.physics.wakes import (
 
 
 class _Wakes(NamedTuple):
-    band: bpy.types.NodeSocket  # 1 in the turbulent wake
-    foam: bpy.types.NodeSocket  # fresh foam's cover
-    bubbles: bpy.types.NodeSocket  # water-body reflectance added, a fraction of its own
-    tilt: bpy.types.NodeSocket | None  # the Kelvin arms' -grad(height)
+    band: bpy.types.NodeSocket
+    foam: bpy.types.NodeSocket
+    bubbles: bpy.types.NodeSocket
+    tilt: bpy.types.NodeSocket | None
 
 
 class _Path(NamedTuple):
     """Where a shading point lies against a hull's path."""
 
-    along: bpy.types.NodeSocket  # behind the hull
-    across: bpy.types.NodeSocket  # to its starboard
-    d_along: bpy.types.NodeSocket  # gradients, (east, north)
+    along: bpy.types.NodeSocket
+    across: bpy.types.NodeSocket
+    d_along: bpy.types.NodeSocket
     d_across: bpy.types.NodeSocket
-    fixed: bpy.types.NodeSocket  # along and across, fixed in the water
+    fixed: bpy.types.NodeSocket
 
 
 def _orbit_path(
@@ -56,16 +56,13 @@ def _orbit_path(
     assert wake.orbit_m is not None
     bearing = Num(tree, east).op("ARCTAN2", north)
     hull = Num(tree, time_s).madd(2 * math.pi / wake.lap_s, wake.start_bearing_rad)
-    # Clockwise: behind a hull is anticlockwise of it, as far as the hull after it.
     angle = (hull - bearing).op("FLOORED_MODULO", 2 * math.pi / wake.count)
     radius = vector(tree, "LENGTH", combine(tree, east, north))
     cos_b, sin_b = bearing.op("COSINE"), bearing.op("SINE")
-    # Round the circle in whole foam tiles, so the bearing's wrap is no seam.
     round_m = FOAM_STREAK * FOAM_TILE_M
     round_m *= max(1, round(2 * math.pi * wake.orbit_m / round_m))
     return _Path(
         along=(angle * wake.orbit_m).socket,
-        # Clockwise, starboard is in towards the centre.
         across=(wake.orbit_m - Num(tree, radius)).socket,
         d_along=combine(tree, cos_b * -1.0, sin_b),
         d_across=combine(tree, sin_b * -1.0, cos_b * -1.0),
@@ -92,7 +89,6 @@ def _line_path(
         return e.madd(sin_h, n * cos_h)
 
     def starboard(e: Num, n: Num) -> Num:
-        # Starboard of the heading is (cos, -sin).
         return e.madd(cos_h, n * -sin_h)
 
     return _Path(
@@ -150,9 +146,6 @@ def _wakes(
     """
     east, north, time_s = separate(tree, where)
     east.node.name = "wake_position"
-    # (band, foam, bubbles) maxed over wakes in one accumulator, so a wake's terms are
-    # used up at its own step. Three, each read by a different closure, would hold
-    # every wake's shared terms on Cycles' SVM stack until the last closure compiled.
     strongest = None
     tilt = None
     for i, wake in enumerate(wakes):
@@ -201,8 +194,6 @@ def _wake(
     path = _path(tree, wake, given["Time"], given["East"], given["North"])
     along = Num(tree, path.along)
     behind = along.op("GREATER_THAN", 0.0)
-    # Ahead of the hull nothing has aged: unclamped, the exponentials overflow
-    # there, and the power below takes a negative base.
     astern = along.op("MAXIMUM", 0.0)
     side = Num(tree, path.across).op("ABSOLUTE")
     # A judgement: a beam wide at the stern, widening as distance^(1/5).
@@ -219,10 +210,6 @@ def _wake(
     )
     if not arms:
         return tree
-    # The arms recompute the path rather than share the band's: Cycles compiles what
-    # reads the band and foam before what reads the normal, so a shared along and
-    # across would sit on its SVM stack for every wake in between. Cycles also merges
-    # identical nodes: the arms read a copy of the position to keep theirs apart.
     copy = combine(tree, given["Time"], given["East"], given["North"])
     path = _path(tree, wake, *separate(tree, copy))
     along = Num(tree, path.along)
@@ -270,7 +257,6 @@ def _kelvin(
     along = Num(tree, path.along)
     side = Num(tree, path.across).op("ABSOLUTE")
     edge = math.tan(KELVIN_HALF_ANGLE_RAD)
-    # Numerics: the floors keep the divisions by along and by tan_psi finite.
     tan_psi = side / along.op("MAXIMUM", 1e-3)
     inside = tan_psi.op("LESS_THAN", edge)
     tan_psi = tan_psi.op("MINIMUM", edge).op("MAXIMUM", 1e-4)
@@ -291,7 +277,6 @@ def _kelvin(
         wake.height_scale_m / 2
     )
     steepest = (amplitude * k).op("MINIMUM", math.pi * MAX_STEEPNESS)
-    # `waves.visibility`, as the sea's own waves fade.
     y = Num(tree, footprint_m) * k * 0.5
     resolved = y.op("MINIMUM", math.pi).op("SINE") / y
     slope = steepest

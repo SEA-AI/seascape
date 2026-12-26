@@ -23,8 +23,8 @@ MARGIN = 0.12
 # past `GROW` times its size, past which it reads as a toy.
 GROW = 5.0
 OBJECT_PX = 12
-# Judgement, in pixels of a 1000 px tall view, scaled with the view: a hairline's
-# width, and a label's cap height.
+# Judgement: a hairline's width and a label's cap height, in pixels of a 1000 px tall
+# view, scaled with the view.
 LINE_PX, LABEL_PX = 1.0, 13.0
 # Judgement: a compass tick every `TICK_STEP_DEG` off the bow, its label every 90 deg
 # this far past the outer ring, in pixels as above.
@@ -213,7 +213,7 @@ def hud_lines(
     Returns:
         The time, the heading and speed, and how much objects are grown.
     """
-    # The international knot, exactly: 1852 m an hour.
+    # https://en.wikipedia.org/wiki/Nautical_mile: exactly 1852 m since 1929.
     mps_per_kn = 1852.0 / 3600.0
     heading_deg = round(math.degrees(heading_rad)) % 360
     grew = "" if most is None else f"objects up to \N{MULTIPLICATION SIGN}{most:.0f}"
@@ -249,8 +249,8 @@ def hud(
         compass: The ownship's start in pixels and the outer ring's radius in
             pixels, in a view with its bow up.
     """
-    # Judgement, in pixels of a 1000 px tall view: the time's and the heading's cap
-    # heights, the margin from the view's edge, the lines' gap and a tick's length.
+    # Judgement: the time's and the heading's cap heights, the margin from the view's
+    # edge, the lines' gap and a tick's length, in pixels of a 1000 px tall view.
     time_px, nav_px, inset_px, gap_px, tick_px = 34.0, 15.0, 32.0, 14.0, 12.0
     ink, muted, label, ring = "#FFFFFF", "#8C96A2", "#D5DBE2", "#3A4350"
     with Image.open(path) as f:

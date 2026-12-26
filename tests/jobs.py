@@ -17,7 +17,6 @@ def job(kind: Kind, out: Path) -> None:
     temporary folder, wait to be killed, or, once every job beside it has written
     its id, raise or abort.
     """
-    # Named once whole, so a job that waits on it never reads it half written.
     written = out.with_suffix(".tmp")
     written.write_text(str(os.getpid()))
     written.replace(out)

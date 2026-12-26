@@ -44,16 +44,11 @@ def airy_kernel(
         pitch_m: Centre-to-centre distance between pixels.
     """
     radius_px = airy_reach_px(max(wavelengths_m), f_number, pitch_m)
-    # Twice the kernel's width, so the spread past it wraps onto nothing kept.
     grid_px = 4 * radius_px + 2
-    # Finer than a pixel, so the OTF is never cut short of the shortest wavelength's
-    # cutoff.
     subsamples = math.ceil(2 * pitch_m / (min(wavelengths_m) * f_number)) + 1
     freq_per_m = np.fft.fftfreq(grid_px * subsamples, pitch_m / subsamples)
     fy, fx = np.meshgrid(freq_per_m, freq_per_m, indexing="ij")
     otf = pupil_mtf(np.hypot(fx, fy)[..., None], wavelengths_m, f_number)
-    # Times a pixel's transfer function, sampled at pixel centres, is the pattern
-    # integrated over each pixel.
     box = np.sinc(fx * pitch_m) * np.sinc(fy * pitch_m)
     spread = np.fft.ifft2(otf * box[..., None], axes=(0, 1)).real
     at_centres = spread[::subsamples, ::subsamples] * subsamples**2

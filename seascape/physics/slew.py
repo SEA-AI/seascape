@@ -8,7 +8,6 @@ from typing import NamedTuple
 
 def _peak_deg_s(distance_deg: float, rate_deg_s: float, accel_deg_s2: float) -> float:
     """The fastest a slew of `distance_deg` gets, at or under `rate_deg_s`."""
-    # Up to the peak and back down covers peak^2 / accel.
     return min(rate_deg_s, math.sqrt(abs(distance_deg) * accel_deg_s2))
 
 
@@ -21,7 +20,6 @@ def duration_s(
     if accel_deg_s2 is None:
         return abs(distance_deg) / rate_deg_s
     peak = _peak_deg_s(distance_deg, rate_deg_s, accel_deg_s2)
-    # The two ramps cover peak * ramp_s, as far as cruising at the peak for ramp_s.
     return abs(distance_deg) / peak + peak / accel_deg_s2
 
 
@@ -37,7 +35,6 @@ def covered_deg(
         peak = _peak_deg_s(distance_deg, rate_deg_s, accel_deg_s2)
         ramp_s = peak / accel_deg_s2
         up_s, down_s = min(t_s, ramp_s), max(t_s - (total_s - ramp_s), 0.0)
-        # The ramp up, then the peak, less what the ramp down falls short of it.
         done = (
             0.5 * accel_deg_s2 * up_s**2
             + peak * (t_s - up_s)

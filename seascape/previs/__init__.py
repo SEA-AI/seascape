@@ -48,7 +48,6 @@ def _sizes(scene: Scene, lens: Lens) -> float | None:
     most = _grow(scene, lens)
     k, up = lens.k, lens.up()
     for radius_m, ring in scene.rings.items():
-        # Where the camera looks across it, which a chase view sees at its slantest.
         at = radius_m * up
         wide_m = LINE_PX * k * lens.m_per_px(at) / lens.slant(at)
         ring.data.shape_keys.key_blocks["wide"].value = wide_m / WIDTH_UNIT_M
@@ -120,7 +119,6 @@ def _frames(
     sc.camera = lens.camera
     sc.render.resolution_x, sc.render.resolution_y = lens.size_px
     times = scenario.outputs.times_s
-    # Where one scale holds, the compass round the outer ring, still over the run.
     compass = None
     if scene.rings and m_per_px is not None:
         centre = lens.px((0.0, 0.0, 0.0))
@@ -174,7 +172,6 @@ def _view(
     scene = build(scenario, framed=kind.framed)
     lens = kind(scene)
     [start] = _frames(scenario, scene, lens, np.array([0]), work / "still")
-    # The work folder can sit on another filesystem.
     shutil.move(start, still)
     if sampled is not None:
         frames, play_fps = sampled

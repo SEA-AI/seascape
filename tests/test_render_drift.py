@@ -95,8 +95,6 @@ def radiance(band: Band, size: tuple[int, int]) -> np.ndarray:
     built = scene.build(SCENARIO, band)
     sc = bpy.context.scene
     sc.camera = _camera(built, SCENARIO, band)
-    # Build already set the band's engine and denoiser; only the sample count is the
-    # test's own.
     sc.cycles.samples = SAMPLES
     return shoot(size, f"drift_{band}")
 
@@ -118,7 +116,6 @@ def _sky_runs_from_cold_overhead_to_ambient_at_the_horizon(frame: np.ndarray) ->
     ambient = lwir.band_radiance(SCENARIO.sky.t_air_k)
     just_above = float(np.median(frame[horizon - 6 : horizon - 1]))
     assert just_above == pytest.approx(ambient, rel=0.02)
-    # The top five rows' centre, on a level camera whose horizon is the middle row.
     height, width = frame.shape
     ir = SCENARIO.band_mounts("ir")[0]
     half = math.tan(math.radians(ir.camera.hfov_deg) / 2) * height / width
@@ -181,38 +178,35 @@ LOOP = _clear(variant(outputs={"duration_s": 30.0, "fps": 1, "loop": True}))
 
 @pytest.mark.parametrize(
     ("scenario", "frame"),
-    # Past half-way, a loop's atan2 clock reads t - span.
     [(SCENARIO, 0), (LOOP, 20)],
 )
 def test_the_shader_tilts_the_sea_by_the_field_s_slope(
     scenario: Scenario, frame: int
 ) -> None:
+    """A pixel fine enough to draw every wave, as far as its box passes it, and far
+    enough that every ray runs straight down to within a ripple's phase. Not
+    orthographic: Cycles dices what that camera sees as off-screen.
+    """
     span_m, px = 0.25, 64
     scene.build(scenario, "eo")
     bpy.context.scene.frame_set(frame)
     tree = bpy.data.materials["sea"].node_tree
     shown = tree.nodes.new("ShaderNodeVectorMath")
-    shown.operation = "MULTIPLY_ADD"  # (v + 1) / 2, so the emission stays positive
+    shown.operation = "MULTIPLY_ADD"
     shown.inputs[2].default_value = (0.5, 0.5, 0.5)
     show_sea(shown.outputs["Vector"])
     link = tree.links.new
 
-    # A pixel fine enough to draw every wave, as far as its box passes it, and far
-    # enough that every ray runs straight down to within a ripple's phase. Not
-    # orthographic: Cycles dices what that camera sees as off-screen.
     height_m = 5000.0
     lens = bpy.data.cameras.new("probe")
     lens.angle_x, lens.clip_end = span_m / height_m, 2 * height_m
     probe(lens, at=(0.0, 0.0, height_m))
     sc = bpy.context.scene
-    sc.cycles.filter_width = 0.01  # the pixel centre, as the numpy grid
-    # The build's finest edge; a pixel this fine would dice to it anyway.
+    sc.cycles.filter_width = 0.01
     water = bpy.data.objects["sea"]
     dice_m = water.dimensions.x / SEA_CELLS / 2**sc.cycles.max_subdivisions
     assert dice_m <= DICED_EDGE_M
     water.modifiers["dice"].adaptive_pixel_size = dice_m * px / span_m
-    # Dicing the kilometres of sea off-screen is most of the render. This much coarser
-    # than the build leaves every pixel as it was.
     sc.cycles.offscreen_dicing_scale = 4 * OFFSCREEN_DICING
 
     def read(socket: bpy.types.NodeSocket, unit: float) -> np.ndarray:
@@ -226,7 +220,6 @@ def test_the_shader_tilts_the_sea_by_the_field_s_slope(
     rest = read(tree.nodes["sea_rest"].outputs["Vector"], 8.0)[:2]
     normal = read(tree.nodes["wave_normal"].outputs["Vector"], 1.0)
 
-    # The rest of the waves tilt the facet where its water was at rest.
     tall, shaded = sea.displaced((scenario.wind_waves(), scenario.swell_waves()))
     tall = gerstner.filtered(tall, span_m / px, diced_mesh().faded)
     t_s = scenario.outputs.times_s[frame]
@@ -236,9 +229,6 @@ def test_the_shader_tilts_the_sea_by_the_field_s_slope(
     tilted /= np.linalg.norm(tilted, axis=0)
     assert np.abs(normal - tilted).max() < 2e-3
 
-    # The facets lie on the tall waves' Gerstner surface, to what linear interpolation
-    # over a facet misses (h^2 / 8 of the second derivative) and, for the normal, what
-    # the difference across neighbouring facets adds (h^2 / 6 of the third).
     centres = (np.arange(px) + 0.5) * span_m / px - span_m / 2
     east, north = np.meshgrid(centres, centres[::-1])
     at_rest = np.array(waves.gerstner_rest_m(tall, east, north, t_s))
@@ -259,27 +249,24 @@ def test_the_shader_reads_the_foam_memory_where_the_water_is() -> None:
     stale.parent.mkdir(parents=True, exist_ok=True)
     stale.touch()
     built = scene.build(clip, "eo")
-    # A build clears the last one's frames.
     assert not stale.exists()
     grid = sea.foam_grids(clip, views(clip, "eo", built.cameras), clip.wind_waves())[0]
     tree = bpy.data.materials["sea"].node_tree
     texture = tree.nodes[f"sea_foam_{grid.cell_m:g}m"]
     texture.interpolation = "Closest"
     show_sea(tree.nodes["whitecap_bubbles"].outputs["Value"])
-    # Flat: a pixel straight down then sees the water at rest under it.
     tree.links.remove(tree.nodes["Material Output"].inputs["Displacement"].links[0])
     px = 32
     row, column = grid.rows // 2, grid.columns // 2
     camera = probe(overhead(px * grid.cell_m, eo_pixel_rad(clip), px))
     sc = bpy.context.scene
-    sc.cycles.filter_width = 0.01  # the pixel centre, a cell's centre
+    sc.cycles.filter_width = 0.01
     drift = sea.surface_drift(clip.sea, clip.outputs)
     assert drift != (0.0, 0.0)
     first = Path(bpy.path.abspath(texture.image.filepath))
     for frame in (0, len(clip.outputs.times_s) - 1):
         sc.frame_set(frame)
         t_s = clip.outputs.times_s[frame]
-        # The cell's water has drifted v t downwind.
         camera.location = (
             grid.west_m + (column + px / 2) * grid.cell_m + drift[0] * t_s,
             grid.south_m + (row + px / 2) * grid.cell_m + drift[1] * t_s,
@@ -287,7 +274,6 @@ def test_the_shader_reads_the_foam_memory_where_the_water_is() -> None:
         )
         rendered = shoot((px, px), f"memory_probe_{frame}")
         file = bpy.data.images.load(str(first.with_name(f"foam_{frame + 1:04d}.png")))
-        # A png loads as sRGB, which would decode the stored fractions.
         file.colorspace_settings.name = "Non-Color"
         stored = blend.pixels(file)[..., 0]
         bpy.data.images.remove(file)
@@ -304,8 +290,6 @@ def test_a_pixel_takes_as_roughness_the_slope_it_does_not_draw() -> None:
     scene.build(_clear(variant(sky={"sun_elevation_deg": 90.0})), "eo")
     tree = bpy.data.materials["sea"].node_tree
     show_sea(tree.nodes["sea_roughness"].outputs["Value"])
-    # Straight down, an orthographic ray has no horizontal to turn against the wind:
-    # held at 45 degrees, where the wind's axes mix evenly.
     facing = tree.nodes["sea_wind_facing"]
     for socket in facing.inputs:
         for link in socket.links:
@@ -313,7 +297,7 @@ def test_a_pixel_takes_as_roughness_the_slope_it_does_not_draw() -> None:
         socket.default_value = math.sqrt(0.5)
     pixel_rad = eo_pixel_rad(SCENARIO)
     lens = overhead(span_m, pixel_rad, px)
-    lens.clip_end = 2 * height_m  # the default far plane stops short of the sea
+    lens.clip_end = 2 * height_m
     probe(lens, at=(0.0, 0.0, height_m))
     sc = bpy.context.scene
     sc.cycles.filter_width = 0.01
@@ -330,7 +314,6 @@ def test_a_pixel_takes_as_roughness_the_slope_it_does_not_draw() -> None:
         )
         for f in footprints
     ]
-    # Top down, both footprints agree.
     expected = np.array([min((a * c) ** 0.125, 1.0) for a, c in lobes]).reshape(
         distance.shape
     )
@@ -440,7 +423,7 @@ def test_a_grazing_pixel_stretches_its_lobe_along_the_view() -> None:
             right = top_right + v * (bottom_right - top_right)
             ray = left + u * (right - left) - origin
             ray /= np.linalg.norm(ray)
-            if ray[2] > -0.02:  # the horizon's rows and the sky
+            if ray[2] > -0.02:
                 continue
             across = 1000.0 * met[row, col, 0] * pixel_rad
             along = across / max(abs(met[row, col, 1]), 1e-3)
@@ -457,7 +440,6 @@ def test_a_grazing_pixel_stretches_its_lobe_along_the_view() -> None:
             assert rendered[row, col] == pytest.approx(expected, abs=0.02), (row, col)
             checked.append(expected)
     assert len(checked) > 100
-    # Well clear of the tolerance, so a flat lobe cannot pass.
     assert max(checked) > 0.05, "a grazing view is anisotropic"
 
 
@@ -631,7 +613,6 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
     speed = scenario.sea.wind_speed_mps
     wind_axis = math.radians(scenario.sea.wind_from_deg)
     d = math.radians(depression_deg)
-    # The probe looks north; x east, y north.
     up, cross = waves.cox_munk_variances(speed)
     c2 = math.cos(wind_axis) ** 2
     sides = np.array((up * (1 - c2) + cross * c2, up * c2 + cross * (1 - c2)))
@@ -651,7 +632,7 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
     origin = np.vstack(
         [rng.uniform(-5000.0, 5000.0, (2, rays)), np.full(rays, PROBE_HEIGHT_M)]
     )
-    view = np.array([0.0, -math.cos(d), math.sin(d)])  # toward the camera
+    view = np.array([0.0, -math.cos(d), math.sin(d)])
     ahead = np.repeat(-view[:, None], rays, axis=1)
     rest = gerstner.hit(tall, origin, ahead, 0.0, 0.25)[:2]
     moved = np.array(waves.gerstner_offset_m(tall, *rest, 0.0))
@@ -662,7 +643,6 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
 
     unit = lwir._facets(1.0)
     tilt = -unit[:, :2] / unit[:, 2:] * np.sqrt(np.maximum(sides - geometry, 0.0))
-    # Numerics: the view runs north, and `unresolved` doubles each axis's variance.
     north, east = (
         v / 2 for v in unresolved(scenario, across_m / math.sin(d), across_m, c2)
     )
@@ -678,7 +658,6 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
             normal: The mesh's unit normals at the hits, 3 x n.
             below: What a facet mirrors of the waves, where it faces down to them.
         """
-        # Slopes add: the hit's, then each facet's about it.
         plane = (-normal[:2] / normal[2])[:, :, None]
         slope = plane + tilt.T[:, None, :]
         facet = np.stack([-slope[0], -slope[1], np.ones_like(slope[0])])
@@ -710,7 +689,6 @@ def _white_sky_over_the_sea(scenario: Scenario) -> None:
     background.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
     tree = bpy.data.materials["sea"].node_tree
     tree.nodes["sea_body_color"].inputs["Vector"].default_value = (0, 0, 0)
-    # The sea's reflection alone: no whitecap foam.
     for link in list(tree.nodes["whitecap_foam"].outputs["Value"].links):
         mixed = link.to_socket
         tree.links.remove(link)
@@ -744,7 +722,6 @@ class TestUniformSky:
         _white_sky_over_the_sea(scenario)
         return scenario
 
-    # Steep, the wind's direction moves the expected reflectance by under 1%: one wind.
     @pytest.mark.parametrize(
         ("scenario", "depression_deg"),
         [(0.0, 3.0), (0.0, 40.0), (90.0, 3.0)],
@@ -757,12 +734,10 @@ class TestUniformSky:
 
         rendered = _uniform_sky_reflectance(depression_deg)
 
-        # A judgement.
         assert rendered == pytest.approx(expected, rel=0.06)
 
 
 def test_the_rendered_whitecaps_cover_what_monahan_measured() -> None:
-    # Nothing but sea in view: a lit hull would count as foam.
     windy = _clear(variant(sea={"wind_speed_mps": 15.0}))
     scene.build(windy, "eo")
     tree = bpy.data.materials["sea"].node_tree
@@ -860,10 +835,9 @@ def test_haze_leaves_a_black_card_its_share_of_the_sky(
     assert far_m < sc.camera.data.clip_end, "past the far plane there is no haze"
     lens = bpy.data.cameras.new("probe")
     lens.angle, lens.clip_end = math.radians(0.2), 2 * far_m
-    # A near plane well off the lens: the haze must still count from the lens.
     lens.clip_start = 50.0
-    elevation = math.radians(0.2)  # under the haze's top at every range
-    probe(  # towards +Y
+    elevation = math.radians(0.2)
+    probe(
         lens,
         at=(0.0, 0.0, hazy.rigs["bow"].height_m),
         pitch_deg=90.0 + math.degrees(elevation),
@@ -903,13 +877,11 @@ def test_ir_takes_the_same_light_however_cycles_samples_it() -> None:
     """Light sampling and BSDF sampling estimate the same frame, unless a path one of
     them takes skips the haze.
     """
-    # The hull stays: its emission is light the two samplings must agree on.
     hazy = load(BASELINE)
     hazy = hazy.model_copy(update={"outputs": SCENARIO.outputs})
     scene.build(hazy, "ir")
     sc = bpy.context.scene
     sc.cycles.samples = 32
-    # Kept, the second render would sample as the first did.
     sc.render.use_persistent_data = False
     means = []
     for sampled in (True, False):
@@ -961,10 +933,7 @@ class TestCamera:
         background = tree.nodes["Background"]
         tree.links.new(sky, background.inputs["Color"])
         background.inputs["Strength"].default_value = 1.0
-        # Straight up; +X is the frame's right.
         probe(at=(0.0, 0.0, 10.0), pitch_deg=180.0, samples=16)
-        # The build put the camera in the compositor; an exr takes its output
-        # undisplayed.
         return shoot(size, "camera")
 
     def test_auto_exposure_takes_a_brighter_sky_to_the_same_picture(self) -> None:
@@ -1000,7 +969,6 @@ class TestCamera:
         share ignored shows.
         """
         share = 0.05
-        # Half-resolution glare blurs the first few pixels round the sun.
         width, height, beyond_px = 384, 216, 12
         rig = SCENARIO.rigs["bow"]
         camera = rig.cameras["eo"]
@@ -1129,7 +1097,6 @@ class TestSensor:
             x * gain / full_well_e + (gain * dark_e / full_well_e) ** 2
         )
         red = frame[..., 0]
-        # The sites are one parity class of four; the interpolated ones vary less.
         sigmas = [red[i::2, j::2].std() for i in (0, 1) for j in (0, 1)]
         assert max(sigmas) == pytest.approx(expected, rel=0.1)
         assert red.mean() == pytest.approx(x, rel=0.02)
@@ -1188,7 +1155,6 @@ class TestSensor:
         """
         width, _ = self.SIZE
         f_number, pitch_um = 11.0, 2.1
-        # Twice as fine: no mosaic, so the sensor reads each colour where it falls.
         sensor = {"full_well_e": 1e12, "pitch_um": pitch_um, "width_px": 2 * width}
         sharp = self.through((1.0, 1.0, 1.0), sun=1.0, sensor=sensor)
         soft = self.through(
@@ -1199,7 +1165,6 @@ class TestSensor:
         )
         expected = convolved(sharp, kernel) / convolved(np.ones_like(sharp), kernel)
         assert np.abs(soft - expected).max() < 0.02 * np.abs(soft - sharp).max()
-        # A camera without one, after it, convolves nothing.
         again = self.through((1.0, 1.0, 1.0), sun=1.0, sensor=sensor)
         assert bpy.context.scene.compositing_node_group.nodes["lens.psf"].image is None
         assert again == pytest.approx(sharp, abs=1e-3)
@@ -1228,7 +1193,6 @@ class TestSensor:
         disc, sky = r < 3, r > 20
         assert np.median(once[disc]) == 1.0
         assert np.median(twice[sky]) == pytest.approx(MID_GREY, rel=0.1)
-        # Reinhard's L / (1 + L) undone: the disc is its sky plus nine skies.
         linear = twice / (1 - twice)
         assert np.median(linear[disc]) / np.median(linear[sky]) == pytest.approx(
             10.0, rel=0.15
@@ -1382,7 +1346,6 @@ def test_a_hull_s_foam_trails_behind_it() -> None:
     sc.camera = top
     sc.cycles.samples = 16
     frame = shoot((128, 128), "wake")
-    # A metre a pixel, east to the right; both slices sit clear of the hull.
     astern, ahead = frame[59:69, 24:44], frame[59:69, 84:104]
     assert astern.mean() > 1.5 * ahead.mean()
 
@@ -1427,7 +1390,6 @@ def _set_after(setting: str, built: bool) -> np.ndarray:
             sc.cycles.samples = 32
         else:
             sc.world["sun_elevation"] = math.radians(12.0)
-            # As the UI does; a Python assignment to an ID property tags nothing.
             sc.world.update_tag()
     return shoot((160, 90), f"after_{setting}_{built}")
 
@@ -1450,7 +1412,6 @@ def test_each_camera_draws_for_its_own_pixel() -> None:
     after = shoot((160, 90), "coarse")
     alone = _rig(160)
     built = scene.build(alone, "eo")
-    # The build starts from factory settings, a new scene.
     sc = bpy.context.scene
     sc.cycles.samples = 16
     sc.camera = built.cameras[alone.mounts[0].name]
@@ -1458,7 +1419,6 @@ def test_each_camera_draws_for_its_own_pixel() -> None:
 
 
 SKY_RGB = (0.5, 1.0, 2.0)
-# Exact in Radiance's shared exponent, and a disc to `skies.sun`.
 DISC_RGB = (1024.0, 768.0, 512.0)
 DISC_RADIUS_DEG = 0.5
 
@@ -1477,10 +1437,7 @@ def _photo_with_a_sun(path: Path, photo: skies.Photo) -> None:
     rgba = np.ones((h, w, 4), np.float32)
     rgba[..., :3] = np.where(disc[..., None], DISC_RGB, SKY_RGB)
     image = bpy.data.images.new("photo", w, h, float_buffer=True)
-    # From the default colour space the file holds the buffer sRGB-encoded. Set before
-    # the pixels.
     image.colorspace_settings.name = "Non-Color"
-    # Bottom row first.
     image.pixels.foreach_set(rgba[::-1].ravel())
     image.filepath_raw = str(path)
     image.file_format = "HDR"
@@ -1527,8 +1484,6 @@ def test_fog_dims_a_photographed_sun_by_its_beam_and_mists_the_rest(
         return
     assert 0.0 < sky.sun_transmittance < 1.0
 
-    # A card across the frame, its airlight the sky without the disc, as the Sky
-    # Texture's is.
     range_m = math.log(2.0) / sky.extinction_per_m
     bpy.ops.mesh.primitive_plane_add(size=range_m)
     card = bpy.context.object
@@ -1627,7 +1582,7 @@ def _horizon(aerosol_density: float) -> np.ndarray:
     tree.links.new(texture.outputs["Color"], tree.nodes["Background"].inputs["Color"])
     lens = bpy.data.cameras.new("probe")
     lens.angle = math.radians(0.05)
-    probe(lens, pitch_deg=90.0)  # level, towards +Y
+    probe(lens, pitch_deg=90.0)
     return shoot_rgb((5, 5), "horizon")[2, 2]
 
 

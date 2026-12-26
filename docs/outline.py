@@ -35,7 +35,6 @@ def outlined(pic: np.ndarray, found: sv.Detections) -> np.ndarray:
     if not len(found):
         return pic
     red = sv.Color.from_hex(brand.FOCUS_RED)
-    # `found` carries no class ids, which the default lookup needs.
     by_index = sv.ColorLookup.INDEX
     grown = sv.Detections(
         xyxy=found.xyxy,

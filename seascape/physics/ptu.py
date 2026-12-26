@@ -6,14 +6,9 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-# `PGain`: deg/s of tilt speed per degree the head is off its target; `DGain` and
-# `IGain` are 0.
 GAIN_PER_S = 10.0
-# The clamp on `tilt_speed_des`.
 MAX_SPEED_DEG_S = 50.0
-# `tilt_speed_des`'s dead band filter.
 DEAD_BAND_DEG_S = 1.0
-# The stabilisation thread's period, STAB_UPDATE_TIME_NS.
 TICK_S = 0.015
 # Judgement: ten of the loop's time constants, so the head starts in its steady lag.
 SETTLE_S = 10.0 / GAIN_PER_S

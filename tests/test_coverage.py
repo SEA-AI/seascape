@@ -66,13 +66,11 @@ def passing() -> tuple[Seen, ...]:
 
 
 def test_a_container_drawn_wider_off_its_axis_between_the_ends_passes() -> None:
-    # A pinhole draws it wider off the frame's axis.
     frames = (BOXED, [(BUOY, NEAR_M, False, 6), (BOX, 300.0, False, 40, 60)], BOXED)
     check(seen(T1=frames, RGB1=frames), NEEDS)
 
 
 def test_a_buoy_a_pixel_narrower_than_its_widest_box_is_whole() -> None:
-    # Box widths round to whole pixels.
     frames: tuple[Seen, ...] = (
         BOXED,
         [(BUOY, NEAR_M, False, 6, 5)],
@@ -91,7 +89,6 @@ def test_a_container_shorter_than_its_least_height_misses_the_ends() -> None:
 
 def test_an_object_counts_toward_the_requirement_nearest_its_range() -> None:
     needs = [ring(NEAR_M, "T1"), ring(FAR_M, "T1")]
-    # 60 m is nearer 40 than 100 by ratio, so it serves only the near ring.
     buoys: Seen = [(BUOY, NEAR_M, False, 6), (BUOY, 60.0, False, 6)]
 
     with pytest.raises(ValueError, match="T1 never sees a buoy 100 m out"):
@@ -100,7 +97,6 @@ def test_an_object_counts_toward_the_requirement_nearest_its_range() -> None:
 
 def test_each_range_met_passes() -> None:
     needs = [ring(NEAR_M, "T1"), ring(FAR_M, "T1")]
-    # 66 m is nearer 100 than 40 by ratio, though not by difference.
     buoys: Seen = [(BUOY, NEAR_M, False, 6), (BUOY, 66.0, False, 6)]
     check(seen(T1=(buoys,)), needs)
 
@@ -114,13 +110,10 @@ def test_a_video_the_render_left_out_fails() -> None:
     ("frames", "error"),
     [
         (
-            # A pixel short of the smallest box a detector takes.
             (BOXED, [(BUOY, NEAR_M, False, 5)], BOXED),
             "T1 never sees a buoy 40 m out whole",
         ),
         (
-            # Full height in one frame, but for a sliver; full width in the next,
-            # but sunk in a trough.
             (
                 BOXED,
                 [(BUOY, NEAR_M, False, 6, 1)],
@@ -130,7 +123,6 @@ def test_a_video_the_render_left_out_fails() -> None:
             "T1 never sees a buoy 40 m out whole",
         ),
         (
-            # Two pixels narrower than its widest box: more than rounding.
             (
                 BOXED,
                 [(BUOY, NEAR_M, False, 6, 4)],
@@ -148,7 +140,6 @@ def test_a_video_the_render_left_out_fails() -> None:
             "T1 misses the container in its first frame",
         ),
         (
-            # Hidden but for a sliver in the last frame.
             ([*BOXED, (BUOY, NEAR_M, False, 6)], [(BOX, 300.0, False, 40, 4)]),
             "T1 misses the container in its last frame",
         ),

@@ -8,15 +8,16 @@ from PIL import Image, ImageOps
 from seascape.config import Mount, Scenario
 from seascape.outputs import agc, brand, canvas, written
 
-# Never redraw the mark: it is the Brand Book's PNG.
+# SEA.AI's Brand Book 2026: the mark's minimum height. Never redraw the mark: it is the
+# Brand Book's PNG.
 MIN_MARK_PX = 15  # Brand Book 2026 minimum height
 # Judgement: the mark's height over the image's short edge.
 MARK_SHARE = 0.03
 # Judgement: readable over a photo without hiding what is under it.
 MARK_OPACITY = 0.7
-# Brand Book clear space: the cursor icon's share of the mark's width.
+# SEA.AI's Brand Book 2026, clear space: the cursor icon's share of the mark's width.
 CURSOR_SHARE = 0.179
-DARK = 128  # luma below this takes the white mark
+DARK = 128
 
 
 def picture(path: Path, tone: agc.Agc) -> Image.Image:
@@ -44,7 +45,6 @@ def watermark(image: Image.Image, *, below: bool = False) -> Image.Image:
         strip = (0, 0, 0, height + 2 * clear)
         image = ImageOps.expand(image, border=strip, fill=canvas.MATTE)
     marked = image.convert("RGBA")
-    # A frame too small for the clear space still takes the mark, flush to its corner.
     left = max(0, marked.width - clear - width)
     top = max(0, marked.height - clear - height)
     behind = marked.crop((left, top, left + width, top + height)).convert("L")

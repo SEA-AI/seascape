@@ -84,8 +84,6 @@ def test_each_pair_s_coarser_video_sets_a_ring() -> None:
 
     rings = buoyage.rings(buoyage.views(rig))
 
-    # Each video pairs with every other; the wide thermal is the coarsest of all,
-    # then the wide RGB, then the narrow thermal against the narrow RGB.
     assert [sorted(r.videos) for r in rings] == [
         ["RGBnFoV", "RGBwFoV", "TnFoV", "TwFoV"],
         ["RGBnFoV", "RGBwFoV", "TnFoV"],
@@ -117,7 +115,6 @@ def test_every_ring_crosses_every_camera_it_serves(path: Path) -> None:
     buoys = [o for o in scenario.objects if o.asset == buoyage.BUOY]
     stops = [0.0, *(move.to_deg for move in scenario.turn.moves)]
 
-    # Each camera of a stitch gets its own crossings.
     span_deg = {
         v: min(rig.rendered[c].hfov_deg for c in sources(video))
         for v, video in rig.videos.items()
@@ -159,7 +156,6 @@ def test_every_buoy_stands_buoy_px_tall_or_more_in_its_coarsest_video() -> None:
         for v, video in rig.videos.items()
     }
     off_m = math.hypot(rig.offset_x_m, rig.offset_y_m)
-    # A stored range is rounded to half a last decimal.
     rounding_m = 0.5 * 10.0**-buoyage.DECIMALS
 
     for ring in buoyage.rings(buoyage.views(rig)):
@@ -167,13 +163,11 @@ def test_every_buoy_stands_buoy_px_tall_or_more_in_its_coarsest_video() -> None:
         for o in scenario.objects:
             if o.asset != buoyage.BUOY or o.range_m != buoyage.stored_m(ring, rig):
                 continue
-            # The cameras turn about the rig, not the origin.
             b = math.radians(o.bearing_deg)
             east = o.range_m * math.sin(b) - rig.offset_x_m
             north = o.range_m * math.cos(b) - rig.offset_y_m
             above_px = (buoy.height_m - buoy.draught_m) * coarsest_px
             above_px /= math.hypot(east, north)
-            # From the ring's range, out to rounding, in to two offsets nearer.
             low = buoyage.BUOY_PX * ring.range_m / (ring.range_m + rounding_m)
             near_m = ring.range_m - 2 * off_m - rounding_m
             assert low <= above_px <= buoyage.BUOY_PX * ring.range_m / near_m

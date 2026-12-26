@@ -206,7 +206,7 @@ class TestFrame:
 
     def test_a_jpg_reads_as_rgb(self, tmp_path: Path) -> None:
         bgr = np.zeros((16, 16, 3), np.uint8)
-        bgr[..., 2] = 255  # red
+        bgr[..., 2] = 255
         cv2.imwrite(str(tmp_path / "f.jpg"), bgr)
         assert render._frame(tmp_path / "f.jpg")[8, 8] == pytest.approx(
             [255, 0, 0], abs=3
@@ -220,7 +220,6 @@ class TestFrame:
 
 
 def built(band: Band, **outputs: object) -> bpy.types.Scene:
-    # No ship: these are render settings.
     scenario = load(OPEN_SEA)
     scenario = scenario.model_copy(
         update={"outputs": scenario.outputs.model_copy(update=outputs)}
@@ -322,13 +321,13 @@ def test_a_frame_renders_in_one_tile() -> None:
 def test_a_relative_output_reaches_blender_absolute_and_must_be_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Patches `bpy.ops`, as its `render` is rebuilt on every access."""
     handed: list[str] = []
 
     def writes_nothing(**_: object) -> set[str]:
         handed.append(bpy.context.scene.render.filepath)
         return {"FINISHED"}
 
-    # bpy.ops.render is rebuilt on every access, so patch the attribute that holds it.
     monkeypatch.setattr(bpy.ops, "render", SimpleNamespace(render=writes_nothing))
     monkeypatch.chdir(tmp_path)
     scenario = variant(outputs={"bands": ["eo"]})
@@ -377,8 +376,6 @@ def _plane_seen_from_above(
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.render.resolution_x, sc.render.resolution_y = resolution
-    # Factory settings put the compositor on the GPU, which a machine without one
-    # aborts on.
     sc.render.compositor_device = "CPU"
     mesh = bpy.data.meshes.new("plane")
     mesh.from_pydata(corners, [], [(0, 1, 2, 3)])
@@ -471,7 +468,6 @@ def _svm_errors(
     sc = bpy.context.scene
     sc.world = add_world(scenario.sky, band)
     seed = scenario.seed
-    # Unculled: culling drops waves, which would shrink the shader under test.
     material = sea.material(
         scenario.sea,
         scenario.wind_waves(),
@@ -496,7 +492,6 @@ def _svm_errors(
         tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"], x.inputs[0]
     )
     for i in range(pad):
-        # Not a constant, or Cycles folds the Mix away.
         factor = tree.nodes.new("ShaderNodeMath")
         factor.operation = "MULTIPLY"
         tree.links.new(x.outputs["X"], factor.inputs[0])
@@ -562,8 +557,6 @@ def _wakes(hulls: int) -> tuple[Wake, ...]:
 CROWD = 64
 
 
-# The heaviest sky: a photo, whose clouds the IR sea reflects, in mist, whose haze takes
-# off the photo's sun disc. The stack is the shader's, so the photo is white.
 MISTED_PHOTO = {"hdri": "rocky_ridge", "visibility_km": 1.2}
 
 
@@ -681,8 +674,6 @@ def _holds(box: tuple[int, int, int, int], u: float, v: float) -> bool:
 def test_each_box_holds_its_hull_centre_through_the_calibration(
     tmp_path: Path,
 ) -> None:
-    # Boxes come from the index pass, which takes the pixel centre at any sample count.
-    # A rolled ship and a pitched rig, so no axis of the calibration is identity.
     scenario = variant(
         ownship={"roll_deg": 2.0, "pitch_deg": 0.5},
         rig={"pitch_deg": -3.0},
@@ -731,7 +722,6 @@ def test_an_instants_whole_box_is_the_one_a_camera_draws(tmp_path: Path) -> None
         assert found.in_frame_share == 1.0
         camera = cameras[names[found.image_id]]
         x, y, w, h = found.bbox
-        # The box's edges halfway along each, from COCO's pixel edges to centres.
         edges = np.array(
             [[x, y + h / 2], [x + w, y + h / 2], [x + w / 2, y], [x + w / 2, y + h]]
         )
@@ -741,11 +731,9 @@ def test_an_instants_whole_box_is_the_one_a_camera_draws(tmp_path: Path) -> None
         bearing = angles.bearing_deg(rays[:, 0], rays[:, 1]) % 360.0
         up = angles.elevation_deg(rays[:, 2])
         px_deg = camera.hfov_deg / camera.width_px
-        # A pixel for the raster, another for the edge's slope across the box.
         assert (bearing[0], bearing[1], up[2]) == pytest.approx(
             (ahead.left_deg, ahead.right_deg, ahead.top_deg), abs=2 * px_deg
         ), camera.name
-        # The nearest waves hide or bare the waterline by a fraction of a metre.
         assert up[3] == pytest.approx(ahead.bottom_deg, abs=2 * px_deg + 0.3)
 
 
@@ -807,7 +795,6 @@ def test_a_crop_records_the_cameras_frame_less_its_edges(tmp_path: Path) -> None
     whole = cv2.imread(str(tmp_path / "bow_eo.png"))
     cut = cv2.imread(str(tmp_path / "bow_cut.png"))
     assert whole is not None and cut is not None
-    # Blender dithers each 8-bit save on its own.
     assert np.abs(cut - whole[6:-10, 24:-8].astype(int)).max() <= 2
     (camera,) = Calibration.read(tmp_path).cameras
     (source,) = Calibration.read(tmp_path).raw
@@ -874,7 +861,6 @@ def test_a_stitch_labels_one_frame_of_both_cameras(tmp_path: Path) -> None:
             "ir_r": ir.model_copy(update=small | {"yaw_deg": 11.4}),
         },
         objects=[target("yacht", 300.0, 0.0)],
-        # eo too: its frames have no stitch to make.
         outputs={"bands": ["eo", "ir"], "samples": {"eo": 1, "ir": 4}},
     )
 
@@ -899,7 +885,6 @@ def test_a_sequence_writes_each_camera_a_folder_of_frames(tmp_path: Path) -> Non
         UNDERWAY,
         cameras={"ir": {"width_px": 80, "height_px": 64}},
         objects=[target("yacht", 300.0, 8.0, heading_deg=270.0, speed_mps=10.0)],
-        # ir: its float render is converted in the frame's folder and must go.
         outputs={"duration_s": 3.0, "fps": 1, "bands": ["ir"], "samples": {"ir": 4}},
     )
 
@@ -917,7 +902,6 @@ def test_a_sequence_writes_each_camera_a_folder_of_frames(tmp_path: Path) -> Non
             next(a.bbox[0] for a in truth.annotations if a.image_id == image.id)
             for image in frames
         ]
-        # Heading west, across a camera facing north.
         assert left == sorted(left, reverse=True), mount.name
         assert left[0] > left[-1], mount.name
     assert not list(tmp_path.rglob("*.exr"))
@@ -956,11 +940,9 @@ def test_a_render_that_dies_keeps_the_truth_of_every_frame_it_wrote(
 def test_an_lwir_jpg_drops_a_hull_lost_in_the_sea(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Between the two hulls' excess, so the far one alone falls short.
     monkeypatch.setattr(labels, "MIN_EXCESS_DE", 10.0)
     scenario = variant(
         cameras={"ir": {"width_px": 160, "height_px": 128}},
-        # The far hull reads nearly as warm as the sea behind it.
         objects=[target("yacht", 300.0), target("yacht", 2000.0, 4.0, t_k=274.0)],
         sky={"solar_gain_k": 0.0},
         outputs={"bands": ["ir"], "samples": {"ir": 4}, "format": "jpg"},

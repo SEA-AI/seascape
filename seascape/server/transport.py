@@ -44,7 +44,6 @@ def mcp(state: State) -> MCPServer:
     """The MCP server, its tools sharing `state`."""
     state.renders.mkdir(parents=True, exist_ok=True)
 
-    # The lifespan runs per connection; jobs outlive one.
     @asynccontextmanager
     async def lifespan(_: MCPServer) -> AsyncGenerator[State]:
         yield state
@@ -55,7 +54,6 @@ def mcp(state: State) -> MCPServer:
         lifespan=lifespan,
     )
     served.prompt()(getting_started)
-    # Only `cancel` asks for approval; `render` writes only expiring job files.
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
     served.add_tool(catalog, annotations=read_only)
     served.add_tool(jobs, annotations=read_only)
@@ -66,7 +64,6 @@ def mcp(state: State) -> MCPServer:
         cancel,
         annotations=ToolAnnotations(destructive_hint=True, open_world_hint=False),
     )
-    # Unstructured: the sheets are images, which structured content cannot carry.
     served.add_tool(get_job, annotations=read_only, structured_output=False)
     served.add_tool(preview, annotations=read_only, structured_output=False)
     return served
@@ -74,7 +71,6 @@ def mcp(state: State) -> MCPServer:
 
 def serve(state: State, host: str, port: int) -> None:
     """Serve `app` on `host`:`port`."""
-    # In a process of its own, so the server never holds Blender.
     try:
         probe = subprocess.run(
             [
@@ -91,7 +87,6 @@ def serve(state: State, host: str, port: int) -> None:
     except subprocess.TimeoutExpired:
         print(f"The GPU probe gave no answer in {PROBE_S:g} s", flush=True)
     except subprocess.CalledProcessError as error:
-        # Serving anyway: each job reports what the render itself finds.
         print(f"The GPU probe failed: {error.stderr.strip()[-500:]}", flush=True)
     else:
         words = probe.stdout.split()
@@ -119,7 +114,7 @@ class _Draining(uvicorn.Server):
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         if self.state.draining:
             super().handle_exit(sig, frame)
-            self.force_exit = True  # or it waits `CLOSE_S` on open streams
+            self.force_exit = True
             return
         self.state.draining = True
         print(
@@ -151,12 +146,14 @@ class _BearerOnly:
 
 
 def app(state: State, host: str) -> Starlette:
-    """The MCP server and the HTTP app that serves it."""
-    # A web page can point a browser on the network at this port by DNS rebinding,
-    # so MCP refuses any Host or Origin not listed.
+    """The MCP server and the HTTP app that serves it.
+
+    A web page can point a browser on the network at this port by DNS rebinding, so MCP
+    refuses any Host or Origin not listed. The app's own lifespan is wrapped, not
+    replaced: it runs the MCP session manager.
+    """
     hosts = list(state.settings.allowed_hosts)
     if tunnel := state.settings.public_url:
-        # `port` is the scheme's default when the URL names none; a Host may carry it.
         hosts += [tunnel.host or "", f"{tunnel.host}:{tunnel.port}"]
     security = TransportSecuritySettings(
         allowed_hosts=hosts,
@@ -168,7 +165,6 @@ def app(state: State, host: str) -> Starlette:
     served.mount("/renders", StaticFiles(directory=state.renders))
     if secret := state.settings.mcp_secret:
         served.add_middleware(_BearerOnly, token=secret.get_secret_value())
-    # Wrap, don't replace: the app's lifespan runs the MCP session manager.
     mcp_lifespan = served.router.lifespan_context
 
     @asynccontextmanager

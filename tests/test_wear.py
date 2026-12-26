@@ -47,7 +47,6 @@ def test_a_point_is_tagged_where_it_sits_in_the_hull_frame(box) -> None:
     obj, zone = box
     wear.tag([obj], [zone], "steel", still=False)
     position_m = _read(obj.data, "wear_position_m")
-    # Turned a quarter: the box's 10 m now runs east, from 5 m to 15 m.
     np.testing.assert_allclose(position_m.min(axis=0), (5.0, -2.0, -1.0), atol=1e-5)
     np.testing.assert_allclose(position_m.max(axis=0), (15.0, 2.0, 2.0), atol=1e-5)
 
@@ -56,7 +55,6 @@ def test_a_face_normal_turns_with_the_fit(box) -> None:
     obj, zone = box
     wear.tag([obj], [zone], "steel", still=False)
     normal = _read(obj.data, "wear_normal")
-    # The faces facing +y as authored face west once turned.
     facing = _normals(obj.data)[:, 1] > 0.5
     np.testing.assert_allclose(normal[facing], [[-1.0, 0.0, 0.0]], atol=1e-6)
 
@@ -82,14 +80,12 @@ def test_a_side_is_as_deep_as_it_sits_below_the_sheer(box) -> None:
     position_m = _read(obj.data, "wear_position_m")
     z = position_m[[loop.vertex_index for loop in obj.data.loops], 2]
     side = np.repeat(zone == ZONE_NAMES.index("paint_hull"), 4)
-    # Sheer at 2 m.
     np.testing.assert_allclose(below_m[side], 2.0 - z[side], atol=1e-5)
-    np.testing.assert_allclose(below_m[~side], 0.0, atol=1e-5)  # the deck is its top
+    np.testing.assert_allclose(below_m[~side], 0.0, atol=1e-5)
 
 
 def test_a_flared_side_finds_its_sheer_a_patch_outboard() -> None:
     """The sheer sits one patch outboard; a higher point of another zone is ignored."""
-    # The last point sets the length, 100 m, so a patch is 0.5 m.
     position_m = np.array([[0, 0, 0], [0.5, 0, 3], [0, 0, 9], [100, 0, 0]], float)
     zone = np.array([0, 0, 1, 0])
     np.testing.assert_allclose(
@@ -115,7 +111,6 @@ def test_each_face_knows_its_asset_length_and_whether_it_is_steel_and_still(
 ) -> None:
     obj, zone = box
     wear.tag([obj], [zone], "steel", still=False)
-    # Turned a quarter, the box's 4 m runs along the fitted bow, north.
     np.testing.assert_allclose(_read(obj.data, "wear_length_m"), 4.0, atol=1e-5)
     np.testing.assert_array_equal(_read(obj.data, "wear_steel"), 1.0)
     np.testing.assert_array_equal(_read(obj.data, "wear_still"), 0.0)
@@ -151,7 +146,6 @@ def test_a_build_tags_a_worn_asset_once_and_prefixes_their_names() -> None:
         meshes = mesh_objects([root])
         assert all("wear_position_m" in o.data.attributes for o in meshes)
         assert all(o.name.startswith("zodiac/") for o in meshes)
-        # A hull is under way: its fouling is polished off.
         assert not any(_read(o.data, "wear_still").any() for o in meshes)
 
 
@@ -213,7 +207,7 @@ def test_copies_wear_apart_alike_on_every_build_and_unworn_ones_not_at_all() -> 
     offsets = [p["wear_offset"] for p in first[:2]]
     assert offsets[0] != offsets[1]
     assert all(p["wear"] == 0.7 for p in first[:2])
-    assert "wear" not in first[2]  # reads 0, which the masks gate to no cover
+    assert "wear" not in first[2]
     assert [p["wear_offset"] for p in parts()[:2]] == offsets
 
 
@@ -226,7 +220,6 @@ def test_dirt_keeps_the_surface_s_alpha_and_paint_fades_but_metal_does_not() -> 
     wear._dirty(material, bpy.data.images.new("crevice", 16, 16))
     (dirt,) = (n for n in nodes if n.type == "BSDF_PRINCIPLED" and n != clean)
     assert dirt.inputs["Alpha"].default_value == pytest.approx(0.3)
-    # 1 - metallic scales the fade
     (paint,) = (n for n in nodes if n.type == "MATH" and n.operation == "SUBTRACT")
     assert paint.inputs[1].default_value == 1.0
     assert paint.outputs[0].links[0].to_node.operation == "MULTIPLY"
@@ -250,7 +243,7 @@ def test_the_atlas_lies_in_the_unit_square_and_leaves_the_uv_maps_alone(box) -> 
     hidden = obj.copy()
     hidden.data = obj.data.copy()
     bpy.context.scene.collection.objects.link(hidden)
-    hidden.hide_set(True)  # edit mode would leave it out
+    hidden.hide_set(True)
     wear.unwrap([obj, hidden])
     uv = _read(obj.data, wear.UV)
     assert uv.min() >= 0.0 and uv[:, :2].max() <= 1.0
@@ -264,7 +257,6 @@ def test_the_atlas_lies_in_the_unit_square_and_leaves_the_uv_maps_alone(box) -> 
 
 def test_a_crevice_is_dark_out_in_the_open_and_bright_in_a_corner() -> None:
     mesh = bpy.data.meshes.new("corner")
-    # A 4 m floor in two strips, the first against a 4 m wall.
     corners = [(x, y, 0) for y in (0, 0.3, 4) for x in (0, 4)]
     corners += [(0, 0, 4), (4, 0, 4)]
     mesh.from_pydata(corners, [], [(0, 1, 3, 2), (2, 3, 5, 4), (0, 6, 7, 1)])
@@ -310,7 +302,6 @@ def _chain(material: bpy.types.Material) -> list[tuple[str, float]]:
     while node.inputs["Factor"].is_linked:
         factor = node.inputs["Factor"].links[0].from_socket.name
         covered = node.inputs["Shader_001"].links[0].from_node
-        # `_reflecting` mixes at the emissivity.
         chain.append((factor, round(covered.inputs["Factor"].default_value, 3)))
         node = node.inputs["Shader"].links[0].from_node
     return chain[::-1]
@@ -320,7 +311,7 @@ def _chain(material: bpy.types.Material) -> list[tuple[str, float]]:
     ("material", "laid"),
     [
         ("grp", ["grime", "rust", "stain", "fouling", "soot"]),
-        ("steel", ["rust", "stain", "fouling", "soot"]),  # grime keeps paint's
+        ("steel", ["rust", "stain", "fouling", "soot"]),
     ],
 )
 def test_a_worn_lwir_skin_lays_each_layer_in_eo_order_at_its_emissivity(
@@ -340,5 +331,4 @@ def test_a_worn_lwir_skin_lays_each_layer_in_eo_order_at_its_emissivity(
     }
     assert _chain(skin) == [(layer, emissivity[layer]) for layer in laid]
     tables = [i for i in bpy.data.images if i.name.startswith(skin.name)]
-    # On steel every layer looks up the clean skin's temperatures.
     assert len(tables) == (1 if material == "steel" else 4)

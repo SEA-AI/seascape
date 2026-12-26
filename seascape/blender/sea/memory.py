@@ -33,9 +33,6 @@ FOAM_NEAR_CELL_M = 0.25
 # that short would lay whitecaps larger than any they measured, so the sea past it
 # takes Monahan's mean.
 FOAM_LONGEST_BREAKER_M = 18.7
-# Numerics: how much wider each next grid's cells are, taking over where a pixel spans
-# a quarter of one; rays per side of a frame its view is sampled at; a grid's widest
-# side, in cells.
 FOAM_LEVEL_RATIO = 4
 FOAM_RAYS = 9
 FOAM_MAX_CELLS = 1024
@@ -53,14 +50,12 @@ def _rays(scenario: Scenario, seen: list[View]) -> list[tuple[Vector, Vector, fl
     rays = []
     for view in seen:
         R_world_camera = view.matrix.to_3x3() @ BLENDER_TO_CV.to_3x3()
-        # Water at x is on the grid at x - v t.
         origin = view.matrix.translation - Vector(
             (drift[0] * view.t_s, drift[1] * view.t_s, 0.0)
         )
         camera = view.mount.camera
         steps = np.linspace(-1.0, 1.0, FOAM_RAYS)
         if camera.lens.fisheye is None:
-            # Not `view_frame`: it takes the scene's aspect, which the build sets last.
             across = math.tan(view.angle_x_rad / 2)
             up = across * camera.height_px / camera.width_px
             frame = [Vector((x * across, y * up, 1.0)) for x in steps for y in steps]
@@ -122,8 +117,6 @@ def _foam_box(
     shrink = 1.0
     box = _box(rays, cell_m, shrink, radius_m)
     while max(box[2:]) > most_m:
-        # The excess over the origins' spread shrinks at most in proportion, so this
-        # may repeat.
         shrink *= (most_m - least_m) / (max(box[2:]) - least_m)
         box = _box(rays, cell_m, shrink, radius_m)
     return (*box, shrink)
@@ -175,16 +168,12 @@ def _write_frames(
     """Each frame's (cover, breaking) as a 16-bit PNG in `folder`."""
     folder.mkdir(parents=True)
     for i, (cover, breaking) in enumerate(frames):
-        # 16 bits hold a fraction to a part in 65535, finer than a half float's 2048.
-        # cv2 takes BGR and writes the top row first; Blender's rows run bottom up.
         counts = np.rint(np.dstack([np.zeros_like(cover), breaking, cover]) * 65535)
         cv2.imwrite(
             str(folder / f"foam_{i + 1:04d}.png"), counts.astype(np.uint16)[::-1]
         )
 
 
-# The foam memories the last build asked for and has not simulated: a build that never
-# renders never pays for them.
 _PENDING: list[Callable[[], None]] = []
 
 
@@ -229,7 +218,6 @@ def keep_foam(blend: Path) -> None:
         blend: Where the `.blend` will be saved; the frames go in `<name>.foam/`.
     """
     remember_foam()
-    # A rebuild without foam leaves no frames of the last one beside it.
     beside = blend.with_suffix(".foam")
     if beside.exists():
         shutil.rmtree(beside)

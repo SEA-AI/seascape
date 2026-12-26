@@ -8,7 +8,7 @@ import pytest
 
 from seascape.physics import aerosol, atmosphere, lwir
 
-# sigma = 2 pi^5 k^4 / (15 h^3 c^2), exactly.
+# By hand: sigma = 2 pi^5 k^4 / (15 h^3 c^2), exactly.
 STEFAN_BOLTZMANN = (
     2 * np.pi**5 * lwir.BOLTZMANN_K**4 / (15 * lwir.PLANCK_H**3 * lwir.LIGHT_C**2)
 )
@@ -78,9 +78,7 @@ def test_table_reproduces_downing_williams_at_their_own_temperature() -> None:
 
 def test_stefan_boltzmann_matches_its_published_value() -> None:
     """Guards the transcription of h, c and k_B against CODATA's rounded sigma."""
-    sigma = (
-        STEFAN_BOLTZMANN  # local: ruff reads a bare constant here as a Yoda condition
-    )
+    sigma = STEFAN_BOLTZMANN
     assert sigma == pytest.approx(5.670374419e-8, rel=1e-9)
 
 
@@ -193,8 +191,8 @@ def test_aerosol_adds_to_water_vapour_which_takes_most_of_the_path() -> None:
     assert clear / typical > 0.8
 
 
-# LOWTRAN 7, north_sea over 501.381 m: maritime aerosol (IHAZE 4) at a VIS of 2 km,
-# advection fog (IHAZE 8) at 1 and 0.5 km.
+# LOWTRAN 7 (Kneizys et al., AFGL-TR-88-0177, 1988), north_sea over 501.381 m: maritime
+# aerosol (IHAZE 4) at a VIS of 2 km, advection fog (IHAZE 8) at 1 and 0.5 km.
 HAZE_2KM, FOG_1KM, FOG_500M = 6.648157e-01, 9.606802e-02, 1.140348e-02
 
 
@@ -209,8 +207,8 @@ def test_under_a_kilometre_the_path_is_lowtrans_advection_fog() -> None:
     assert wmo - clear == pytest.approx((-math.log(FOG_1KM) - clear) * lwir.MOR_PER_VIS)
 
 
-# LOWTRAN 7, midlatitude_winter over 1848.8 m at a VIS of 10 km: maritime aerosol
-# (IHAZE 4) and rural (IHAZE 1).
+# LOWTRAN 7 (Kneizys et al., AFGL-TR-88-0177, 1988), midlatitude_winter over 1848.8 m at
+# a VIS of 10 km: maritime aerosol (IHAZE 4) and rural (IHAZE 1).
 MARITIME_10KM, RURAL_10KM = 0.698957, 0.740998
 
 
@@ -220,7 +218,6 @@ def test_the_haze_is_the_one_asked_for() -> None:
         math.exp(-lwir.path_optical_depth(1848.8, vis_km, "midlatitude_winter", haze))
         for haze in ("maritime", "rural")
     ]
-    # The values above keep six digits.
     assert kept == pytest.approx([MARITIME_10KM, RURAL_10KM], rel=1e-5)
 
 
@@ -333,7 +330,6 @@ def test_a_rough_sea_seen_grazing_reflects_sky_from_above_its_mirror() -> None:
         lwir.Sky(elev, sky).reflected(mirror, slope_sigma=s) for s in (0.05, 0.15)
     )
     assert rough < smooth < flat
-    # Unset, the view is the mirror's elevation.
     assert rough == pytest.approx(
         lwir.Sky(elev, sky).reflected(mirror, slope_sigma=0.15, view_rad=mirror)
     )
@@ -347,7 +343,6 @@ def _tilted_facet_sum(depression: float, tilt: float, sigma: float) -> float:
     elev = np.radians(np.linspace(-90.0, 90.0, 721))
     sky = lwir.sky_radiance(elev)
     c, s = math.cos(tilt), math.sin(tilt)
-    # The eye is at +x; tilting toward it turns the normal from +z toward +x.
     turn = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
     wave = turn @ np.array([0.0, 0.0, 1.0])
     normal = lwir._facets(sigma) @ turn.T
@@ -365,8 +360,8 @@ def _tilted_facet_sum(depression: float, tilt: float, sigma: float) -> float:
 def _shaded(depression: float, tilt: float, sigma: float) -> float:
     """The shader's eps B + (1 - eps) S of facet means."""
     elev = np.radians(np.linspace(0.0, 90.0, 361))
-    view = depression + tilt  # off the wave's plane
-    mirror = depression + 2 * tilt  # off the horizon
+    view = depression + tilt
+    mirror = depression + 2 * tilt
     reflected = lwir.Sky(elev, lwir.sky_radiance(elev)).reflected(
         mirror, slope_sigma=sigma, view_rad=view
     )

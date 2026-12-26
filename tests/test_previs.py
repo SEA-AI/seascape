@@ -33,9 +33,7 @@ from tests.scenarios import SWEEP_SENTRY, target, variant
 @pytest.mark.parametrize(
     ("ranges_m", "rings_m"),
     [
-        # 104 is within 5 % of 100, 120 is not.
         ([200.0, 104.0, 100.0, 120.0], [102.0, 120.0, 200.0]),
-        # 108 is within 5 % of 104 but not of 100, the run's smallest.
         ([100.0, 104.0, 108.0], [102.0, 108.0]),
     ],
 )
@@ -58,11 +56,9 @@ def test_the_top_view_puts_the_bow_up_and_starboard_right() -> None:
     own, seen, right = (
         T_camera_world @ np.array([*p, 0.0, 1.0]) for p in ([0.0, 0.0], ahead, abeam)
     )
-    # A Blender camera's image runs along its +X right and +Y up, looking down -Z.
     assert seen[:2] - own[:2] == pytest.approx([0.0, 100.0], abs=1e-9)
     assert right[:2] - own[:2] == pytest.approx([50.0, 0.0], abs=1e-9)
     assert own[2] < 0.0
-    # Centred on the points, the taller span filling the frame less its margins.
     assert (own[0] + right[0]) / 2 == pytest.approx(0.0, abs=1e-9)
     assert (own[1] + seen[1]) / 2 == pytest.approx(0.0, abs=1e-9)
     assert view.m_per_px == pytest.approx(100.0 * (1 + 2 * MARGIN) / size_px[1])
@@ -84,7 +80,7 @@ def test_the_top_view_holds_every_hull_whole_as_it_moves() -> None:
         roots=[own, yacht],
         fans={},
         rings={},
-        path=cast("Any", None),  # the top view never reads it
+        path=cast("Any", None),
         heading_rad=0.3,
         length_m=12.0,
         reach_m=400.0,
@@ -130,11 +126,9 @@ def test_the_chase_camera_sits_astern_and_above_along_its_look() -> None:
         tuple(bow.xy)
     )
     assert eye.z == pytest.approx(chase.CHASE_UP * length_m)
-    # A Blender camera looks down its -Z, its +Y up the image.
     look = T.to_3x3() @ Vector((0.0, 0.0, -1.0))
     assert angles.bearing_deg(look.x, look.y) == pytest.approx(heading_deg)
     assert math.degrees(math.asin(look.z)) == pytest.approx(chase.CHASE_PITCH_DEG)
-    # Upright and level: +X to starboard of the look; mathutils is single precision.
     starboard = T.to_3x3() @ Vector((1.0, 0.0, 0.0))
     assert tuple(starboard) == pytest.approx((bow.y, -bow.x, 0.0), abs=1e-6)
 
@@ -143,7 +137,6 @@ def test_the_chase_camera_sits_astern_and_above_along_its_look() -> None:
     ("output_fps", "count", "fps", "frames", "play_fps"),
     [
         (25.0, 10, 15.0, [0, 2, 4, 6, 8], 12.5),
-        # Faster than the run is rendered: every frame.
         (10.0, 5, 30.0, [0, 1, 2, 3, 4], 10.0),
     ],
 )
@@ -182,7 +175,6 @@ def test_a_fan_reaches_where_a_pixel_spans_its_footprint() -> None:
     assert reach_m == pytest.approx([scene.FOOTPRINT_M * f for f in focal_px])
     sides_m = [[(far - f.near).length for far in f.far] for f in fans]
     assert sides_m == [pytest.approx([f.reach_m] * 2) for f in fans]
-    # Edge to edge, a level pinhole's field; the ptu's tilt widens it a hair.
     widths_deg = [
         (
             angles.bearing_deg(*(f.far[1] - f.near).xy)
@@ -200,7 +192,6 @@ def test_a_fan_points_along_its_camera_and_turns_with_its_head() -> None:
     scenario = load(SWEEP_SENTRY)
     built = scene._fans(scenario)
     [(path, fans)] = built.values()
-    # The run ends on its start heading: turn the fans where it is furthest off.
     far_s = max(scenario.outputs.times_s, key=lambda t: abs(path(t).heading_rad))
 
     def mids_deg() -> list[float]:
@@ -215,7 +206,6 @@ def test_a_fan_points_along_its_camera_and_turns_with_its_head() -> None:
     scene.turn_fans(built, far_s)
     turn_deg = math.degrees(path(far_s).heading_rad - path(0.0).heading_rad)
 
-    # The ptu's tilt shifts a pinhole's mid bearing by a hair.
     assert start_deg == pytest.approx(
         [
             math.degrees(path(0.0).heading_rad) + m.nominal_azimuth_deg
@@ -331,5 +321,4 @@ def test_each_video_holds_a_frame_per_sample(tmp_path: Path) -> None:
     drawn = previs.draw(scenario, tmp_path, "usv", video_fps=2.0)
 
     assert all(path.exists() for path in drawn.stills.values())
-    # Every fifth of 20 output frames: 0, 0.5, 1 and 1.5 s.
     assert [_frames(path) for path in drawn.videos.values()] == [4, 4]

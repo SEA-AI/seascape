@@ -36,8 +36,8 @@ from seascape.physics import earth, fisheye
 
 FILENAME = "labels.json"
 
-# The horizon bows f dip (sec(hfov / 2) - 1) off its chord, and a segment's bow falls
-# with the square of its length: 16 segments leave 1/256 of it.
+# By hand: the horizon bows f dip (sec(hfov / 2) - 1) off its chord, and a segment's bow
+# falls with the square of its length: 16 segments leave 1/256 of it.
 HORIZON_POINTS = 17
 
 # Judgement: the excess below which a viewer stops seeing a target.
@@ -49,25 +49,36 @@ FLANK_GAP_PX = 4
 
 
 class Target(NamedTuple):
-    """A target as the object-index pass and the world see it."""
+    """A target as the object-index pass and the world see it.
+
+    Attributes:
+        centre_m: World east, north.
+        waterline_m: (N, 2) world east, north along the hull's waterline.
+        topsides_m: (N, 3) world, points bounding the hull from its waterline up.
+        heading_deg: Clockwise from world +Y.
+        dims_m: Length, beam, height above the waterline.
+        engine_off_min: 0 is running.
+    """
 
     pass_index: int
     name: str
     category_id: int
     category: str
     supercategory: str
-    centre_m: tuple[float, float]  # world east, north
-    waterline_m: np.ndarray  # (N, 2) world east, north along the hull's waterline
-    topsides_m: (
-        np.ndarray
-    )  # (N, 3) world, points bounding the hull from its waterline up
-    heading_deg: float  # clockwise from world +Y
-    dims_m: tuple[float, float, float]  # length, beam, height above the waterline
-    engine_off_min: float = 0.0  # 0 is running
+    centre_m: tuple[float, float]
+    waterline_m: np.ndarray
+    topsides_m: np.ndarray
+    heading_deg: float
+    dims_m: tuple[float, float, float]
+    engine_off_min: float = 0.0
 
 
 class Image(Model):
-    """A COCO image, with the camera and instant that took it."""
+    """A COCO image, with the camera and instant that took it.
+
+    Attributes:
+        sensor: The camera as drawn, None where the image did not go through it.
+    """
 
     id: int
     file_name: str
@@ -78,7 +89,6 @@ class Image(Model):
     hfov_deg: float
     time_s: float
     horizon_px: list[tuple[float, float]]
-    # The camera as drawn, None where the image did not go through it.
     sensor: Sensor | None = None
     lens: Lens | None = None
     processing: Processing | None = None
@@ -95,55 +105,74 @@ class Category(Model):
 
 
 class RunLengths(Model):
-    """COCO's uncompressed run-length encoding of a mask."""
+    """COCO's uncompressed run-length encoding of a mask.
 
-    size: tuple[int, int]  # height, width
-    # Alternating runs, background first, counted down each column.
+    Attributes:
+        size: Height, width.
+        counts: Alternating runs, background first, counted down each column.
+    """
+
+    size: tuple[int, int]
     counts: list[int]
 
 
 class Annotation(Model):
-    """A COCO annotation: one target in one image."""
+    """A COCO annotation: one target in one image.
+
+    Attributes:
+        bbox: x, y, width and height.
+        segmentation: RLE under iscrowd 0, which COCO otherwise gives to polygons.
+        area: Pixels the target covers.
+        track_id: The target's, the same in every image and instant of a render; None in
+            a file from before it.
+        range_m: From the camera, over the sea: to the hull's centre, and to its nearest
+            waterline, which is what a range from the horizon measures.
+        bearing_deg: Clockwise from world +Y, in [0, 360).
+        heading_deg: Clockwise from world +Y, in [0, 360).
+        dims_m: Length, beam, height above the waterline, as floated.
+        truncated: The box touches the frame's edge.
+        in_frame_share: The share of the box around the whole target, hidden parts too,
+            that the frame holds. None where the target reaches behind the camera, so
+            that no box holds it, and in a file from before it.
+        engine_off_min: 0 is running.
+    """
 
     id: int
     image_id: int
     category_id: int
-    bbox: tuple[int, int, int, int]  # x, y, width, height
-    # RLE under iscrowd 0, which COCO otherwise gives to polygons.
+    bbox: tuple[int, int, int, int]
     segmentation: RunLengths
-    area: int  # pixels the target covers
+    area: int
     iscrowd: int = 0
-    # The target's, the same in every image and instant of a render; None in a file
-    # from before it.
     track_id: int | None = None
     name: str
-    # From the camera, over the sea: to the hull's centre, and to its nearest
-    # waterline, which is what a range from the horizon measures.
     range_m: float
     waterline_range_m: float
-    bearing_deg: float  # clockwise from world +Y, in [0, 360)
-    heading_deg: float  # clockwise from world +Y, in [0, 360)
-    # length, beam, height above the waterline, as floated
+    bearing_deg: float
+    heading_deg: float
     dims_m: tuple[float, float, float]
-    truncated: bool  # the box touches the frame's edge
-    # The share of the box around the whole target, hidden parts too, that the frame
-    # holds. None where the target reaches behind the camera, so that no box holds it,
-    # and in a file from before it.
+    truncated: bool
     in_frame_share: float | None = None
-    engine_off_min: float = 0.0  # 0 is running
+    engine_off_min: float = 0.0
 
 
 class Dropped(Model):
-    """A target of the scenario that an image carries no annotation for, and why."""
+    """A target of the scenario that an image carries no annotation for, and why.
+
+    Attributes:
+        track_id: As an annotation's.
+        bearing_deg: Clockwise from world +Y, in [0, 360).
+        in_frame_share: As an annotation's.
+        excess_de: For "low_contrast" only; bbox and area as an annotation's.
+    """
 
     image_id: int
-    track_id: int | None = None  # as an annotation's
+    track_id: int | None = None
     name: str
     range_m: float
-    bearing_deg: float  # clockwise from world +Y, in [0, 360)
-    in_frame_share: float | None = None  # as an annotation's
+    bearing_deg: float
+    in_frame_share: float | None = None
     reason: Literal["no_pixels", "low_contrast"]
-    # For "low_contrast" only; bbox and area as an annotation's.
     excess_de: float | None = None
     bbox: tuple[int, int, int, int] | None = None
     area: int | None = None
@@ -152,20 +181,28 @@ class Dropped(Model):
 class Sighting(Model):
     """A target from a rig's head, whether or not a camera sees it: ranges and angles
     are from the head's origin, elevations up from world's horizontal plane.
+
+    Attributes:
+        position_m: World east, north of the hull's centre.
+        heading_deg: Clockwise from world +Y, in [0, 360).
+        dims_m: As an annotation's.
+        range_m: To the hull's centre, over the sea.
+        waterline_range_m: To its nearest waterline, over the sea.
+        bearing_deg: Of the centre, clockwise from world +Y, in [0, 360).
+        left_deg: The box around the whole target from its waterline up, as if nothing
+            hid it: bearings of its left and right edges, right < left when it spans
+            north, and elevations of its bottom and top.
     """
 
     track_id: int
     name: str
     category: str
-    position_m: tuple[float, float]  # world east, north of the hull's centre
-    heading_deg: float  # clockwise from world +Y, in [0, 360)
-    dims_m: tuple[float, float, float]  # as an annotation's
-    range_m: float  # to the hull's centre, over the sea
-    waterline_range_m: float  # to its nearest waterline, over the sea
-    bearing_deg: float  # of the centre, clockwise from world +Y, in [0, 360)
-    # The box around the whole target from its waterline up, as if nothing hid it:
-    # bearings of its left and right edges, right < left when it spans north, and
-    # elevations of its bottom and top.
+    position_m: tuple[float, float]
+    heading_deg: float
+    dims_m: tuple[float, float, float]
+    range_m: float
+    waterline_range_m: float
+    bearing_deg: float
     left_deg: float
     right_deg: float
     bottom_deg: float
@@ -173,16 +210,21 @@ class Sighting(Model):
 
 
 class Instant(Model):
-    """Every target at one time from one rig, seen or not."""
+    """Every target at one time from one rig, seen or not.
+
+    Attributes:
+        image_ids: The images the rig took then.
+        horizon_deg: The sea horizon's elevation from the head, below 0; None with the
+            head below the sea's mean level, in a trough. Limitation: up from level at
+            the head, which tilts off world's horizontal by the distance from world's
+            origin over the radius.
+    """
 
     time_s: float
     rig: str
-    image_ids: list[int]  # the images the rig took then
+    image_ids: list[int]
     T_world_ownship: Matrix4
     T_world_head: Matrix4
-    # The sea horizon's elevation from the head, below 0; None with the head below the
-    # sea's mean level, in a trough. Limitation: up from level at the head, which tilts
-    # off world's horizontal by the distance from world's origin over the radius.
     horizon_deg: float | None
     targets: list[Sighting]
 
@@ -225,8 +267,6 @@ class Labels(Model):
                 microbolometer and AGC. Any other frame records none of them.
             faint: The targets to drop, by name, each with its excess ΔE*ab.
         """
-        # Only an 8-bit EO frame went through the camera's chain, and only an integer
-        # LWIR one (png, jpg) through the microbolometer and the AGC that tones it.
         grade = (
             settings is not None and settings.band == "eo" and frame.dtype == np.uint8
         )
@@ -449,7 +489,6 @@ def _in_frame_share(camera: CameraCalibration, points: np.ndarray) -> float | No
         return 0.0
     if len(seen) < len(points):
         return None
-    # calibration.json's pixel centres to COCO's edges.
     low, high = seen.min(axis=0) + 0.5, seen.max(axis=0) + 0.5
     size = (camera.width_px, camera.height_px)
     held = np.minimum(high, size) - np.maximum(low, 0.0)
@@ -470,10 +509,12 @@ def _waterline_range_m(target: Target, at: np.ndarray) -> float:
 
 
 def _sighted(target: Target, head: np.ndarray) -> Sighting:
-    """`target` from `head`, (3,) in world."""
+    """`target` from `head`, (3,) in world.
+
+    Off the centre's bearing, so a target due south does not span the wrap.
+    """
     range_m, bearing = _to_centre(target, head[:2])
     toward = target.topsides_m - head
-    # Off the centre's bearing, so a target due south does not span the wrap.
     off = angles.wrapped_deg(angles.bearing_deg(toward[:, 0], toward[:, 1]) - bearing)
     up = np.degrees(np.arctan2(toward[:, 2], np.hypot(toward[:, 0], toward[:, 1])))
     return Sighting(
@@ -495,7 +536,6 @@ def _sighted(target: Target, head: np.ndarray) -> Sighting:
 
 def _run_lengths(mask: np.ndarray) -> RunLengths:
     column_major = mask.ravel(order="F")
-    # np.diff of bools is XOR: True at each flip.
     flips = np.flatnonzero(np.diff(column_major)) + 1
     runs = np.diff(flips, prepend=0, append=len(column_major)).tolist()
     return RunLengths(size=mask.shape, counts=[0, *runs] if column_major[0] else runs)
@@ -570,14 +610,16 @@ def excess_de(index: np.ndarray, frame: np.ndarray, pass_index: int) -> float | 
 
 
 def cielab(frame: np.ndarray) -> np.ndarray:
-    """An 8-bit RGB or grey frame in CIE 1976 L*a*b* (ISO/CIE 11664-4)."""
+    """An 8-bit RGB or grey frame in CIE 1976 L*a*b* (ISO/CIE 11664-4).
+
+    Float, as 8-bit Lab is rescaled to 0 to 255. OpenCV's D65 leaves grey a chroma of
+    about 0.01 that bends with L*.
+    """
     grey = frame.ndim == 2
     if grey:
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
-    # Float, as 8-bit Lab is rescaled to 0 to 255.
     lab = cv2.cvtColor(frame.astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
     if grey:
-        # OpenCV's D65 leaves grey a chroma of about 0.01 that bends with L*.
         lab[..., 1:] = 0
     return lab
 
@@ -634,7 +676,6 @@ def background(
         (xl, left), (xr, right) = points
         t = (where - xl) / (xr - xl)
         if y not in lines:
-            # A borrowed line holds level past its flanks rather than run off them.
             t = t.clip(0, 1)
         behind[y, where] = left + np.outer(t, right - left)
     return behind
@@ -665,7 +706,6 @@ def horizon_px(camera: CameraCalibration, radius_m: float) -> list[tuple[float, 
     R_world_camera, (cx, cy, cz) = T_world_camera[:3, :3], T_world_camera[:3, 3]
     k_inv = np.linalg.inv(camera.K)
     u = np.linspace(0.0, camera.width_px, HORIZON_POINTS)
-    # The world ray through (u, v) is p + v q, in calibration.json's pixels.
     p = R_world_camera @ k_inv @ np.stack([u - 0.5, np.zeros_like(u), np.ones_like(u)])
     q = R_world_camera @ k_inv @ np.array([0.0, 1.0, 0.0])
     b0 = p[2] + (cx * p[0] + cy * p[1]) / radius_m
@@ -674,7 +714,7 @@ def horizon_px(camera: CameraCalibration, radius_m: float) -> list[tuple[float, 
     qa = b1 * b1 - s * (q[0] ** 2 + q[1] ** 2)
     qb = 2 * b0 * b1 - 2 * s * (p[0] * q[0] + p[1] * q[1])
     qc = b0 * b0 - s * (p[0] ** 2 + p[1] ** 2)
-    with np.errstate(invalid="ignore"):  # nan: the column never meets the sea
+    with np.errstate(invalid="ignore"):
         root = np.sqrt(qb * qb - 4 * qa * qc)
     roots = (-qb + np.stack([root, -root])) / (2 * qa)
     v = np.where(b0 + roots[0] * b1 < 0, roots[0], roots[1]) + 0.5
@@ -724,7 +764,6 @@ def agcs(folder: Path) -> dict[str, Toning]:
     if not path.exists():
         return found
     labels = Labels.model_validate_json(path.read_text())
-    # A merged set records one scenario per seed, so a camera has one AGC per seed.
     if "scenarios" in labels.info:
         raise ValueError(f"{folder}: a merged set; use each seed's folder on its own")
     found.update((i.camera, i.agc) for i in labels.images if i.agc is not None)

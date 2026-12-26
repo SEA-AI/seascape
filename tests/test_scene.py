@@ -89,7 +89,6 @@ from tests.scenarios import (
 )
 
 SCENARIO = load(BASELINE)
-# The manifest fields a fit does not read.
 ASSET: dict[str, Any] = {
     "description": "x",
     "category": "x",
@@ -101,7 +100,6 @@ ASSET: dict[str, Any] = {
     "licence": "x",
     "attribution": "x",
 }
-# A lens of the test's own: no shipped preset is pinned.
 LENS: dict[str, Any] = {
     "band": "eo",
     "hfov_deg": 49.0,
@@ -118,7 +116,6 @@ def _in_frame(camera: CameraCalibration, direction: Vector | np.ndarray) -> bool
     """Whether a world direction from the camera lands on its sensor."""
     rotation = np.array(camera.extrinsics["world"])[:3, :3]
     x, y, z = np.array(camera.K) @ (rotation.T @ np.asarray(direction))
-    # Pixel centres sit at integers, so the sensor spans -0.5 to size - 0.5.
     return bool(
         z > 0
         and -0.5 <= x / z <= camera.width_px - 0.5
@@ -388,7 +385,6 @@ class TestEoBand:
                 assert max(axes[1]) - min(axes[1]) == pytest.approx(asset.length_m)
             elif isinstance(asset, Buoy):
                 assert max(axes[2]) - min(axes[2]) == pytest.approx(asset.height_m)
-            # 1 mm: the fit runs through float32 mesh coordinates.
             assert min(axes[2]) == pytest.approx(-asset.draught_m, abs=1e-3), (
                 "keel sits at the manifest draught, not on the surface"
             )
@@ -489,7 +485,6 @@ class TestEoBand:
         per_m = 1 / GUST_TILE_M
         downwind = math.radians(SCENARIO.sea.wind_from_deg + 180.0)
         speed = SCENARIO.sea.wind_speed_mps
-        # The noise read at x - U t is the noise at x carried U t downwind.
         assert tuple(carry.inputs["Vector"].default_value) == pytest.approx(
             (
                 -speed * per_m * math.sin(downwind),
@@ -623,7 +618,6 @@ def test_a_saved_build_reopens_with_its_lookup_tables(
     ]
     assert tables
     path = tmp_path / f"{band}.blend"
-    # A copy, so the session keeps its own file.
     bpy.ops.wm.save_as_mainfile(filepath=str(path), copy=True)
     with bpy.data.libraries.load(str(path)) as (_, loaded):
         loaded.images = [image.name for image in tables]
@@ -745,7 +739,6 @@ def test_a_turbine_is_fitted_on_its_tower() -> None:
     turbine = manifest()["turbine_15mw_monopile"].model_copy(
         update={"height_m": 200.0, "draught_m": 20.0}
     )
-    # Its tower at the origin, its rotor 10 units ahead and 50 either side.
     corners = [Vector((x, y, z)) for x in (-50, 50) for y in (-5, 10) for z in (0, 100)]
 
     fitted = [_fit(corners, turbine) @ c for c in corners]
@@ -771,7 +764,6 @@ def test_a_pitched_rig_rolls_the_horizon_of_its_off_axis_cameras() -> None:
         (1.0, 0.0, 0.0)
     )
 
-    # Blender keeps a pose in float32: 2^-23 rad is about 7e-6 deg.
     assert math.degrees(math.asin(across.normalized().z)) == pytest.approx(
         expected, abs=1e-5
     )
@@ -808,7 +800,6 @@ def test_a_lighter_ownship_lifts_its_rig_with_its_hull() -> None:
     rise_m = ship.draught_m - lightest_m
     heights = []
     for draught_m in (None, lightest_m):
-        # On a calm sea: a lighter hull heaves differently.
         calm = {"wind_speed_mps": 0, "swell": None}
         built = scene.build(
             variant(ownship={"asset": "cargo_ship", "draught_m": draught_m}, sea=calm),
@@ -897,7 +888,6 @@ def test_an_ownship_hull_rides_the_sea_under_its_script() -> None:
         still.append(up - earth.sea_z_m(east, north, radius) - script - heave)
         calibration = scene.calibrate(built, scenario.mounts[0], "frame.png", t_s)
         mounted.append(np.array(calibration.extrinsics["ownship"]))
-        # Blender draws the camera motion composed; 1e-5: float32 down the chain.
         drawn = built.cameras[scenario.mounts[0].name].matrix_world @ BLENDER_TO_CV
         assert np.array(calibration.extrinsics["world"]) == pytest.approx(
             np.array(drawn), abs=1e-5
@@ -907,9 +897,6 @@ def test_an_ownship_hull_rides_the_sea_under_its_script() -> None:
         assert tuple(built.root.rotation_euler)[:2] == pytest.approx(
             (math.radians(tilt_pitch), math.radians(tilt_roll)), abs=1e-6
         )
-        # The deck the pan-tilt loop holds against is the one Blender draws. The up
-        # row is all the loop reads, and the heading leaves it be. 1e-6: Blender's
-        # matrix_world is float32, a few ulp near 1 down the parent chain.
         assert np.array(built.ownship.matrix_world)[2, :3] == pytest.approx(
             tilt(t_s)[2], abs=1e-6
         )
@@ -948,7 +935,6 @@ def test_a_band_the_rig_cannot_see_is_an_error() -> None:
 
 def test_the_ir_sky_and_air_follow_the_chosen_atmosphere_and_haze() -> None:
     """Not the defaults: a scene that dropped either would read lwir's own."""
-    # Validated, not `model_copy`: validation gives the air and sea the profile's own.
     data = SCENARIO.model_dump()
     data["sky"] = {k: v for k, v in data["sky"].items() if k != "t_air_k"}
     data["sea"] = {k: v for k, v in data["sea"].items() if k != "t_sea_k"}
@@ -1035,7 +1021,6 @@ def test_a_hull_s_topsides_bound_its_every_vertex_above_the_water(asset: str) ->
     rng = np.random.default_rng(0)
     toward = rng.normal(size=(3, 200))
     toward /= np.linalg.norm(toward, axis=0)
-    # bmesh holds float32: 1e-4 m is far above its error over a hull's length.
     assert (bounds @ toward).max(axis=0) == pytest.approx(
         (np.concatenate([dry, crossings]) @ toward).max(axis=0), abs=1e-4
     )
@@ -1061,8 +1046,6 @@ def test_a_lighter_draught_raises_the_hull_and_its_waterline() -> None:
     )
     assert keel_m == pytest.approx(5.0 - manifest()["bulk_carrier"].draught_m, abs=1e-3)
     assert raised["height_m"] == pytest.approx(level["height_m"] + 5.0)
-    # Both hulls stand at the origin, so their waterlines are comparable as they are.
-    # Wall-sided amidships, it keeps its beam; its bulb and stern change its length.
     (beam_m, length_m), (raised_beam_m, raised_length_m) = (
         np.ptp(in_world(a, outline(a).waterline)[:, :2], axis=0)
         for a in (level, raised)
@@ -1132,7 +1115,6 @@ class TestIrBand:
             zone = thermal.ZONES[name]
             assert skin.inputs["Factor"].default_value == pytest.approx(zone.emissivity)
             scatter = skin.inputs["Shader"].links[0].from_node.bl_idname
-            # Blender 4 merged Glossy into Anisotropic and kept Anisotropic's bl_idname.
             assert scatter == (
                 "ShaderNodeBsdfAnisotropic"
                 if name == "glass"
@@ -1216,7 +1198,7 @@ class TestIrBand:
         sky = _sky_round(SCENARIO.sky, None)
         slope_max = _sea_node("sea_slope_along").inputs[1].default_value
         sigmas = _row_sigmas(slope_max)
-        roughest = table[(SLOPE_ROWS - 1) * VIEW_ROWS]  # its grazing view
+        roughest = table[(SLOPE_ROWS - 1) * VIEW_ROWS]
         grazing = (mirror >= 0) & (mirror < math.radians(5.0))
         flat = lwir.Sky(*sky).reflected(mirror[grazing])
         assert np.all(roughest[grazing] < flat), "facets seen grazing lean to the eye"
@@ -1240,8 +1222,8 @@ class TestIrBand:
         rng = np.random.default_rng(0)
         hot = lwir.band_radiance(SCENARIO.sea.t_sea_k)
         for tile in (0, SLOPE_ROWS // 2, SLOPE_ROWS - 1):
-            mu = rng.uniform(0.02, 0.98, 40) ** 2  # grazing views too
-            sin_mirror = rng.uniform(-0.3, 0.98, 40)  # below the horizon too
+            mu = rng.uniform(0.02, 0.98, 40) ** 2
+            sin_mirror = rng.uniform(-0.3, 0.98, 40)
             y = np.clip(np.sqrt(mu) * rows - 0.5, 0, rows - 1)
             x = np.clip((sin_mirror + 1) / 2 * cols - 0.5, 0, cols - 1)
             y0, x0 = (
@@ -1298,7 +1280,6 @@ class TestIrBand:
         strongest = 2 * max(
             waves.cox_munk_variances(speed)
         ) + gust_max * waves.gust_slope_variance(speed)
-        # Per axis: lwir draws each facet's two slopes with this sigma.
         sigma_max = math.sqrt(strongest / 2)
         for row in (0, rows // 2, rows - 1):
             theta, eps = lwir.emissivity_curve(
@@ -1352,7 +1333,6 @@ def test_a_target_underway_runs_along_its_heading_on_the_curved_sea() -> None:
         OPEN_SEA,
         [
             "outputs.duration_s = 0.3",
-            # A calm sea: no heave, so the hull's height is the curved sea's.
             "sea.wind_speed_mps = 0.0",
             'objects = [{ asset = "yacht", range_m = 2000.0, bearing_deg = 8.0, '
             "heading_deg = 270.0, speed_mps = 6.0 }]",
@@ -1498,7 +1478,6 @@ def test_a_head_on_a_pan_tilt_unit_pans_the_turn_and_holds_its_pitch() -> None:
     axis = motion.azimuth_deg(scenario, name)
     mount_deg = scenario.rigs[name].pitch_deg
     bpy.context.scene.frame_set(0)
-    # float32 matrices in Blender.
     assert motion.cameras_at_start(scenario, name)[
         scenario.mounts[0].camera_name
     ] == pytest.approx(
@@ -1507,8 +1486,6 @@ def test_a_head_on_a_pan_tilt_unit_pans_the_turn_and_holds_its_pitch() -> None:
     )
 
     omega = 2.0 * math.pi / 4.0
-    # A base tilted `tilt` turns a boresight at `down` below it by about
-    # tilt * tan(down) + tilt^2 / 2.
     tilt, down = math.radians(math.hypot(3.0, 5.0)), math.radians(1.9)
     turns_deg = math.degrees(tilt * math.tan(down) + tilt**2 / 2)
     base, held = [], []
@@ -1521,8 +1498,6 @@ def test_a_head_on_a_pan_tilt_unit_pans_the_turn_and_holds_its_pitch() -> None:
                 level_ownship(t_s), angles.direction(axis(t_s), 0.0)
             )
         )
-        # Blender draws the head the loop holds; 1e-4 deg is float32's asin noise and
-        # more.
         forward = np.array(built.heads[name].matrix_world)[2, 1]
         assert math.degrees(math.asin(forward)) == pytest.approx(
             motion.world_elevation_deg(
@@ -1531,7 +1506,6 @@ def test_a_head_on_a_pan_tilt_unit_pans_the_turn_and_holds_its_pitch() -> None:
             ),
             abs=1e-4,
         )
-        # The head itself holds -1.9, its mount's -2.0 included.
         held.append(elevation + 1.9)
     passed = omega / math.hypot(omega, ptu.GAIN_PER_S)
     assert max(map(abs, base)) > 4.0
@@ -1541,7 +1515,7 @@ def test_a_head_on_a_pan_tilt_unit_pans_the_turn_and_holds_its_pitch() -> None:
 
 
 class TestOwnshipUnderway:
-    SPEED_MPS = 400.0  # far past a boat's, so the sea's curve is measurable
+    SPEED_MPS = 400.0
     STRAIGHT = variant(outputs={"duration_s": 2.0}, ownship={"speed_mps": SPEED_MPS})
     STEERED = variant(
         outputs={"duration_s": 4.0},
@@ -1594,7 +1568,6 @@ class TestOwnshipUnderway:
         assert np.linalg.norm(step, axis=1) / np.diff(times) == pytest.approx(
             self.SPEED_MPS, rel=2e-3
         )
-        # A step runs along the mean of its two ends' headings.
         along = np.degrees(np.arctan2(step[:, 0], step[:, 1]))
         assert along == pytest.approx((bearing[1:] + bearing[:-1]) / 2, abs=0.5)
         quarter = np.argmin(abs(times - 4.0 / 4))
@@ -1661,7 +1634,6 @@ class TestSlicks:
         toward = math.radians(self.SLICKS.sea.wind_from_deg + 180.0)
         downwind = np.array([math.sin(toward), math.cos(toward)])
         assert along @ downwind == pytest.approx(np.linalg.norm(along))
-        # Sockets hold float32.
         assert across @ downwind == pytest.approx(
             0.0, abs=1e-6 * np.linalg.norm(across)
         )
@@ -1813,7 +1785,6 @@ class TestSeaEvolves:
         assert _finest_m(scenario, built) == pytest.approx(
             (mount.rig.height_m + lowest - crest_m) * pixel_rad, rel=1e-5
         )
-        # The shader's pixel, and so the finest one, scales with the render's size.
         bpy.context.scene.render.resolution_percentage = 50
         assert _finest_m(scenario, built) == pytest.approx(
             2 * (mount.rig.height_m + lowest - crest_m) * pixel_rad, rel=1e-5
@@ -1835,7 +1806,6 @@ class TestSeaEvolves:
     def test_a_still_leaves_the_sea_unkeyed(self) -> None:
         scene.build(load(OPEN_SEA), "eo")
         assert _sea_node("sea_time").outputs["Value"].default_value == 0.0
-        # Drivers make animation data; a still has no action.
         assert bpy.data.materials["sea"].node_tree.animation_data.action is None
 
 
@@ -1874,7 +1844,6 @@ class TestLoop:
             )
             assert sum(weight) == pytest.approx(1.0, abs=1e-6)
             for w, c in zip(weight, carried_s, strict=True):
-                # A layer is carried back to the start where its weight reaches 0.
                 assert w == pytest.approx(2 * min(c, span_s - c) / span_s, abs=1e-6)
 
     def test_a_loop_s_windrows_and_lace_hold_still_with_its_foam(self) -> None:
@@ -1882,7 +1851,6 @@ class TestLoop:
         for name in ("windrows", "whitecap_lace"):
             carry = _sea_node(f"{name}_carry").inputs["Vector"].default_value
             assert tuple(carry[:2]) == (0.0, 0.0)
-            # Nothing moves, so nothing crossfades.
             assert f"{name}_weight_0" not in nodes
 
 
@@ -1938,7 +1906,6 @@ def keyed() -> Iterator[tuple[str, np.ndarray]]:
 
 
 class TestDrifting:
-    # Every eighth of the drift lands on a frame.
     SCENARIO = variant(FISHTAILING, outputs={"fps": 4})
 
     @pytest.fixture(scope="class", autouse=True)
@@ -1982,7 +1949,6 @@ class TestDrifting:
         corners = box_corners(mesh_objects([root]), root.matrix_world.inverted())
         length = max(c.y for c in corners) - min(c.y for c in corners)
         beam = max(c.x for c in corners) - min(c.x for c in corners)
-        # The keel as `_parts` measures it, level with the waterline at z = 0.
         into = np.array(root.matrix_world.inverted())
         facets = triangles(mesh_objects([root])) @ into[:3, :3].T + into[:3, 3]
         box_beam_m, box_draught_m = box_m(*keel_m(facets), length, 0.0)
@@ -2001,7 +1967,6 @@ class TestDrifting:
             sc.frame_set(frame)
             east, north, up = root.matrix_world.translation
             t_s = scenario.outputs.times_s[frame]
-            # Only the tall waves move the water the hull sits on.
             assert len(_tall(scenario)) < len(wave_field(scenario))
             rest = waves.gerstner_rest_m(
                 _tall(scenario), np.array(east), np.array(north), t_s
@@ -2014,7 +1979,6 @@ class TestDrifting:
                 beam,
                 box_beam_m,
                 box_draught_m,
-                # Under way along the heading, and fishtailing about it.
                 path(t_s).east_mps,
                 path(t_s).north_mps,
             )
@@ -2038,7 +2002,6 @@ def test_a_loop_keyed_one_frame_past_its_end_is_back_at_its_first() -> None:
     times_s, span_s = outputs.times_s, outputs.span_s
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(Outputs, "times_s", property(lambda _: [*times_s, span_s]))
-        # span_s counts times_s; hold it at the real clip's.
         patch.setattr(Outputs, "span_s", property(lambda _: span_s))
         scene.build(TestDrifting.SCENARIO)
 
@@ -2048,7 +2011,6 @@ def test_a_loop_keyed_one_frame_past_its_end_is_back_at_its_first() -> None:
         "the target's xyz, pitch, roll, yaw; the ownship's pitch, roll, z; the "
         "sea's cos, sin"
     )
-    # A few ulps: F-curves are float32.
     unclosed = [
         name
         for name, values in channels.items()
@@ -2067,9 +2029,7 @@ class TestWakes:
 
         assert "sea_foam" in bpy.data.images
         assert "wake_normal" in tree.nodes
-        # Read off the flat sea, the foam slides off the crests.
         assert "sea_rest" in upstream(tree.nodes["wake_position"].inputs["Vector"])
-        # The wake and the whitecaps threshold through one quantile table.
         assert "whitecap_albedo" in tree.nodes
         assert [i.name for i in bpy.data.images if "normal_ppf" in i.name] == [
             "normal_ppf"
@@ -2110,7 +2070,6 @@ def _pixel_node() -> bpy.types.ShaderNode:
     "scenario",
     [
         pytest.param(load(OPEN_SEA), id="open-sea"),
-        # A pixel under 1e-4 rad: a zero footprint leaves the sea a mirror.
         pytest.param(
             variant(
                 cameras={"eo": {"hfov_deg": 1.5, "width_px": 640, "height_px": 360}}
@@ -2188,7 +2147,6 @@ class TestHiddenSun:
     def test_its_beam_is_the_photo_s_diffuse_light_over_k_less_one(self) -> None:
         diffuse = skies.library()["overcast_soil"].diffuse_irradiance
         assert diffuse is not None
-        # (1 - k) / k is 1 and sin 30 deg is 1/2.
         assert bpy.data.lights["sun"].energy == pytest.approx(2 * diffuse)
 
     def test_it_shines_from_the_scenario_s_sun(self) -> None:
@@ -2227,7 +2185,6 @@ class TestPhotographedThermalSky:
             "cloud_excess",
             "sky_radiance",
         ]
-        # The share keeps the photo's resolution; the radiance is solved coarser.
         assert tuple(images[0].size) == (128, 64)
         assert tuple(bpy.data.images["cloudy_sky_radiance"].size) == (64, 32)
 
@@ -2256,7 +2213,6 @@ class TestPhotographedThermalSky:
         table = baked("sea_reflection")
         mirror = np.arcsin(_mirror_columns())
         sky = self.CLOUDY.sky
-        # Off the horizon, where a clear sky runs cold.
         high = mirror[mirror > math.radians(30.0)]
         clear = lwir.sky_radiance(high, sky.t_air_k, sky.atmosphere)
         assert np.all(table[0][mirror > math.radians(30.0)] > clear)
@@ -2288,7 +2244,6 @@ def test_a_cloud_brightens_the_sea_under_its_bearing() -> None:
         atmosphere.T_SEA_K, sea.Clouds(elevation, radiance, 0.0), slope_max
     )
     table = blend.pixels(image)[..., 0]
-    # The roughest tile, its last view row, a mirror row above the horizon.
     tile, view, k = (
         CLOUD_SLOPES - 1,
         CLOUD_VIEWS - 1,
@@ -2415,7 +2370,6 @@ def test_a_built_turbine_measures_its_manifest_height() -> None:
     turbine = manifest()["turbine_15mw_floating"]
     assert isinstance(turbine, Turbine)
     assert root["height_m"] + turbine.draught_m == pytest.approx(turbine.height_m)
-    # Past the tips at top dead centre, wherever the rotor's spin has them.
     k = scenario.sea.refraction_k
     eye_m = max(rig.height_m for rig in scenario.rigs.values())
     assert scene._sightline_m(scenario, [root["height_m"]]) == pytest.approx(
@@ -2449,7 +2403,6 @@ def test_a_turbine_faces_the_wind_and_turns_about_its_hub_in_either_band() -> No
         assert [o for o in root.children_recursive if o.get("rotor")] == [rotor]
         hubs.append(rotor.matrix_world.translation.copy())
     assert (hubs[0] - hubs[1]).length == pytest.approx(0.0, abs=1e-3)
-    # Its frame is the hub, 150 m up: no face of it is under the waterline.
     assert all(
         node.type != "TEX_COORD"
         for slot in rotor.material_slots

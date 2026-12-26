@@ -42,7 +42,6 @@ def test_the_mark_sits_bottom_right_clear_of_the_edge() -> None:
     rows, cols = np.nonzero(mark_pixels(marked, 20))
     height = round(preview.MARK_SHARE * 600)
     assert rows.max() - rows.min() + 1 == height
-    # The Brand Book's clear space is the cursor's width: a share of the mark's.
     assert marked.height - 1 - rows.max() == pytest.approx(
         preview.CURSOR_SHARE * (cols.max() - cols.min() + 1), abs=3
     )
@@ -58,7 +57,6 @@ def test_the_mark_never_shrinks_below_the_brand_minimum() -> None:
 def test_the_cursor_share_matches_the_logo_files(colour: str) -> None:
     alpha = np.asarray(brand.logo(colour))[..., 3] > 0
     columns = alpha.any(axis=0)
-    # The cursor is the last opaque run of columns.
     last = np.flatnonzero(~columns)[-1] + 1
     assert (len(columns) - last) / len(columns) == pytest.approx(
         preview.CURSOR_SHARE, abs=0.002

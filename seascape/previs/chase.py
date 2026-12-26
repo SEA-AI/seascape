@@ -73,7 +73,6 @@ class Chase(Lens):
         at = scene.path(t_s)
         look = scene.look_rad(t_s)
         self.camera.matrix_world = pose(scene.length_m, at.east_m, at.north_m, look)
-        # The labels turn with the view, to stay in its field.
         return self.label_deg + math.degrees(look - scene.look_rad(0.0))
 
     @override

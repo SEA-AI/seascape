@@ -34,7 +34,6 @@ class Top(Lens):
     """
 
     view = "top"
-    # Square, as range rings are round.
     size_px = (720, 720)
     framed = True
 

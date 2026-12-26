@@ -56,7 +56,6 @@ class Hulls:
     heat: Heat | None
     worn: frozenset[str] = frozenset()
     imported: dict[str, list[bpy.types.Object]] = field(default_factory=dict)
-    # A hull's `keel_m` heights and cell area, as fitted.
     keels: dict[str, tuple[np.ndarray, float]] = field(default_factory=dict)
 
 
@@ -107,8 +106,6 @@ def _parts(name: str, hulls: Hulls) -> list[bpy.types.Object]:
         bpy.context.view_layer.update()
         hulls.keels[name] = keel_m(triangles(mesh_objects(parts)))
     if hulls.heat is None:
-        # Before the dirt, so it sits on the new paint, and before the prefix, so
-        # the materials carry the names their zones key on.
         if (asset := manifest()[name]).colours:
             recolourable(mesh_objects(parts), asset.paint_hull)
         prefix_names(name, parts)
@@ -123,6 +120,9 @@ def _vessel(
     """A hull fitted and anchored at the origin under an empty, and its size as the
     waves see it.
 
+    Materials link to the object: copies share mesh data, and a hull given its own t_k
+    differs.
+
     Args:
         name: The asset, a key of `assets.toml`.
         condition: How the hull is kept and run; in LWIR, what its skins radiate.
@@ -133,8 +133,6 @@ def _vessel(
     heat = hulls.heat
     parts = _parts(name, hulls)
     for mesh in mesh_objects(parts):
-        # Where the skin and the wear find the water. Set on every hull: a copy
-        # inherits it.
         mesh["rise_m"] = rise_m
     if heat is not None:
         heat = heat._replace(env=heat.env.stopped(condition.engine_off_min * 60.0))
@@ -143,9 +141,7 @@ def _vessel(
         worn_on = manifest()[name].material if name in hulls.worn else None
         for mesh in mesh_objects(parts):
             for slot, zone in zip(mesh.material_slots, mesh["zones"], strict=True):
-                # Copies share mesh data, and a hull given its own t_k differs.
                 slot.link = "OBJECT"
-                # A rotor's frame is its hub, so its z says nothing of the sea.
                 slot.material = uniform or zone_skin(
                     zone,
                     heat,
@@ -156,7 +152,6 @@ def _vessel(
                 )
 
     length_m, beam_m = parts[0]["length_m"], parts[0]["beam_m"]
-    # Only a `Hull` has a box; without one it follows the water.
     box_beam_m = box_draught_m = 0.0
     if name in hulls.keels:
         box_beam_m, box_draught_m = box_m(*hulls.keels[name], length_m, rise_m)
@@ -170,7 +165,6 @@ def _vessel(
     root["length_m"], root["beam_m"] = length_m, beam_m
     root["height_m"] = parts[0]["height_m"] + rise_m
     root["engine_off_min"] = condition.engine_off_min
-    # Lifts the hull inside the root, so it pitches and rolls about its waterline.
     draught = empty(f"{name}_draught", root, (0.0, 0.0, rise_m))
     for part in parts:
         part.parent = draught
@@ -212,10 +206,8 @@ def add_ownship(
         (draught,) = root.children
         rigs.parent = draught
     root.name = "ownship"
-    # Limitation: a hull-less ownship has no footprint, so it sails through targets.
     if hull is not None:
         afloat.append(Afloat(root, path, up_m, hull))
-    # Limitation: it leaves no wake; `wakes.Wake` draws only a straight run.
     _follow(root, motion.waterline_pose(path, up_m), times_s)
     return root
 
@@ -227,10 +219,11 @@ def _follow(
 ) -> None:
     """Key `root` to `waterline`, its `T_world_waterline` at a time, as a location and
     a YXZ euler, Rz @ Rx @ Ry: heading, pitch, then roll, as `motion` composes them.
+
+    `ride` keys a hull again on the sea: a curve left from the first keying would
+    override a channel this one sets constant.
     """
     root.rotation_mode = "YXZ"
-    # `ride` keys a hull again on the sea: a curve left from the first keying would
-    # override a channel this one sets constant.
     if root.animation_data is not None and root.animation_data.action is not None:
         bpy.data.actions.remove(root.animation_data.action)
     location, rotation = [], []
@@ -238,7 +231,6 @@ def _follow(
     for t_s in times_s:
         T_world_waterline = waterline(t_s)
         location.append(T_world_waterline[:3, 3])
-        # Each frame's euler nearest the last, so a heading past south keys no spin.
         R = Matrix(T_world_waterline[:3, :3].tolist())
         last = R.to_euler("YXZ") if last is None else R.to_euler("YXZ", last)
         rotation.append(tuple(last))
@@ -246,7 +238,6 @@ def _follow(
         table = np.array(values)
         at = dict(zip(times_s, table, strict=True))
         for index in range(3):
-            # Only what moves is keyed.
             if np.ptp(table[:, index]) == 0.0:
                 getattr(root, data_path)[index] = table[0, index]
             else:
@@ -411,14 +402,11 @@ def _turbine(
     )
     rpm = farm.rpm(scenario.sea)
     spec = farm.turbine.rotor
-    # A loop closes on a turn of `symmetry_rad`.
     symmetry_s = outputs.period_s(spec.symmetry_period_s(rpm)) if rpm else math.inf
     start = rng.uniform(0.0, 2.0 * math.pi)
     (rotor,) = (o for o in root.children_recursive if o.get("rotor"))
     rest = rotor["rest_rad"]
-    # A copy shares its original's action.
     rotor.animation_data_clear()
-    # Clockwise seen from upwind, which its +Y faces.
     animate(
         rotor,
         "rotation_euler",
@@ -552,7 +540,6 @@ def add_vessels(
     vessels: defaultdict[str, list[bpy.types.Object]] = defaultdict(list)
     for i, spec in enumerate(scenario.objects):
         roots = _object(spec, radius_m, hulls, outputs, trails, afloat)
-        # The asset's own colour is its own paint: nothing to paint over it.
         if (srgb := manifest()[spec.asset].colours.get(spec.colour or "")) is not None:
             painting.append((roots, srgb))
         wearing.append((roots, spec.wear, f"wear/objects/{i}"))
@@ -597,13 +584,7 @@ class Outline(NamedTuple):
     the keel the asset's draught below it, `_vessel` lifting it by `rise_m`.
     """
 
-    # (N, 3), where its edges cross the waterline. Limitation: the crossings, not the
-    # segments between them, so the nearest one to a camera at range r is up to
-    # side^2 / 2r further than a side facing it.
     waterline: np.ndarray
-    # (N, 3), the waterline and the corners of the convex hull around all above it.
-    # Limitation: they bound its bearings, but a long level edge is highest at its
-    # nearest point, not at its corners.
     topsides: np.ndarray
 
 
@@ -625,7 +606,6 @@ def outline(root: bpy.types.Object) -> Outline:
     where they were read; its waterline holds, as the rotor turns clear of it.
     """
     T_waterline_world = np.linalg.inv(np.array(root.matrix_world))
-    # Evaluated, as an armature poses a skinned hull off its own mesh.
     depsgraph = bpy.context.evaluated_depsgraph_get()
     crossings, dry = [], []
     for part in mesh_objects([root]):

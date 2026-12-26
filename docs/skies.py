@@ -33,7 +33,6 @@ def main(out: Path) -> None:
     photos = skies.library()
     font = brand.font(14)
     cells = []
-    # Highest sun first, then the skies whose sun shows no disc.
     order = sorted(
         photos.items(),
         key=lambda p: (
