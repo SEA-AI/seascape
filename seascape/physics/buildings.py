@@ -257,11 +257,7 @@ class _Design:
         # Judgement: from four fifths full.
         if area_m2(self.outline) < 0.8 * self.box.long_m * self.box.short_m:
             return False
-        ring = (self.outline - self.outline[0]).astype(np.float32)
-        corners = self.box.plan() - self.outline[0]
-        along = np.linspace(corners, np.roll(corners, -1, 0), 9).reshape(-1, 2)
-        # Judgement: a boat that keeps clear of the outline still clears this.
-        return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
+        return keeps_to(self.outline, self.box.plan())
 
 
 def area_m2(outline: np.ndarray) -> float:
@@ -329,6 +325,15 @@ def within(outline: np.ndarray, points: np.ndarray) -> np.ndarray:
     ring = (outline - outline[0]).astype(np.float32)
     near = (points - outline[0]).tolist()
     return np.array([cv2.pointPolygonTest(ring, at, False) > 0 for at in near])
+
+
+def keeps_to(outline: np.ndarray, plan: np.ndarray) -> bool:
+    """Whether the sides of `plan`, (N, 2), hardly leave `outline`."""
+    ring = (outline - outline[0]).astype(np.float32)
+    corners = plan - outline[0]
+    along = np.linspace(corners, np.roll(corners, -1, 0), 9).reshape(-1, 2)
+    # Judgement: a boat that keeps clear of the outline still clears this.
+    return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
 
 
 def _shade(rgb: Rgb, by: float) -> Rgb:
@@ -738,7 +743,7 @@ def _balcony(
 
 def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A steep nave with a spire inside one end; on a cross or another plan that no one
-    ridge spans, a mansard with the spire over its middle.
+    ridge spans, a mansard with the spire over its middle where the plan has room.
     """
     box, top_m = design.box, design.top_m
     # Judgement: a tower's width of its nave's, and its walls' and spire's height of
@@ -756,7 +761,7 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
         if not _mansard(faces, design, rng):
             _flat(faces, design, rng)
     tower = box._replace(middle=at, long_m=side, short_m=side).plan()
-    if not within(design.outline, box.middle[None])[0]:
+    if not keeps_to(design.outline, tower):
         return
     faces.band((tower, design.foot_m), (tower, belfry_m), Part.TRIM, design.wall)
     tip = at + 0.05 * (tower - at)

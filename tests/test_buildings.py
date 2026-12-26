@@ -149,6 +149,18 @@ def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
     assert top_m(HOUSE / 3.0, 4.0) < FLOOR_M + 10.0
 
 
+def test_a_spire_stands_only_where_the_plan_has_room_for_it() -> None:
+    """A deep notch leaves the box's middle inside but not a tower about it."""
+
+    def top_m(notch_y: float) -> float:
+        notch = [(15, 20), (15, notch_y), (5, notch_y), (5, 20)]
+        outline = np.array([(0, 0), (20, 0), (20, 20), *notch, (0, 20)], float)
+        return max(c[2] for c in _grown(outline, "church", 9.0, 0).corners)
+
+    assert top_m(11.0) < FLOOR_M + 20.0
+    assert top_m(15.0) > FLOOR_M + 30.0
+
+
 def test_balconies_hang_outside_from_the_first_floor_up() -> None:
     hung = []
     for seed in SEEDS:
