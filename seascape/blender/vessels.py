@@ -283,8 +283,8 @@ def _copy_tree(obj: bpy.types.Object) -> bpy.types.Object:
     """Duplicate an object tree. `copy()` shares `data`, so N targets cost one mesh.
 
     The parent inverse copies too, so the tree keeps its shape rather than flattening. A
-    copied modifier still points at the tree it came from, whose armature would draw
-    every skinned copy where the first one lies.
+    copied modifier still points at the armature it came from, whose pose would turn and
+    shift the copy about the first tree.
     """
     clones = {part: part.copy() for part in [obj, *obj.children_recursive]}
     for part, clone in clones.items():

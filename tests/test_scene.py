@@ -1040,10 +1040,10 @@ def test_a_second_skinned_hull_is_drawn_where_it_lies() -> None:
         _vessel("irwin_38", condition=Condition(), hulls=hulls)[0] for _ in range(2)
     )
     first.location.x = 500.0
+    second.rotation_euler.z = math.pi / 2
     bpy.context.view_layer.update()
-    drawn = [in_world(root, outline(root).waterline) for root in (first, second)]
-    assert drawn[0] - drawn[1] == pytest.approx(
-        np.broadcast_to([500.0, 0.0, 0.0], drawn[0].shape), abs=1e-3
+    assert outline(second).waterline == pytest.approx(
+        outline(first).waterline, abs=1e-3
     )
 
 
