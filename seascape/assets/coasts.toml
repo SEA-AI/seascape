@@ -1,6 +1,5 @@
 # Real coasts, each a 6 km square with the hills 15 km around it, in a private dataset
-# whose README says what is in them. OpenStreetMap's part and the satellites' are separate files, as each
-# has its own licence.
+# whose README says what is in them. `seascape assets survey` makes another.
 [portsmouth]
 description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"

@@ -1,7 +1,7 @@
 ---
 name: real-place
 description: >-
-  Suggests how to rebuild a real harbour, coast or skyline in seascape from open map data and match it to a photo, and what tends to go wrong. Use when a render should look like a place that exists, such as "do Portsmouth" or "our test site from the water". Random coasts are the scenario's `[[land]]` table; staging boats and cameras is `new-scenario`'s.
+  Suggests how to rebuild a real harbour, coast or skyline in seascape from open map data and match it to a photo, and what tends to go wrong. Use when a render should look like a place that exists, such as "do Portsmouth" or "our test site from the water". Made-up coasts are the scenario's `[[land]]` table; staging boats and cameras is `new-scenario`'s.
 ---
 
 # A real place
@@ -12,7 +12,7 @@ Suggestions, not a recipe: skip what the picture doesn't need. A camera at sea s
 
 1. **Find a photo from the water first.** It decides what matters and is what the render gets judged against. [Geograph](https://www.geograph.org.uk) (Britain and Ireland) and Wikimedia Commons carry positions and open licences. Prefer a long lens and a few landmarks far apart in depth.
 2. **Recover its camera.** Take the pixel columns of about six landmarks and their map positions, and solve for position, heading and focal length by least squares. Four columns fit anything exactly; the rest are the check. Tens of pixels left over usually mean a landmark is the wrong building. Under a long lens, add the pixel height of one whose real height you know: the columns alone barely hold the distance.
-3. **Fetch the map.** Footprints, shoreline, piers and walls from OpenStreetMap; hills from Copernicus DEM, a surface that already includes trees and roofs; ground colour from Sentinel-2. National laser scans give real roof heights where a country publishes them, as [England](https://environment.data.gov.uk/survey) does.
+3. **Fetch the map.** `seascape assets survey` maps a 6 km square of any coast and its hills, and `place.coast` draws it. For more than that: footprints, shoreline, piers and walls from OpenStreetMap; hills from Copernicus DEM, a surface that already includes trees and roofs; ground colour from Sentinel-2. National laser scans give real roof heights where a country publishes them, as [England](https://environment.data.gov.uk/survey) does.
 4. **Get heights from the photo where the map has none.** With the camera solved, a roof's row gives its top's height over the sea, not over its street: `eye_m + (level_row - row) / focal_px * range_m`, less `earth.sea_z_m` there, which is negative. Under a wide lens, `range_m` is the distance along the camera's axis. `level_row` is where level falls, above the sea horizon by its dip; waterlines at two known ranges give it and the eye's height. Check it on a building of known height.
 5. **Make it meshes.** Extrude footprints, pitch the small roofs, and model by hand only the two or three landmarks people know the place by. Each vertex sits at its height over the sea plus `earth.sea_z_m` there, or the far shore floats. `[[land]]` grows random islands and takes no meshes. A script of your own can replace `seascape.blender.scene.add_land`: return each summit's height, which sets the far clip, and the haze reaches your materials as it does the hulls'.
 6. **Render early, photo above render, same crop.** The largest mismatch picks the next job.

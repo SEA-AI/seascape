@@ -102,10 +102,19 @@ def test_the_listing_names_every_mesh_sky_and_coast(run: Run) -> None:
         assert name in listing, name
 
 
-def test_show_credits_a_coast_s_sources(run: Run) -> None:
-    shown = run("assets", "show", "portsmouth")
-    for source in ("OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover"):
-        assert source in shown.stdout
+@pytest.mark.parametrize(
+    "source", ["OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover"]
+)
+def test_show_credits_a_coast_s_sources(run: Run, source: str) -> None:
+    assert source in run("assets", "show", "portsmouth").stdout
+
+
+def test_survey_prints_the_coast_s_entry(
+    run: Run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("seascape.assets.survey.survey", lambda *asked: f"{asked}\n")
+    printed = run("assets", "survey", tmp_path, "58.5", "11.5", "--style", "nordic")
+    assert printed.stdout == f"{(tmp_path, 58.5, 11.5, 'nordic')}\n"
 
 
 def test_show_gives_one_asset(run: Run) -> None:
