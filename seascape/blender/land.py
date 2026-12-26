@@ -239,7 +239,7 @@ def _material(
 def _floor(
     tree: bpy.types.NodeTree, rock: Surface, forest: Surface
 ) -> bpy.types.NodeSocket:
-    """Bare rock, and the forest's floor under trees and as turf, with ragged borders."""
+    """Bare rock, and the forest's floor under trees and as turf, ragged-edged."""
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     # Judgement: the border strays by tufts and boulders, a metre or so across.
     tufts = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 1.0})
