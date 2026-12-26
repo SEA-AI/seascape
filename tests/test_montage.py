@@ -64,7 +64,6 @@ def test_frames_either_side_of_astern_sit_together_in_their_own_columns() -> Non
     "cameras",
     [
         [*AHEAD, mount("bow", "ir", 22.0, 24.0)],
-        # Equally wide and in each other's view: either could head the column.
         [
             mount("a", "eo", 0.0, 49.0),
             mount("b", "eo", 20.0, 49.0),
@@ -112,7 +111,7 @@ def test_a_band_gets_its_own_row_centred_in_its_column(rigs, tmp_path) -> None:
 
     assert span(picture, eo, 1).max() < span(picture, ir, 1).min()
     centre = span(picture, eo, 0).mean()
-    assert span(picture, ir, 0).mean() == pytest.approx(centre, abs=0.5)  # whole pixels
+    assert span(picture, ir, 0).mean() == pytest.approx(centre, abs=0.5)
 
 
 def test_no_frame_covers_another(rigs, tmp_path) -> None:
@@ -208,7 +207,7 @@ def test_the_preview_video_lays_out_every_camera_as_the_sheet_does(
     rows = {
         n: np.flatnonzero(showing(shown[0], c).any(axis=1)) for n, c in colours.items()
     }
-    assert rows["bow_eo"].max() < rows["bow_ir"].min()  # a row per band
+    assert rows["bow_eo"].max() < rows["bow_ir"].min()
     assert rows["bow_eo"].size == pytest.approx(montage.TILE_H, abs=2)
 
 
@@ -222,7 +221,6 @@ def test_a_thermal_clip_keeps_its_tone_from_frame_to_frame(rigs, tmp_path) -> No
         into = tmp_path / name
         into.mkdir()
         videos(into, [m.name for m in rigs.mounts], [0.0, 0.1])
-        # Each camera's frames are numbered in turn: its first is the even one.
         for path in into.glob("*/*.png"):
             t_k = first if int(path.stem) % 2 == 0 else ramp
             cv2.imwrite(str(path), agc.counts(t_k))

@@ -12,7 +12,6 @@ def _num(tree: bpy.types.NodeTree, name: str = "x") -> Num:
     return Num(tree, value(tree, name))
 
 
-# Each input is None where the operand `x` is linked, else the constant it holds.
 @pytest.mark.parametrize(
     ("build", "operation", "inputs"),
     [

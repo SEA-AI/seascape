@@ -107,8 +107,6 @@ def _sea_time(tree: bpy.types.NodeTree, outputs: Outputs) -> bpy.types.NodeSocke
         clock = value(tree, "sea_time")
         animate(clock, "default_value", times_s, lambda t: t)
         return clock
-    # A keyed t jumps at the wrap; every omega is a multiple of 2 pi / span, so t modulo
-    # the span is exact.
     span_s = outputs.span_s
     turn = []
     for name, trig in (("sea_cos", math.cos), ("sea_sin", math.sin)):
@@ -170,12 +168,9 @@ def material(
         tile = _unit(
             von_karman_field(gust_rng, GUST_CELLS, GUST_SPACING_M, GUST_LENGTH_M)
         )
-        # A crossfade reaches sqrt(2) of the tile's peak at most.
         gust_max = math.sqrt(2) * np.abs(tile).max() * turbulence_intensity(speed)
         gust = _gust(tree, surface, curve_image("sea_gust", tile))
         slick = _slick(tree, sea, rows)
-    # Made where foam shows: an image nothing reads is not saved. Whitecaps and wakes
-    # threshold the tile by the unit normal's quantiles.
     foam, ppf = (
         cache(
             lambda: curve_image(
@@ -223,7 +218,6 @@ def material(
                 tree,
                 surface,
                 foam(),
-                # Its own stream, so the lace's draws stay as they were.
                 foam_rng.spawn(1)[0],
                 pixel.along_m,
                 ppf(),
@@ -239,7 +233,6 @@ def material(
         wide, narrow, tangent = _widest(tree, pixel, unresolved)
         carried: float | bpy.types.NodeSocket = 0.0
         if wind and light.sun is not None:
-            # The wider spread reaches the most facets. A judgement.
             glinting = _glinting(tree, normal, light.sun, wide)
             tilt, carried = _glitter(tree, wind, position, pixel, narrow, glinting)
             normal = vector(
@@ -255,7 +248,6 @@ def material(
         )
         surface = _daylight(tree, sea, normal, tangent, unresolved, whitecaps, wake)
     else:
-        # Past the tables' widest lobe, a rough cell reads their edge.
         unresolved = _grouped(tree, sea, position, pixel, unresolved, seen.mesh)
         # The coarsest footprint leaves the most, Cox & Munk's and all the swell's;
         # along the view a pixel takes twice the wider axis's, and the strongest gust

@@ -14,7 +14,6 @@ from tests.scenarios import BASELINE
 def test_a_fisheye_frustum_reaches_the_corners_its_lens_sees() -> None:
     line = 'rigs = { bow = { preset = "watchkeeper", height_m = 10.0 } }'
     scenario = load(BASELINE, [line])
-    # The scenario's mounts swap the fisheye for its undistorted pinhole.
     spec = scenario.rigs["bow"].cameras["rgb1"]
     assert spec.lens.fisheye is not None
     (mount, *_) = scenario.mounts
@@ -25,7 +24,6 @@ def test_a_fisheye_frustum_reaches_the_corners_its_lens_sees() -> None:
 
     corners_px = np.array([(x, y) for x in (-1, 1) for y in (-1, 1)], float) / 2
     corners_px *= (spec.width_px, spec.height_px)
-    # The frustum is in Blender's camera axes.
     seen = (
         fisheye.direction(
             corners_px[:, 0], corners_px[:, 1], spec.lens.fisheye, spec.fisheye_focal_px
@@ -66,7 +64,7 @@ def test_stacked_rigs_leave_more_room_between_them_than_between_lines() -> None:
 
 def test_a_rig_under_the_hull_has_none_below_and_hull_above() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.mesh.primitive_cube_add(size=2.0)  # from z -1 m to 1 m
+    bpy.ops.mesh.primitive_cube_add(size=2.0)
     frame, rig = (bpy.data.objects.new(name, None) for name in ("frame", "rig"))
     for obj in (frame, rig):
         bpy.context.scene.collection.objects.link(obj)

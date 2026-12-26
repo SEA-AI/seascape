@@ -113,7 +113,7 @@ def run(project: str, entity: str | None, name: str) -> Generator[Run]:
             f"{name!r} cannot name an artifact: use letters, digits, '-', '_' or '.'"
         )
     try:
-        import wandb  # noqa: PLC0415 - an optional extra
+        import wandb
     except ImportError as error:
         raise ValueError(
             "publishing needs wandb: uv sync --extra wandb, then wandb login"
@@ -123,7 +123,6 @@ def run(project: str, entity: str | None, name: str) -> Generator[Run]:
     except wandb.errors.Error as error:
         raise ValueError(f"W&B started no run: {error}") from error
     with live:
-        # Either starts a run that publishes nothing: refuse before the render.
         if live.offline:
             raise ValueError("W&B is offline: publishing needs WANDB_MODE online")
         if live.disabled:

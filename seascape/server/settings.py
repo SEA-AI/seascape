@@ -21,14 +21,13 @@ LOCAL_HOSTS = ("localhost:*", "127.0.0.1:*", "[::1]:*")
 class Settings(BaseSettings):
     """The scenarios served, who may reach them, and what a job may ask of this host."""
 
-    # Compose passes a variable set empty in .env as "". nan would pass every
-    # comparison and turn a limit off.
     model_config = SettingsConfigDict(
         env_prefix="SEASCAPE_",
         env_ignore_empty=True,
         allow_inf_nan=False,
         frozen=True,
-        # An error otherwise echoes the rejected input, a secret among them.
+        # https://pydantic.dev/docs/validation/latest/api/pydantic/config/: an error
+        # otherwise shows the rejected input, a secret among them.
         hide_input_in_errors=True,
     )
 
@@ -44,7 +43,6 @@ class Settings(BaseSettings):
     max_variants: PositiveInt = 100
     # Judgement: bounds a frame's render time.
     max_samples: PositiveInt = 1024
-    # The bearer token an MCP client sends; in the clear over http.
     mcp_secret: SecretStr | None = None
     public_url: Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"])] | None = (
         None
@@ -64,8 +62,6 @@ class Settings(BaseSettings):
     def _secret_is_set_and_long(self) -> "Settings":
         if self.public_url and not self.mcp_secret:
             raise ValueError("SEASCAPE_PUBLIC_URL needs SEASCAPE_MCP_SECRET")
-        # The only credential on a public URL. Judgement: enough entropy to resist
-        # guessing. Printable ASCII, which a header value can carry.
         if self.mcp_secret and not re.fullmatch(
             r"[\x21-\x7e]{32,}", self.mcp_secret.get_secret_value()
         ):

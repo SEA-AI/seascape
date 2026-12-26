@@ -988,6 +988,25 @@ def test_no_two_stands_are_as_warm(tmp_path: Path) -> None:
     assert 0.5 < np.ptp(crowns_k) < 2.4
 
 
+@pytest.mark.parametrize("elevation_deg", [30.0, 89.0])
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_leaf_in_the_open_warms_by_all_the_sun_that_reaches_it(
+    elevation_deg: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The darkest tree's leaf gets twice its stand's mean sun, more than there is."""
+    canopy = thermal.canopy(15.0)
+    darkest = canopy.absorptance_range[1]
+    dark = replace(canopy, absorptance=darkest, absorptance_range=(darkest, darkest))
+    monkeypatch.setattr(thermal, "canopy", lambda _: dark)
+    sunny = heat.surroundings(variant(sky={"sun_elevation_deg": elevation_deg}))
+    leaf = land._radiating(15.0, sunny).leaf["pine"]
+    seen = _seen(leaf, tmp_path / "a.exr", sky=0.0)[0] / dark.emissivity
+    facing = math.sin(math.radians(elevation_deg))
+    warmest_k = thermal.lit_temperature_k(dark, sunny.env, facing / darkest, 1.0)
+    assert lwir.brightness_temperature(seen) == pytest.approx(warmest_k, abs=0.1)
+
+
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_a_tree_is_toned_like_its_neighbours_but_not_the_same(tmp_path: Path) -> None:
@@ -1032,7 +1051,8 @@ def test_a_leaf_its_crown_hides_from_the_sun_stays_cooler(tmp_path: Path) -> Non
         _kelvin(_seen(leaf, tmp_path / "a.exr", card=card, across_m=0.5))
         for card in (None, 1.5 * sun)
     )
-    assert open_k > hidden_k + 0.5
+    # Judgement: 0.3 K, well past the 0.1 K the sky overhead's shade makes.
+    assert open_k > hidden_k + 0.3
 
 
 @pytest.mark.render

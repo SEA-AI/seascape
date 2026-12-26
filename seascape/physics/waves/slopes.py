@@ -96,8 +96,6 @@ def cox_munk_variances(wind_speed_mps: float) -> tuple[float, float]:
     """Upwind and crosswind slope variance: the total fit, split as the axes' fits."""
     total = cox_munk_slope(wind_speed_mps) ** 2
     up, cross = _axis_shares(wind_speed_mps, AXES_CLEAN)
-    # Below the axes' fits' crossing the upwind fit runs to 0: a near-calm sea, with no
-    # wind to orient it, is isotropic.
     if up < cross:
         up = cross = 0.5
     return total * up, total * cross
@@ -269,14 +267,11 @@ def _mss_spread_at(
         return 0.0
     along = footprint_m * math.sqrt(SPREAD_ASPECT)
     across = footprint_m / math.sqrt(SPREAD_ASPECT)
-    # From the sea's longest wave; Elfouhaily's capillaries are gone by ten times their
-    # peak.
     longest = LOWEST_OF_PEAK * peak_omega_rad_s(wind_speed_mps, fetch_m)
     k = np.geomspace(
         longest**2 / GRAVITY_MS2, 10 * CAPILLARY_PEAK_RAD_M, SPREAD_WAVENUMBERS
     )
     heading = (np.arange(SPREAD_HEADINGS) + 0.5) * (2 * math.pi / SPREAD_HEADINGS)
-    # The footprint across a wave running at `heading` off the view, as the shader's.
     seen_m = np.hypot(across, along * np.cos(heading))
     wavelength_m = 2 * math.pi / k[:, None]
     shown = np.where(
@@ -284,7 +279,6 @@ def _mss_spread_at(
         mesh.sloped(wavelength_m, across),
         visibility(wavelength_m, seen_m[None, :]),
     )
-    # Slope variance per log wavenumber and radian is B(k) / 2 pi.
     left = curvature_spectrum(k, wind_speed_mps, fetch_m)[:, None] * (1 - shown**2)
     if left.sum() <= 0.0:
         return 0.0
@@ -294,7 +288,6 @@ def _mss_spread_at(
     wavenumber = k[picks // SPREAD_HEADINGS]
     angle = heading[picks % SPREAD_HEADINGS]
     k_along, k_across = wavenumber * np.cos(angle), wavenumber * np.sin(angle)
-    # np.sinc is sin(pi x) / (pi x); a box of L passes sin(q L / 2) / (q L / 2).
     passed = (
         np.sinc(np.subtract.outer(k_along[:, 0], k_along[:, 1]) * along / (2 * math.pi))
         * np.sinc(
@@ -375,7 +368,6 @@ def slick_survivors(
     """
     budget = np.array(cox_munk_slick_variances(wind_speed_mps))
     left: list[Wave] = []
-    # Wave by wave, so the cut can leave its last run of the spread one-sided.
     for wave in sorted(wind, key=lambda w: w.k_rad_m):
         budget -= drawn_slope_variances((wave,), 0.0, axis_rad)
         if np.any(budget < 0.0):

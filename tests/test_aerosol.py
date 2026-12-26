@@ -6,10 +6,11 @@ import pytest
 
 from seascape.physics import aerosol, lwir
 
-# The extinction at 0.5 km: 5% contrast over the visibility.
+# By hand: the extinction at 0.5 km is 5% contrast over the visibility.
 BETA_500M = math.log(20) / 500.0
 
-# lowtran_haze.csv, north_sea at 90 degrees: what 2 km haze passes overhead.
+# LOWTRAN 7 (Kneizys et al., AFGL-TR-88-0177, 1988), north_sea at 90 degrees: what 2 km
+# haze passes overhead.
 HAZE_2KM_ZENITH: dict[lwir.Haze, float] = {"maritime": 0.782024, "rural": 0.823091}
 
 ELEVATIONS = np.radians([0.0, 10.0, 30.0, 90.0])

@@ -212,7 +212,6 @@ def test_table_matches_the_facets() -> None:
     sun_cos, up, table = thermal.temperature_table_k(zone, env, 9, 7)
     assert table.shape == (7, 9)
     assert np.all(np.diff(table, axis=1) > 0)
-    # A facet facing the sun's bearing, tipped up by elevation e: n . s = cos(e - sun).
     elev = math.asin(up[4])
     probe = facet_temperature_k(zone, env, elev, 0.0)
     expected = np.interp(math.cos(elev - SUN_ELEVATION_RAD), sun_cos, table[4])

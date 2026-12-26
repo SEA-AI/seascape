@@ -16,7 +16,6 @@ from seascape.outputs.calibration import Calibration
 SCENARIO = Path(__file__).with_name("hero.toml")
 SKIES = {
     "clear": ["sky.sun_elevation_deg = 35"],
-    # The turn brings the photo's broken cloud into view.
     "cumulus": ['sky.hdri = "sunflowers"', "sky.sun_bearing_deg = -83.8"],
     "haze": ['sky.hdri = "overcast_soil"', "sky.visibility_km = 3"],
 }
@@ -72,7 +71,6 @@ def frame(
         r = a.range_m
         dist = f"{r / 1000:.1f} km" if r >= 1000 else f"{r:.0f} m"
         text = f"{a.name}  {dist}  {a.bearing_deg:.1f}°"
-        # Off the right edge a label shifts left, off the top it drops below the edge.
         text_w = draw.textlength(text, font=brand.font(15))
         x = max(4, min(x0 + 4, img.width - text_w - 8))
         mark(draw, (x, max(4, y0 - 20)), text, brand.NIGHT_BLUE, 15)
@@ -88,7 +86,6 @@ def column(run: Path) -> tuple[Image.Image, Image.Image]:
     fx = {c.band: c.K[0][0] for c in Calibration.read(run).cameras}
     eo, ir = by_band["eo"], by_band["ir"]
     size = (ir.width, ir.height)
-    # Assumes coaxial cameras.
     w, h = size[0] * fx["eo"] / fx["ir"], size[1] * fx["eo"] / fx["ir"]
 
     def boxes(im: labels.Image) -> list[labels.Annotation]:

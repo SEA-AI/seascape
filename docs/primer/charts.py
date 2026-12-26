@@ -25,7 +25,6 @@ from seascape.outputs import brand
 from seascape.physics import atmosphere, earth, lwir
 
 OUT = HERE / "charts"
-# The crops' scenario, so the rays chart describes the camera that took them.
 SCENARIO = load(PRIMER, [FULL_HD])
 CAMERA = SCENARIO.rigs["bow"].cameras["eo"]
 REFRACTION_K = SCENARIO.sea.refraction_k
@@ -129,8 +128,6 @@ def hidden(ax: Axes, t: dict) -> None:
     ax.set_ylabel("height hidden by the sea, m")
 
 
-# Beside crops.jpg at half width: drawn smaller to keep its text legible, and at the
-# crops' aspect so the two sit at one height.
 CROPS_ASPECT = CROP_PX[0] * CROP_SCALE / (2 * CROP_PX[1] * CROP_SCALE + GAP_PX)
 FIGSIZE = {"rays": (4.2, 4.2 / CROPS_ASPECT)}
 CHARTS = {

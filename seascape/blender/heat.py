@@ -191,7 +191,8 @@ def emission(
         heat: What the scene puts on it.
         name: Of its lookup table.
         normal: The way it faces, in world; the surface's own by default.
-        lit: The share of a sun in the open it gets; no matter with the sun down.
+        lit: The share of a sun in the open it gets; no matter with the sun down. It can
+            pass 1, until the zone absorbs all the sun that reaches it.
         sky: The share of the sky it would see in the open that nothing hides. What
             hides the rest radiates as the sea does.
     """
@@ -208,8 +209,9 @@ def emission(
         at.default_value = 0.5 / len(sun_cos)
     else:
         facing = vector(tree, "DOT_PRODUCT", normal, heat.sun)
-        beam = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0)) * lit
-        at = beam.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
+        reaching = Num(tree, scalar(tree, "MAXIMUM", facing, 0.0))
+        absorbed = (reaching * lit / sun_cos[-1]).op("MINIMUM", reaching)
+        at = absorbed.madd((len(sun_cos) - 1) / len(sun_cos), 0.5 / len(sun_cos))
     color = lookup(tree, image, at, y)
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]
 

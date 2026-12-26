@@ -32,15 +32,17 @@ METER_STEPS = 3
 
 
 def _shift(tree: bpy.types.NodeTree, image: Socket, x: int, y: int) -> Socket:
+    """Extends the image rather than repeats it, as a repeat would move its domain, and
+    the frame with it, by the shift. An operation takes its first input's domain: the
+    image's own, not the shifted one, whose first row or column would otherwise copy its
+    neighbour.
+    """
     shift = tree.nodes.new("CompositorNodeTranslate")
     shift.inputs["X"].default_value, shift.inputs["Y"].default_value = x, y
     shift.inputs["Interpolation"].default_value = "Nearest"
-    # Repeat would move the image's domain, and the frame with it, by the shift.
     shift.inputs["Extension X"].default_value = "Extend"
     shift.inputs["Extension Y"].default_value = "Extend"
     tree.links.new(image, shift.inputs["Image"])
-    # An operation takes its first input's domain: the image's own, not the shifted
-    # one, whose first row or column would otherwise copy its neighbour.
     return vector(
         tree, "ADD", vector(tree, "SCALE", image, 0.0), shift.outputs["Image"]
     )
@@ -163,6 +165,8 @@ def _merge(
 def _gaussian(tree: bpy.types.NodeTree, pixel: Socket, w: Num) -> tuple[Num, Num]:
     """Two independent standard normals: Box & Muller 1958 from two uniforms.
 
+    1 - u is in (0, 1], and Blender's log of 0 is 0.
+
     Args:
         tree: The compositor tree the sensor is built in.
         pixel: The White Noise position; each pixel draws its own.
@@ -175,7 +179,6 @@ def _gaussian(tree: bpy.types.NodeTree, pixel: Socket, w: Num) -> tuple[Num, Num
         tree.links.new(pixel, noise.inputs["Vector"])
         feed(tree, noise.inputs["W"], w + offset)
         uniforms.append(Num(tree, noise.outputs["Value"]))
-    # 1 - u is in (0, 1], and Blender's log of 0 is 0.
     radius = ((1.0 - uniforms[0]).op("LOGARITHM", math.e) * -2.0).op("SQRT")
     angle = uniforms[1] * (2 * math.pi)
     return radius * angle.op("COSINE"), radius * angle.op("SINE")
@@ -202,7 +205,6 @@ def chain(
     """
     xy = tree.nodes.new("ShaderNodeSeparateXYZ")
     tree.links.new(pixel, xy.inputs["Vector"])
-    # RGGB from the bottom-left pixel; no phase changes a statistic.
     odd_x, odd_y = (
         Num(tree, xy.outputs[axis]).op("FLOORED_MODULO", 2.0) for axis in "XY"
     )
@@ -231,18 +233,13 @@ def chain(
     gains = switch(
         tree, "sensor.grey_world", fixed, _grey_world(tree, image, ratio.socket)
     )
-    # Auto-exposure metered the frame before the gains. Divide by the luminance the
-    # gains give a grey, as a camera metering its output would. Without HDR, gains of
-    # at least 1 keep clipped white white.
     luminance_gain = vector(tree, "DOT_PRODUCT", gains, colour.LUMINANCE)
     image = vector(tree, "SCALE", image, scalar(tree, "DIVIDE", 1.0, luminance_gain))
     longs, merged = [], []
     for index, x in enumerate(Num(tree, c) for c in _channels(tree, image)):
-        # An average of n sites divides the variances by n.
         averaged = Num(tree, value(tree, f"sensor.sites_{'rgb'[index]}", 1.0))
         shot_c, dark_c = shot / averaged, dark / averaged
         noise = (seeded, shot_c, well, dark_c.op("SQRT"), levels)
-        # Two normals per colour, exposure and frame: W at 8f + 2i + e and + 0.5.
         w = frame.madd(8.0, 2.0 * index)
         long = _read(tree, x, w, *noise)
         short = _read(tree, x / ratio, w + 1.0, *noise)
@@ -274,7 +271,6 @@ def chain(
         _clip(tree, balanced),
         _reinhard(tree, balanced, grey, target, over),
     )
-    # Unsharp mask over a pixel's Gaussian.
     blur = tree.nodes.new("CompositorNodeBlur")
     blur.inputs["Type"].default_value = "Gaussian"
     blur.inputs["Size"].default_value = (1.0, 1.0)
@@ -317,6 +313,10 @@ def _grey_world(tree: bpy.types.NodeTree, image: Socket, ratio: Socket) -> Socke
     dimmed by the gains' luminance. So noise never takes a pixel across white, and
     one the dimming takes below white is still left out.
 
+    Levels counts a left-out pixel as 0. That scales all three means alike, so it
+    cancels in the gains. Blender's x / 0 is 0. With no unsaturated pixel every mean is
+    this floor, so every gain is 1.
+
     Args:
         tree: The compositor tree the sensor is built in.
         image: The light on the sensor, in units of its white.
@@ -328,14 +328,10 @@ def _grey_world(tree: bpy.types.NodeTree, image: Socket, ratio: Socket) -> Socke
     )
     sampled = vector(tree, "SCALE", image, (r * g * b))
     means = []
-    # Levels counts a left-out pixel as 0. That scales all three means alike, so it
-    # cancels in the gains.
     for channel in ("Red", "Green", "Blue"):
         levels = tree.nodes.new("CompositorNodeLevels")
         levels.inputs["Channel"].default_value = channel
         tree.links.new(sampled, levels.inputs["Image"])
-        # Blender's x / 0 is 0. With no unsaturated pixel every mean is this floor,
-        # so every gain is 1.
         means.append(Num(tree, levels.outputs["Mean"]).op("MAXIMUM", 1e-6))
     mean_r, mean_g, mean_b = means
     brightest = mean_r.op("MAXIMUM", mean_g).op("MAXIMUM", mean_b)
@@ -347,9 +343,11 @@ def _grey_world(tree: bpy.types.NodeTree, image: Socket, ratio: Socket) -> Socke
 
 
 def log_average(tree: bpy.types.NodeTree, image: Socket) -> tuple[Socket, Socket]:
-    """`image`'s luminance, kept off 0, and its log-average (Reinhard et al. 2002)."""
+    """`image`'s luminance, kept off 0, and its log-average (Reinhard et al. 2002).
+
+    Blender's log of 0 is 0, which would count black as a luminance of 1.
+    """
     luminance = node(tree, "CompositorNodeRGBToBW", {"Image": image})
-    # Blender's log of 0 is 0, which would count black as a luminance of 1.
     lit = Num(tree, luminance.outputs["Val"]).op("MAXIMUM", 1e-6)
     levels = tree.nodes.new("CompositorNodeLevels")
     levels.inputs["Channel"].default_value = "Luminance"
@@ -460,9 +458,7 @@ def respond(
     sensor = camera.sensor
     full_well_e = sensor.full_well_e or math.inf
     gain = 10 ** (sensor.gain_db / 20)
-    # At gain g, full_well_e / g electrons fill the ADC.
     set_value(tree, "sensor.shot", gain / full_well_e)
-    # The well holds full_well_e: the ADC's white times the gain.
     set_value(tree, "sensor.well", gain)
     set_value(tree, "sensor.dark", (gain * sensor.dark_noise_e / full_well_e) ** 2)
     set_value(tree, "sensor.levels", 2**sensor.adc_bits - 1)
@@ -474,15 +470,12 @@ def respond(
     set_value(tree, "exposure.target", target or 0.0)
     toggle(tree, "exposure.clipped", target is not None and not hdr)
     toggle(tree, "exposure.toned", target is not None and hdr)
-    # Float32 holds integers exactly to 2^24.
     set_value(tree, "sensor.seed", float(noise.integers(2**24)))
     toggle(tree, "sensor.grey_world", camera.processing.white_balance == "grey_world")
     gains = _fixed_gains(camera.processing.white_balance_k)
     for channel, gain in zip("rgb", gains, strict=True):
         set_value(tree, f"sensor.wb_{channel}", gain)
     set_value(tree, "sensor.sharpen", camera.processing.sharpen)
-    # Sites of the sensor across an output pixel. Limitation: below 2 the sensor
-    # mosaics at the output's pitch; a scale between would need the mosaic resampled.
     k = (sensor.width_px or camera.width_px) / camera.width_px
     toggle(tree, "sensor.mosaic", k < 2)
     for channel, share in zip("rgb", (0.25, 0.5, 0.25), strict=True):

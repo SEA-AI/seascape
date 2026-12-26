@@ -28,15 +28,12 @@ YOUNGEST_INVERSE_AGE = 5.0
 CAPILLARY_PEAK_RAD_M = 370.0
 CAPILLARY_SPEED_MPS = 0.23
 
-# DNV-RP-C205 2.3.2.4: 0.011-0.014 over open sea; the von Karman constant.
 CHARNOCK = 0.011
 VON_KARMAN = 0.4
 
 # A judgement: frequencies, one per wave, enough that no single wave shows.
 WIND_WAVES = 96
 
-# A judgement, as a fraction of the peak frequency: the spectrum's
-# exp(-5/4 (w_p / w)^4) leaves little height variance below it.
 LOWEST_OF_PEAK = 0.7
 
 
@@ -44,13 +41,15 @@ LOWEST_OF_PEAK = 0.7
 class Wave:
     """Height a cos(k . x - omega t + phase). k follows from omega, so a loop snapping
     omega cannot break dispersion.
+
+    Attributes:
+        toward_rad: Clockwise from the ownship's bow at the start.
     """
 
     amplitude_m: float
     omega_rad_s: float
-    toward_rad: float  # clockwise from the ownship's bow at the start
+    toward_rad: float
     phase_rad: float
-    # The headings the wave stands for, as `heading_band` gives them.
     heading_concentration: float = 1.0
     band_offset_rad: float = 0.0
 

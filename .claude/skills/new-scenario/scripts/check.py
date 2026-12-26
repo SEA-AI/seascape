@@ -17,7 +17,6 @@ from seascape.config.loader import resolve
 from seascape.outputs import coverage
 from seascape.outputs.labels import Labels
 
-# Full size, so a buoy stands `buoyage.BUOY_PX` tall.
 PREVIEW = ("outputs.fps = 1", "outputs.samples = { eo = 1, ir = 1 }")
 
 
@@ -41,7 +40,6 @@ def main() -> None:
     if not stored:
         fail(scenario, f"{path} stores another course")
     into = path.with_name(f"{path.stem}-preview")
-    # The last check's preview: `render` refuses a folder that is not empty.
     shutil.rmtree(into, ignore_errors=True)
     sets = [arg for line in overrides for arg in ("--set", line)]
     render = [sys.executable, "-m", "seascape.cli", "render", str(path), *sets]

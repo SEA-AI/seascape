@@ -14,7 +14,6 @@ from seascape.config import RECORDED, Quality, Scenario, Toning
 from seascape.outputs import agc, montage
 from seascape.outputs.labels import Image, agcs, cameras
 
-# Judgement: small enough to upload while it plays.
 PREVIEW: Quality = "HIGH"
 
 
@@ -59,6 +58,7 @@ def _toned(paths: list[Path], setting: Toning, step_s: float, into: Path) -> lis
 def _encode(
     run: Path, camera: str, frames: list[Image], quality: Quality, setting: Toning
 ) -> Path:
+    """Refuses a missing frame, which the sequencer encodes as black in silence."""
     if len(frames) < 2:
         raise ValueError(f"{camera}: one frame is a still, not a video")
     times = [frame.time_s for frame in frames]
@@ -68,7 +68,6 @@ def _encode(
     ):
         raise ValueError(f"{camera}: a video needs a constant time step, not {times}")
     paths = [run / frame.file_name for frame in frames]
-    # The sequencer encodes a missing frame as black, and says nothing.
     if missing := [str(path) for path in paths if not path.exists()]:
         raise FileNotFoundError(f"{camera}: no frame at {', '.join(missing)}")
 
@@ -86,6 +85,10 @@ def sequence(
     quality: Quality = RECORDED,
 ) -> Path:
     """Encode frames as H.264. Resets Blender to its factory settings.
+
+    The view transform is Standard: the factory AgX would tone the frames a second time.
+    The path keeps its extension, or Blender appends the frame range, and doubles its
+    braces, which Blender reads as a template.
 
     Args:
         paths: 8-bit frames in order, all in one folder.
@@ -106,13 +109,10 @@ def sequence(
     r = sc.render
     r.resolution_x, r.resolution_y = size_px
     r.fps, r.fps_base = 1, step_s
-    # The factory AgX would tone the frames a second time.
     sc.view_settings.view_transform = "Standard"
     r.image_settings.media_type = "VIDEO"
     r.ffmpeg.format, r.ffmpeg.codec = "MPEG4", "H264"
     r.ffmpeg.constant_rate_factor = quality
-    # With its extension: without one Blender appends the frame range to the name.
-    # Doubled braces are literal: Blender reads `{name}` as a path template.
     r.filepath = str(out).replace("{", "{{").replace("}", "}}")
     bpy.ops.render.render(animation=True)
     return out

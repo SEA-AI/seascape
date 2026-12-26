@@ -11,7 +11,6 @@ from seascape.outputs.calibration import Calibration, CameraCalibration
 from seascape.physics import earth
 
 INFO = {"scenario": {"seed": 7}}
-# Facing north, level, 50 m up; the pose that puts a horizon in its frame.
 CAMERA = CameraCalibration(
     name="C",
     band="eo",
@@ -78,7 +77,7 @@ def _leftover(folder: Path, frames: int) -> labels.Labels:
     for frame in range(frames):
         _label(truth, frame / 10)
         appended.append([CAMERA], [CAMERA] if frame == 0 else [])
-    appended._file.close()  # as the kill does
+    appended._file.close()
     return truth
 
 

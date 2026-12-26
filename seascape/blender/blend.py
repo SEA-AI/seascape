@@ -11,7 +11,7 @@ from mathutils import Matrix
 
 type Operand = Num | bpy.types.NodeSocket | float
 
-# A judgement.
+# Judgement: samples of a curve, close enough to interpolate between.
 CURVE_SAMPLES = 256
 
 # On the world itself: a depsgraph links a driver to an ID's property, not to a node's
@@ -19,7 +19,6 @@ CURVE_SAMPLES = 256
 SUN = ("sun_elevation", "sun_rotation", "aerosol_density")
 
 
-# Blender's camera axes to OpenCV's: Y and Z flip. Its own inverse.
 BLENDER_TO_CV = Matrix.Diagonal((1.0, -1.0, -1.0, 1.0))
 
 
@@ -73,10 +72,11 @@ def drive(
 
     Variables and arithmetic only: Blender evaluates such a simple expression itself,
     so the driver runs in a `.blend` opened with Python scripts off.
+
+    `driver_add` keys the curve at (0, 0) and (1, 1), and Blender snaps a value within
+    1e-4 of a key onto it. Without keys the value passes through.
     """
     curve = owner.driver_add(prop)
-    # `driver_add` keys the curve at (0, 0) and (1, 1), and Blender snaps a value within
-    # 1e-4 of a key onto it. Without keys the value passes through.
     curve.keyframe_points.clear()
     driver = curve.driver
     driver.type = "SCRIPTED"
@@ -94,6 +94,8 @@ def curve_image(
 ) -> bpy.types.Image:
     """A lookup the shader samples with a Combine XYZ into an Image Texture.
 
+    Unpacked, a generated image saves as its fill colour; EXR keeps floats.
+
     Args:
         name: What `bpy.data.images` holds it under.
         values: One row, or rows bottom first, grey or RGB on a last axis.
@@ -108,7 +110,6 @@ def curve_image(
     pixels = np.ones((height, width, 4), dtype=np.float32)
     pixels[..., :3] = table if table.ndim == 3 else table[..., None]
     image.pixels.foreach_set(pixels.ravel())
-    # Unpacked, a generated image saves as its fill colour; EXR keeps floats.
     image.file_format = "OPEN_EXR" if float_buffer else "PNG"
     image.pack()
     return image
@@ -244,9 +245,9 @@ class Num:
     socket: bpy.types.NodeSocket
 
     def _raw(self, operand: Operand) -> bpy.types.NodeSocket | float:
+        """Linking across trees drops the link and leaves the input at its default."""
         if not isinstance(operand, Num):
             return operand
-        # Linking across trees drops the link and leaves the input at its default.
         if operand.tree is not self.tree:
             raise ValueError("operands belong to different node trees")
         return operand.socket

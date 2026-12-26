@@ -52,15 +52,13 @@ class _Seascape(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        # Click's own exit, after --help in a subcommand, is a RuntimeError too.
         except (click.exceptions.Exit, click.ClickException, click.Abort):
             raise
         except (
             OSError,
-            ValueError,  # the loader, pydantic and tomllib raise it
-            RuntimeError,  # bpy.ops.render.render, e.g. an unwritable output directory
+            ValueError,
+            RuntimeError,
         ) as error:
-            # A traceback buries a scenario mistake.
             raise click.ClickException(str(error)) from error
 
 
@@ -125,7 +123,6 @@ def _progress(length: int, label: str) -> tqdm:
     every half minute, as Ultralytics' bar does off one.
     """
     every_s = 0.1 if sys.stderr.isatty() else 30.0
-    # miniters=1: past one, tqdm's monitor thread redraws between those.
     return tqdm(
         total=length or None,
         desc=label,
@@ -146,7 +143,6 @@ def _steps(bar: tqdm) -> Callable[[int, int], None]:
 
 
 def _empty(into: Path) -> Path:
-    # An earlier run's frames would pass for this one's.
     if into.is_dir() and any(into.iterdir()):
         raise click.ClickException(f"{into} is not empty: remove it or pick another")
     return into
@@ -190,8 +186,6 @@ def _previews(built: Scenario, into: Path, run: logger.Run) -> None:
                         video_fps=built.outputs.fps,
                         progress=_steps(bar),
                     )
-        # The render is what is published; it goes on without its previews. A
-        # shader Cycles drew black fails `_blender_log` as it closes.
         except (OSError, RuntimeError, ValueError, click.ClickException) as error:
             click.echo(f"no previews logged: {error}", err=True)
             return
@@ -204,8 +198,6 @@ def _previews(built: Scenario, into: Path, run: logger.Run) -> None:
 def _advance(bar: tqdm, run: logger.Log, done: int) -> None:
     """Show `done` images on `bar`, and log its pace to `run`."""
     bar.update(done - bar.n)
-    # The mean since the bar began, the scene's build included: tqdm's own rate moves
-    # only when it redraws, every half minute off a terminal.
     s_per_image = bar.format_dict["elapsed"] / bar.n if bar.n else 0.0
     left = (bar.total or bar.n) - bar.n
     run.progress(done=bar.n, s_per_image=s_per_image, eta_s=s_per_image * left)
@@ -216,7 +208,6 @@ def _render(
 ) -> list[Path]:
     from seascape import render as renderer
 
-    # About one frame a second of the scenario's time.
     every = max(1, round(built.outputs.fps))
 
     def advance(mount: Mount, image: Path, frame: int) -> None:
@@ -278,8 +269,6 @@ def _render_apart(
                 for b in bands
                 for m in built.band_mounts(b)
             )
-            # --parallel logs progress only: a band's newest frame may be half
-            # written.
             if done > bar.n:
                 _advance(bar, run, done)
 
@@ -294,15 +283,12 @@ def _render_apart(
     parted: dict[str, labels.Labels] = {
         b: labels.Labels.read(part) for b, part in parts.items()
     }
-    # Each band records the checkout it was built at; the joined truth keeps one.
     if len(built_at := {str(p.info.get("commit")) for p in parted.values()}) > 1:
         raise click.ClickException(
             f"the bands were built at {', '.join(sorted(built_at))}: {into} keeps "
             "every part"
         )
-    # One render loops band by band, so the parts join in `bands` order.
     truth = labels.concat(parted)
-    # Each part's scenario renders one band; the truth records the whole scene's.
     truth.info["scenario"] = built.model_dump(mode="json")
     calibrations = [Calibration.read(part) for part in parts.values()]
     written = [
@@ -312,7 +298,6 @@ def _render_apart(
         ).write(into),
         truth.write(into),
     ]
-    # The whole scene's copies are already in `into`.
     own = {labels.FILENAME, CALIBRATION, SCENARIO, _BLENDER_LOG}
     with (into / _BLENDER_LOG).open("ab") as joined:
         for band, part in parts.items():
@@ -344,14 +329,12 @@ def main() -> None:
 
 @main.command()
 @_scenario("The .blend. Default: beside the scenario.")
-# A scene is one band or the other: EO and LWIR share no units.
 @click.option("--band", type=_BANDS, default="eo", show_default=True)
 def build(
     scenario: Path, output: Path | None, overrides: tuple[str, ...], band: Band
 ) -> None:
     """Write a .blend from a scenario."""
     built = load(scenario, list(overrides))
-    # Deferred: `schema` and a failed validation should not wait for bpy to load.
     import bpy
 
     from seascape.blender import scene, sea
@@ -360,7 +343,9 @@ def build(
     with _blender_log(path.with_suffix(".log")):
         scene.build(built, band)
         sea.keep_foam(path.resolve())
-        # The foam's frames are already relative to the .blend's folder.
+        # https://docs.blender.org/api/current/bpy.ops.wm.html remaps relative paths
+        # unless told not to, and the foam's are already relative to the .blend's
+        # folder.
         bpy.ops.wm.save_as_mainfile(filepath=str(path.resolve()), relative_remap=False)
     mounts = built.mounts
     bands = ", ".join(sorted({mount.camera.band for mount in mounts}))
@@ -392,7 +377,6 @@ def render(
     if parallel and variants > 1:
         raise click.UsageError("--parallel renders one variant")
     into = _empty(output or scenario.with_suffix(""))
-    # Once, at the root: the seeds' own values are in their labels.
     tree, built = _pin(scenario, overrides, into)
     from seascape import render as renderer
     from seascape.blender.vessels import OverlapError
@@ -412,7 +396,7 @@ def render(
                 try:
                     written += renderer.render(variant, folder)
                 except OverlapError as error:
-                    folder.rmdir()  # the build refuses before anything is written
+                    folder.rmdir()
                     click.echo(f"\nseed {variant.seed} skipped: {error}", err=True)
                     continue
                 folders.append(folder)
@@ -610,7 +594,6 @@ def recording_(
     commit = _publishable(folder, rendering) if publish else None
     if rendering:
         _empty(folder)
-    # `Path(".").name` is empty.
     title = name or folder.resolve().name
     with logger.run(project, entity, title) if publish else nullcontext() as live:
         if rendering:
@@ -651,9 +634,10 @@ def _publishable(folder: Path, rendering: bool) -> str:
 def _unmoved(folder: Path, commit: str | None) -> None:
     """Refuse to publish `folder`'s render if the checkout left `commit` while it
     rendered, by an edit or a checkout.
+
+    The labels record the commit the scene was built at: an edit undone before the end
+    shows only there.
     """
-    # The labels record the commit the scene was built at: an edit undone before the
-    # end shows only there.
     built_at = labels.Labels.read(folder).info.get("commit")
     for seen in (built_at, provenance.commit()):
         if seen != commit:
@@ -674,7 +658,6 @@ def _log_montage(folder: Path, run: logger.Run) -> None:
             with _blender_log(folder / _BLENDER_LOG):
                 shown = load(folder / SCENARIO)
                 out = encoder.montage_video(shown, folder, Path(tmp) / "montage.mp4")
-        # A failed encode raises RuntimeError, a shader drawn black ClickException.
         except (OSError, RuntimeError, ValueError, click.ClickException) as error:
             click.echo(f"no montage video logged: {error}", err=True)
             return
@@ -703,7 +686,6 @@ def serve(host: str, port: int, scenarios: Path) -> None:
     from seascape import server
 
     settings = server.Settings(scenarios=scenarios)
-    # Out of the environment, which the GPU probe and every render inherit.
     os.environ.pop("SEASCAPE_MCP_SECRET", None)
     server.serve(server.State(settings), host, port)
 

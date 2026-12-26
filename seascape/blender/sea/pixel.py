@@ -26,7 +26,7 @@ FOOTPRINT_RANGE_M = (1e-3, 1e4)
 class _Pixel(NamedTuple):
     across_m: bpy.types.NodeSocket
     along_m: bpy.types.NodeSocket
-    along_dir: bpy.types.NodeSocket  # unit, horizontal
+    along_dir: bpy.types.NodeSocket
 
 
 def _pixel_width(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
@@ -38,9 +38,6 @@ def _pixel_width(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     """
     camera = tree.nodes.new("ShaderNodeCameraData")
     across = scalar(tree, "MULTIPLY", camera.outputs["View Distance"], 0.0)
-    # Limitation: the build's cameras fit their angle to the width; a camera added in
-    # Blender with another sensor fit gets the wrong pixel. Read `sensor_fit` when
-    # such a camera must render.
     drive(
         across.node.inputs[1],
         "default_value",
@@ -59,7 +56,6 @@ def _pixel(tree: bpy.types.NodeTree) -> _Pixel:
     geometry = tree.nodes.new("ShaderNodeNewGeometry")
     incoming = geometry.outputs["Incoming"]
     facing = vector(tree, "DOT_PRODUCT", incoming, geometry.outputs["Normal"])
-    # Grazing stretches the pixel by 1 / cos along the view; the floor keeps it finite.
     cosine = Num(tree, facing).op("ABSOLUTE").op("MAXIMUM", 1e-3)
     tilt = vector(tree, "SCALE", geometry.outputs["Normal"], facing)
     along = vector(tree, "NORMALIZE", vector(tree, "SUBTRACT", incoming, tilt))
@@ -141,6 +137,5 @@ def _redraw(
         noise_dimensions="4D",
     )
     first, second, _ = separate(tree, noise.outputs["Color"])
-    # Numerics: ln 0 is -inf.
     ln_u = Num(tree, first).op("MAXIMUM", 1e-7).op("LOGARITHM", math.e)
     return ln_u, Num(tree, second)

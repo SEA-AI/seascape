@@ -50,13 +50,11 @@ def normal(
     sine, cosine = np.sin(phase), np.cos(phase)
 
     a, k, kx, ky, *_ = columns(field)
-    # d(offset)/d(rest): -a k_i k_j / k cos along, -a k_j sin up.
     ee = 1 - np.tensordot(a * kx**2 / k, cosine, axes=1)
     nn = 1 - np.tensordot(a * ky**2 / k, cosine, axes=1)
     en = -np.tensordot(a * kx * ky / k, cosine, axes=1)
     ue = -np.tensordot(a * kx, sine, axes=1)
     un = -np.tensordot(a * ky, sine, axes=1)
-    # (ee, en, ue) x (en, nn, un)
     normal = np.array([en * un - ue * nn, ue * en - ee * un, ee * nn - en * en])
     normal /= np.linalg.norm(normal, axis=0)
     return normal[0], normal[1], normal[2]
@@ -84,12 +82,9 @@ def hit(
     """
     origin, direction = np.asarray(origin_m, float), np.asarray(direction, float)
     crest = sum(w.amplitude_m for w in field)
-    # The surface's slope is the offset's over its stretch, 1 - sum(a k) at least. A
-    # field steeper than 1 has no such bound, and marches at `step_m`.
     steepness = sum(w.amplitude_m * w.k_rad_m for w in field)
     steepest = steepness / (1 - steepness) if steepness < 1 else math.inf
     run = np.hypot(direction[0], direction[1])
-    # From where the ray is first as low as a crest.
     start = np.where(
         direction[2] < 0, np.maximum((origin[2] - crest) / -direction[2], 0.0), 0.0
     )
@@ -98,8 +93,6 @@ def hit(
     rest_north = origin[1] + start * direction[1]
     met = np.zeros(origin.shape[1], bool)
     gap = np.zeros(origin.shape[1])
-    # Rising no faster than `steepest` along the sea, the water cannot close the gap
-    # within a step.
     closing = np.maximum(steepest * run - direction[2], 1e-6)
     marching = np.arange(origin.shape[1])
     while marching.size:
@@ -107,7 +100,6 @@ def hit(
         step = np.maximum(step_m / np.maximum(run[i], 1e-6), gap[i] / closing[i])
         far[i] = near[i] + step
         at = origin[:, i] + far[i] * direction[:, i]
-        # The water under a point moves with it, near enough to start from.
         rest_east[i], rest_north[i] = gerstner_rest_m(
             field,
             at[0],
@@ -127,7 +119,6 @@ def hit(
         going = ~below & ~clear & ~sunk
         near[i[going]] = far[i[going]]
         marching = i[going]
-    # The surface lies between `near` and `far` on every ray that met it.
     i = np.flatnonzero(met)
     widest = float((far[i] - near[i]).max(initial=1e-6))
     for _ in range(int(np.ceil(np.log2(widest / 1e-6)))):

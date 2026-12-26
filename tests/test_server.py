@@ -13,7 +13,7 @@ import time
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pytest
@@ -168,14 +168,12 @@ def test_a_job_older_than_a_day_is_deleted(tmp_path: Path, state: State) -> None
         folder.mkdir()
         (folder / "labels.json").touch()
     (tmp_path / "old.zip").touch()
-    # A folder lives as long as its archive.
     (tmp_path / "kept.zip").touch()
     state.jobs["busy"] = Job(busy, "baseline", [], state="running")
     a_day_ago = time.time() - jobs.KEEP_S - 1
     for path in (old, busy, kept, tmp_path / "old.zip"):
         os.utime(path, (a_day_ago, a_day_ago))
     asyncio.run(jobs.prune(state))
-    # A running job's folder may sit unchanged past the cutoff.
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "busy",
         "kept",
@@ -205,7 +203,6 @@ def test_an_idle_server_keeps_deleting_what_expires(
     async def served() -> None:
         async with application.router.lifespan_context(application):
             await until(first)
-            # Expires after the startup sweep, so only a later one can delete it.
             os.utime(second, (a_day_ago, a_day_ago))
             await until(second)
 
@@ -217,7 +214,6 @@ def test_an_idle_server_keeps_deleting_what_expires(
 def test_a_variant_job_finds_the_seeds_render_kept(tmp_path: Path) -> None:
     scenes = load_variants(OPEN_SEA, count=2)
     first = scenes[0].seed
-    # `render` skipped first + 1, whose hulls met.
     for seed in (first, first + 2):
         (tmp_path / str(seed)).mkdir()
     (tmp_path / "labels.json").touch()
@@ -328,7 +324,7 @@ def blenderless(state: State, monkeypatch: pytest.MonkeyPatch) -> None:
     async def render(*_args: str) -> None:
         (job,) = state.jobs.values()
         for scene in job.scenes:
-            folder = job.folder / str(scene.seed)  # as `render --variants` names it
+            folder = job.folder / str(scene.seed)
             folder.mkdir(parents=True, exist_ok=True)
             for mount in scene.mounts:
                 frame = folder / f"{mount.name}.{scene.outputs.format}"
@@ -433,7 +429,6 @@ def test_preview_refuses_an_exr_job_or_one_not_done(
 def _sleeper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **limits: Any) -> State:
     """`seascape render` as a process that writes into its job's folder and waits."""
     script = tmp_path / "sleeper"
-    # $6 is the folder after `-m seascape.cli render <scenario> -o`.
     script.write_text('#!/bin/sh\nmkdir -p "$6"\necho $$ > "$6/pid"\nexec sleep 60\n')
     script.chmod(0o755)
     monkeypatch.setattr(sys, "executable", str(script))
@@ -544,7 +539,6 @@ def test_a_job_waiting_for_the_gpu_keeps_its_whole_run_limit(
         job = Job(tmp_path / "a", "open-sea", load_variants(OPEN_SEA))
         async with state.gpu:
             task = asyncio.create_task(jobs.run(state, job))
-            # Longer than the run limit.
             await asyncio.sleep(0.3)
         await task
         return job.state
@@ -563,8 +557,9 @@ def test_a_waiting_result_reports_progress(
     async def progress(
         progress: float,
         total: float | None,
-        message: str | None,  # noqa: ARG001  # `ProgressFnT` names it
+        message: str | None,
     ) -> None:
+        del message
         reported.append((progress, total))
 
     async def call() -> None:
@@ -640,7 +635,6 @@ def test_a_job_renders_its_scenario_as_it_was_queued(tmp_path: Path) -> None:
     job = Job(tmp_path / "job", "open-sea", [])
     job.pin(resolve(path, ["seed = 7"]))
     queued = load(path, ["seed = 7"])
-    # An update rewrites what it extends.
     (tmp_path / "scenarios" / "baseline.toml").write_text("")
     assert load(job.source) == queued
 
@@ -678,7 +672,6 @@ def test_a_draining_server_queues_a_job_for_the_next_one(
     assert not rendered
 
 
-# A queued job waits for the next server.
 @pytest.mark.parametrize(
     ("job_state", "exits"),
     [("running", False), ("finishing", False), ("queued", True), ("done", True)],
@@ -691,7 +684,6 @@ def test_a_stopped_server_exits_once_its_running_job_ends(
         state.renders / "job", "open-sea", load_variants(OPEN_SEA), state=job_state
     )
     server.handle_exit(signal.SIGTERM, None)
-    # Not a tenth tick: no headers to refresh.
     assert asyncio.run(server.on_tick(1)) is exits
 
 
@@ -814,7 +806,7 @@ def test_files_are_linked_at_the_public_url(
 ) -> None:
     state = _state(tmp_path, public_url=public, mcp_secret=SECRET)
     ctx = SimpleNamespace(headers={"host": "gpu-box:8765"})
-    assert tools._url(state, ctx) == url  # ty: ignore[invalid-argument-type]
+    assert tools._url(state, cast("Any", ctx)) == url
 
 
 def test_a_render_is_refused_before_anything_loads_when_the_queue_is_full(
@@ -894,7 +886,6 @@ def test_a_load_keeps_its_place_in_the_queue_after_its_caller_goes_away(
     [
         ({"variants": 101}, "at most 100 variants"),
         ({"overrides": ["outputs.duration_s = 61.0"]}, "a clip lasts"),
-        # On the baseline: the showcase's 3840-wide sensor fails a wider image first.
         (
             {
                 "scenario": "baseline",
@@ -904,7 +895,6 @@ def test_a_load_keeps_its_place_in_the_queue_after_its_caller_goes_away(
             },
             "pixels",
         ),
-        # A clip of exactly the limit is allowed.
         (
             {
                 "overrides": ["outputs.duration_s = 60.0", "outputs.fps = 100"],
@@ -912,7 +902,6 @@ def test_a_load_keeps_its_place_in_the_queue_after_its_caller_goes_away(
             },
             "images",
         ),
-        # The first seeds' clips fit; a seed tried after one whose hulls meet does not.
         (
             {
                 "overrides": ["outputs.duration_s = { uniform = [0.0, 70.0] }"],
@@ -920,7 +909,6 @@ def test_a_load_keeps_its_place_in_the_queue_after_its_caller_goes_away(
             },
             "a clip lasts",
         ),
-        # The first seeds' images fit; two seeds render may try instead do not.
         (
             {
                 "overrides": [

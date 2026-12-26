@@ -43,11 +43,9 @@ def rows(m: np.ndarray) -> tuple:
     return tuple(tuple(float(v) for v in row) for row in m)
 
 
-# roll, pitch, yaw per frame; a yaw a hair west of north must not wrap to 2 pi
 HULL = [(2.0, 0.5, 0.0), (-1.5, 1.0, -1e-7)]
 POD_YAW_DEG, CAMERA_YAW_DEG, CAMERA_PITCH_DEG = -60.0, 40.0, -10.0
 PTU_TILT_DEG, SCAN_DEG_S, TOP_DEG_S = 4.0, 6.0, 50.0
-# A head's mount, under its pan and tilt, and the hull's heading while it scans.
 MOUNT_YAW_DEG, MOUNT_PITCH_DEG, SCANNING_HULL_YAW_DEG = -20.0, -2.0, 15.0
 WIDTH, HEIGHT, F = 640, 480, 1000.0
 RADIUS_M = earth.earth_radius_m(0.13)
@@ -185,10 +183,8 @@ def test_a_head_on_a_pan_tilt_unit_records_no_scan_while_the_ownship_turns(
         table_rows = list(csv.DictReader(f))
 
     for row in table_rows:
-        # Oceanus's manual mode, at no scan speed.
         assert float(row["proc_ptu_mode"]) == 1
         assert float(row["proc_colav_speed"]) == 0.0
-        # The hull has turned 15 to starboard, so the wind from -30 is 45 to port.
         assert float(row["wind_angle"]) == pytest.approx(math.radians(315.0), abs=1e-5)
 
 
@@ -206,20 +202,13 @@ def test_a_head_on_a_pan_tilt_unit_records_its_pan_tilt_and_scan(
         table_rows = list(csv.DictReader(f))
 
     for row in table_rows:
-        # The pod sits at POD_YAW_DEG and PTU_TILT_DEG on the deck, past its mount.
-        # Pan to port.
         pan = float(row["pan"])
         assert pan == pytest.approx(MOUNT_YAW_DEG - POD_YAW_DEG, abs=1e-5)
-        # From level, as the encoder counts, and nose down positive, as the IMU's
-        # pitch.
         assert float(row["tilt"]) == pytest.approx(-PTU_TILT_DEG, abs=1e-5)
-        # The head's IMU turns with the hull, its mount and its pan; the hull's roll
-        # and pitch tip it a little.
         hull_deg = math.degrees(float(row["bb_yaw"]))
         assert float(row["yaw"]) + pan == pytest.approx(
             hull_deg + MOUNT_YAW_DEG, abs=0.2
         )
-        # Oceanus's collision avoidance mode.
         assert float(row["proc_ptu_mode"]) == 3
         assert float(row["proc_colav_speed"]) == pytest.approx(
             recorded_deg_s / 360.0, abs=1e-6
@@ -241,7 +230,6 @@ def test_pod_sensors_hold_the_camera_in_its_pod(run: Path) -> None:
     (folder,) = run.glob("recordings/port/*/POWER_Const")
     sensor = json.loads((folder / "pod_sensors.json").read_text())["cameras"]["EO"]
     angles = [sensor[k]["value"] for k in ("roll", "pitch", "yaw")]
-    # The recording's camera frame: pitch positive down, yaw positive to port.
     assert angles == pytest.approx([0.0, -CAMERA_PITCH_DEG, -CAMERA_YAW_DEG], abs=1e-9)
     assert sensor["position"]["value"] == pytest.approx([100.0, 0.0, 0.0])
     assert sensor["camera_type"] == "Blender EO"
@@ -286,7 +274,6 @@ def test_an_undistorted_video_is_recorded_with_its_camera_as_rendered(
         kind="undistortion", camera="EO", hfov_deg=130.0, vfov_deg=65.5, downscale=2
     )
     calibration = Calibration.read(run)
-    # A wider pinhole than the camera it dewarps.
     recorded = [
         camera.model_copy(
             update={
@@ -410,14 +397,10 @@ def test_core_draws_the_imu_horizon_on_the_rendered_one(tmp_path: Path) -> None:
     )
     cameras = sorted(Calibration.read(run).cameras, key=lambda c: c.image)
     for row, image, camera in zip(table_rows, images, cameras, strict=True):
-        # labels.json puts pixel centres at +0.5, calibration.json at integers.
         x, y = (np.array(image.horizon_px) - 0.5).T
         height_m = camera.extrinsics["world"][2][3]
         dip = math.acos(RADIUS_M / (RADIUS_M + height_m))
         drawn = _core_imu_horizon(row, sensor["cameras"]["EO"], x, dip)
-        # Within a pixel: Core draws a chord the horizon bows off, and turns the IMU by
-        # the camera in the order right for small angles. A wrong sign tilts the line
-        # or moves it by twice a pitch.
         assert drawn == pytest.approx(y, abs=1.0)
 
 

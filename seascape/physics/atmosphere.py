@@ -23,7 +23,6 @@ type Atmosphere = Literal[
     "north_sea_winter",
     "north_sea_summer",
 ]
-# Judgement: European waters, as measured at Helgoland.
 ATMOSPHERE: Atmosphere = "north_sea"
 
 

@@ -63,10 +63,10 @@ def test_islands_split_at_materials_and_gaps_not_at_split_vertices() -> None:
     of another material on the same edge is its own, and so is a loose one.
     """
     vertices = [
-        (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),  # quad a
-        (1, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0),  # quad b, its own copy of the edge
-        (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0),  # quad c, upright on the edge
-        (5, 5, 5), (6, 5, 5), (6, 6, 5),  # loose
+        (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+        (1, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0),
+        (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0),
+        (5, 5, 5), (6, 5, 5), (6, 6, 5),
     ]  # fmt: skip
     polygons = [(0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (12, 13, 14)]
     mesh = bpy.data.meshes.new("probe")
@@ -93,7 +93,7 @@ def _three_triangles(factor: float) -> faces.Parts:
         loop.uv = (u, 0.5)
     image = bpy.data.images.new("metal", 2, 1)
     image.colorspace_settings.name = "Non-Color"
-    image.pixels = [0, 0, 1, 1, 0, 0, 0, 1]  # metal left, dielectric right, in blue
+    image.pixels = [0, 0, 1, 1, 0, 0, 0, 1]
     material = bpy.data.materials.new("m")
     tree = material.node_tree
     shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
@@ -173,8 +173,8 @@ def test_a_cached_import_keeps_the_names_of_its_file(tmp_path) -> None:
     own = names()
     for cache in tmp_path.glob("*.blend"):
         cache.unlink()
-    bpy.ops.object.text_add()  # the built-in font's name is read-only
-    _load(path)  # into a .blend already holding every name
+    bpy.ops.object.text_add()
+    _load(path)
 
     assert any(tmp_path.glob("*.blend"))
     assert names() == own
@@ -187,7 +187,6 @@ def test_a_view_names_only_parts_and_shows_them_all() -> None:
     """
     name = min(manifest(), key=lambda n: manifest()[n].triangles)
     found = zones.parts(name)
-    # Top digits 255, the largest a channel holds.
     high = 16_777_000
     views = zones._views(found, [m + high for m in found.face_material])
     seen = set().union(*(np.unique(v.part).tolist() for v in views))

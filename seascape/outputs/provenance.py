@@ -45,14 +45,11 @@ def commit() -> str | None:
     """The commit this module's work tree is at, else the image's, else None."""
     here = Path(__file__)
     try:
-        # A wheel in another project's .venv sits in a work tree that does not track it.
         _git(here.parent, "ls-files", "--error-unmatch", here.name)
-        # --exclude: a tag would otherwise replace the hash with its own name.
         return _git(
             here.parent, "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"
         )
     except (OSError, subprocess.CalledProcessError):
-        # The Dockerfile's build arg: an image carries no .git.
         return os.environ.get("SEASCAPE_COMMIT") or None
 
 
@@ -63,8 +60,6 @@ def clean(commit: str | None) -> TypeGuard[str]:
     return commit is not None and not commit.endswith("-dirty")
 
 
-# Each names a repository in place of the one Git finds from its working directory;
-# a Git hook exports some of them.
 _ELSEWHERE = {
     "GIT_DIR",
     "GIT_WORK_TREE",

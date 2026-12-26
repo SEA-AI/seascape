@@ -19,11 +19,9 @@ from seascape.physics import waves
 from seascape.physics.atmosphere import SURFACE_SEA_K
 
 type ImageFormat = Literal["exr", "png", "jpg"]
-# Blender's H.264 constant-quality presets.
 type Quality = Literal[
     "LOSSLESS", "PERC_LOSSLESS", "HIGH", "MEDIUM", "LOW", "VERYLOW", "LOWEST"
 ]
-# What a recording's videos are encoded at unless told otherwise.
 RECORDED: Quality = "PERC_LOSSLESS"
 # Judgement: the places for trees over a scenario's land, were none of it eroded. About
 # one in four holds one, and Cycles takes 1.9 GB per million.
@@ -53,8 +51,6 @@ class Outputs(Model):
     keeps the radiance, in W m^-2 sr^-1.
     """
 
-    # uniqueItems for editors validating against the schema; `_bands_are_distinct`
-    # enforces it.
     bands: tuple[Band, ...] = Field(
         default=("eo", "ir"),
         min_length=1,
@@ -119,7 +115,7 @@ class Outputs(Model):
         return self
 
 
-# A judgement.
+# Judgement: the most a loop may shift a wave's frequency without a warning.
 LOOP_SNAP_TOLERANCE = 0.05
 
 
@@ -247,7 +243,6 @@ class Scenario(Model):
     def _sea_follows_the_atmosphere(self) -> "Scenario":
         """The sea's own field cannot see the sky's, so the scenario fills it."""
         if "t_sea_k" not in self.sea.model_fields_set:
-            # Validated anew, which model_copy would skip; the caller's Sea stays.
             sea = self.sea.model_dump(exclude_unset=True)
             t_sea_k = SURFACE_SEA_K[self.sky.atmosphere]
             self.sea = Sea.model_validate({**sea, "t_sea_k": t_sea_k})
@@ -268,8 +263,9 @@ class Scenario(Model):
 
     @model_validator(mode="after")
     def _a_ptu_stays_below_the_zenith(self) -> "Scenario":
-        # A pitch the IMU reads folds past the zenith, and the tilt loop then holds
-        # the head on the wrong side of it, so the scripted deck must stay short of it.
+        """A pitch the IMU reads folds past the zenith, and the tilt loop then holds the
+        head on the wrong side of it, so the scripted deck must stay short of it.
+        """
         ship = self.ownship
         swing = sum(
             abs(a) + (s.amplitude_deg if s else 0.0)
@@ -301,12 +297,9 @@ class Scenario(Model):
                 f"turn.ptu {name!r} is no rig on a ptu: set it to one of {on_ptu}"
             )
         last_s = self.outputs.times_s[-1]
-        # isclose: the legs' times sum in floats, and a turn ending on the last frame
-        # can come out an ulp past it.
         turn_s = self.turn.duration_s
         if turn_s > last_s and not math.isclose(turn_s, last_s):
             fps = self.outputs.fps
-            # The last frame falls a frame before duration_s.
             frames = math.ceil(turn_s * fps) + 1
             raise ValueError(
                 f"the turn ends at {turn_s:.3f} s, after the last frame at "
@@ -345,7 +338,6 @@ class Scenario(Model):
             for spec in self.objects
             if spec.orbit is not None
         ]
-        # The blades look the same every `symmetry_rad`.
         periods += [
             (f"{farm.asset} rotor", farm.turbine.rotor.symmetry_period_s(rpm))
             for farm in self.farms
@@ -353,7 +345,6 @@ class Scenario(Model):
         ]
         span_s = self.outputs.span_s
         for name, period_s in periods:
-            # Rounding it to the span would speed the motion up.
             if period_s > span_s:
                 raise ValueError(
                     f"a {span_s} s loop is shorter than {name}'s {period_s} s "

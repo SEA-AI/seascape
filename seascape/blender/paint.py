@@ -39,5 +39,4 @@ def paint(root: bpy.types.Object, srgb_hex: str) -> None:
     linear = list(srgb_hex_decode(srgb_hex))
     for part in mesh_objects([root]):
         part["paint"] = linear
-        # An object without it reads 0: its own Base Color.
         part["painted"] = 1.0

@@ -87,7 +87,6 @@ def fake_wandb(refusal: str | None = None, mode: str = "online") -> SimpleNamesp
         init=init,
         runs=runs,
         errors=SimpleNamespace(Error=WandbError),
-        # A picture, or the path of one.
         Image=lambda picture: (
             "image",
             picture if isinstance(picture, str) else picture.size,
@@ -269,7 +268,6 @@ def test_a_render_logs_each_camera_s_frame_each_second(
 
     cli._render(built, tmp_path, live(run))
 
-    # Frames 0 and 5, one a second at 5 fps; radiance is no picture.
     frames = [v for v in run.logged if "images_done" not in v]
     assert frames == [{f"frame/{mount.name}": ("image", (4, 3))}] * 2
 
@@ -301,7 +299,6 @@ def test_a_published_scenario_publishes_without_its_previews_or_montage(
 
     def drawn_black(*_: object, **__: object) -> previs.Drawn:
         steps.append("previews")
-        # What Cycles logs, and goes on, when a shader is past its SVM stack.
         print('out of SVM stack space, shader "sea" too big')
         return previs.Drawn({}, {})
 
@@ -359,7 +356,6 @@ def _raises(*_: object, **__: object) -> None:
 
 
 def _draws_black(_: object, folder: Path, *__: object, **___: object) -> previs.Drawn:
-    # What Cycles logs, and goes on, when a shader is past its SVM stack.
     print('out of SVM stack space, shader "sea" too big')
     return previs.Drawn({"top": folder / "top.png"}, {})
 

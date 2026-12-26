@@ -18,11 +18,8 @@ class Requirement:
     category_id: int
     videos: frozenset[str]
     frames: Literal["any", "first+last"]
-    # What a failure names, such as "a buoy 40 m out".
     what: str
     min_px: float = 0.0
-    # An object counts toward the requirement of its category whose range is nearest
-    # its own, by ratio; None takes one at any range.
     range_m: float | None = None
 
 
@@ -77,11 +74,6 @@ def _in_any_frame(
     requirement: Requirement,
 ) -> None:
     images = {i.id: i.camera for i in seen.images}
-    # A moored object drifts mostly along the line of sight and the rig barely moves,
-    # so a video's widest box of it is the whole object, however short a trough
-    # leaves it: one hidden but for a sliver is narrower. Limitation: an object hidden
-    # in every frame a video holds it sets its own widest; comparing with its drawn
-    # width would remove that.
     widest: dict[tuple[str, str], int] = defaultdict(int)
     for a in whole:
         key = (images[a.image_id], a.name)
@@ -110,8 +102,6 @@ def _at_both_ends(
     for video in sorted(requirement.videos):
         ids = frames[video]
         ends = (("first", ids[0]), ("last", ids[-1]))
-        # Both ends look along one bearing, so the object is as wide in each; a frame
-        # between, off its axis, draws it wider.
         widest = max(wide[i] for _, i in ends)
         for end, i in ends:
             if not wide[i] or not _whole(wide[i], widest):

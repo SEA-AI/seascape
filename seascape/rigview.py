@@ -25,9 +25,7 @@ VIEWS = (
     workbench.Aim("astern", 150.0, 20.0),
 )
 TILE = (800, 600)
-# A frustum's length, as a share of the hull's diagonal.
 REACH = 0.15
-# A frustum's edge, as a share of its length.
 WIRE = 1 / 30
 FONT_PX = 18
 LINE_PX = FONT_PX + 4
@@ -44,12 +42,10 @@ def _frustum(
 ) -> bpy.types.Object:
     """A wireframe pyramid from `camera` along its view: nested ones stay visible."""
     spec = mount.camera
-    # In image axes: x right, y down.
     corners_px = np.array([(-1, 1), (1, 1), (1, -1), (-1, -1)]) / 2
     corners_px = corners_px * (spec.width_px, spec.height_px)
     rays = spec.rays(corners_px[:, 0], corners_px[:, 1])
     far_cv = rays * length_m / rays[:, 2:]
-    # Parented to the camera, so in Blender's camera axes.
     far = far_cv @ np.array(BLENDER_TO_CV.to_3x3()).T
     mesh = bpy.data.meshes.new(camera.name)
     mesh.from_pydata(
@@ -59,7 +55,7 @@ def _frustum(
     )
     obj = bpy.data.objects.new(camera.name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    obj.parent = camera  # in the camera's frame, which looks down its -Z
+    obj.parent = camera
     edges = obj.modifiers.new("edges", "WIREFRAME")
     edges.thickness = WIRE * length_m
     return obj
@@ -170,7 +166,6 @@ def draw(scenario: Scenario, out: Path) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     built = add_rigs(scenario)
     path = track(scenario.ownship, scenario.outputs, scenario.turn)
-    # The hull does not ride here, so the deck tilts by its script alone.
     stabilise(built.heads, scenario, tilted(path, None, (), ()))
     vessel = add_ownship(
         scenario.ownship,
@@ -182,11 +177,11 @@ def draw(scenario: Scenario, out: Path) -> None:
             earth.earth_radius_m(scenario.sea.refraction_k),
         ),
         built.root,
-        Hulls(scenario.sky, None),  # Workbench draws no wear
+        Hulls(scenario.sky, None),
         scenario.outputs.times_s,
         [],
     )
-    bpy.context.scene.frame_set(0)  # runs the depsgraph: matrix_world is stale before
+    bpy.context.scene.frame_set(0)
     hull = mesh_objects([vessel])
     rigs = {
         name: _rig_lines(name, scenario, rig, built.root)

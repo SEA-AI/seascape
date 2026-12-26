@@ -17,7 +17,6 @@ import numpy as np
 
 type K = tuple[float, float, float, float]
 
-# The Blender polynomial may miss the model by this many pixels.
 FIT_TOLERANCE_PX = 1.0
 
 
@@ -43,7 +42,7 @@ def project(ahead: np.ndarray, k: K, matrix: np.ndarray) -> np.ndarray:
         k: OpenCV's k1..k4, all 0 for an equidistant lens.
         matrix: The camera's K, (3, 3).
     """
-    if not len(ahead):  # which OpenCV refuses
+    if not len(ahead):
         return ahead
     points = ahead.reshape(-1, 1, 2)
     return cv2.fisheye.distortPoints(points, matrix, np.array(k)).reshape(-1, 2)
@@ -82,8 +81,6 @@ def direction(x_px: np.ndarray, y_px: np.ndarray, k: K, fx: float) -> np.ndarray
     """
     pixels = np.stack([x_px, y_px], axis=-1).astype(np.float64)
     matrix = np.diag([fx, fx, 1.0])
-    # Each ray's point on the plane one unit ahead. The model is radial, so it keeps
-    # the pixel's side of each axis.
     ahead = cv2.fisheye.undistortPoints(pixels.reshape(-1, 1, 2), matrix, np.array(k))
     rays = np.concatenate(
         [ahead.reshape(pixels.shape), np.ones_like(pixels[..., :1])], axis=-1
@@ -112,11 +109,11 @@ def polynomial(
     series = np.polynomial.polynomial
     coefficients = series.polyfit(radius * pitch_mm, theta(radius, k, fx), 4)
     fitted = series.polyval(radius * pitch_mm, coefficients)
-    # A lens that folds or reaches 90 deg short of the corner misses here too.
     miss = np.abs(radius_px(fitted, k, fx) - radius).max()
     if miss > FIT_TOLERANCE_PX:
         raise ValueError(
             f"Blender's fourth-degree polynomial misses the fisheye model by "
             f"{miss:.2f} px within the frame"
         )
-    return tuple(float(c) for c in coefficients)  # ty: ignore[invalid-explicit-return]
+    k0, k1, k2, k3, k4 = map(float, coefficients)
+    return k0, k1, k2, k3, k4

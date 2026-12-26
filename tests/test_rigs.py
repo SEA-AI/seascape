@@ -118,7 +118,6 @@ def test_the_calibration_projects_every_target_where_blender_draws_it(
     projected = 0
     for camera in Calibration.read(written.parent).cameras:
         w, h = camera.width_px, camera.height_px
-        # world_to_camera_view takes its aspect from the scene's resolution.
         monkeypatch.setattr(render, "resolution_x", w)
         monkeypatch.setattr(render, "resolution_y", h)
         world_to_cam = np.linalg.inv(camera.extrinsics["world"])
@@ -130,7 +129,6 @@ def test_the_calibration_projects_every_target_where_blender_draws_it(
                 continue
             x, y, z, _ = world_to_cam @ (*target.location, 1.0)
             u, v, _ = np.array(camera.K) @ (x, y, z) / z
-            # Blender's view runs 0-1 across pixel edges, bottom up.
             assert (u, v) == pytest.approx(
                 (uv.x * w - 0.5, (1.0 - uv.y) * h - 0.5), abs=1e-3
             ), camera.name
@@ -198,11 +196,9 @@ def test_a_panorama_puts_each_principal_point_on_its_boresight(
     k, r = panorama.pose(scene.calibrate(built, mount, "", 0.0), "world", 0.0)
     warper = cv2.PyRotationWarper("spherical", 1.0)
 
-    # Spherical: u is the bearing, v the angle down from straight up.
     u, v = warper.warpPoint((float(k[0, 2]), float(k[1, 2])), k, r)
 
     bearing_deg, elevation_deg = boresight_deg(built.cameras[mount.name])
-    # A stern camera reads either end of (-180, 180].
     assert angles.wrapped_deg(math.degrees(u) - bearing_deg) == pytest.approx(
         0.0, abs=1e-3
     )
@@ -212,7 +208,7 @@ def test_a_panorama_puts_each_principal_point_on_its_boresight(
 class Overlay(NamedTuple):
     image: np.ndarray
     layout: panorama.Layout
-    ir: np.ndarray  # the IR's column, BGR as int
+    ir: np.ndarray
 
 
 @pytest.fixture(scope="module")
@@ -232,7 +228,7 @@ def overlay(tmp_path_factory: pytest.TempPathFactory, built: scene.Built) -> Ove
     cameras = [scene.calibrate(built, m, f"{m.name}.png", 0.0) for m in mounts]
     cameras.sort(key=lambda c: c.band != "ir")
     image, layout = panorama.overlaid(folder, cameras, "cylindrical", "head", 600)
-    centre = panorama.column(layout, 0.0)  # the IR looks along the head's +Y
+    centre = panorama.column(layout, 0.0)
     assert centre is not None
     return Overlay(image, layout, image[:, round(centre)].astype(int))
 
@@ -265,7 +261,6 @@ def test_a_panorama_centres_on_its_cameras_however_lopsided() -> None:
         level_camera("narrow_b", 300.0, 20.0),
     ]
 
-    # The border is pixel centres, half a pixel inside each frame's edge: 0.02 deg.
     assert panorama.axis_deg(cameras, "head") == pytest.approx(-167.5, abs=0.01)
 
 
@@ -294,7 +289,7 @@ def test_an_overlay_lays_out_a_frame_too_narrow_for_a_pixel(tmp_path: Path) -> N
     assert image.shape[1] <= 50
 
 
-MIXED = np.array([255 * (1 - panorama.OPACITY), 0, 255 * panorama.OPACITY])  # BGR
+MIXED = np.array([255 * (1 - panorama.OPACITY), 0, 255 * panorama.OPACITY])
 IR_COLOUR = canvas.palette(len(BANDS))[BANDS.index("ir")][::-1]
 
 
@@ -303,18 +298,16 @@ IR_COLOUR = canvas.palette(len(BANDS))[BANDS.index("ir")][::-1]
 )
 def test_an_overlay_lays_the_ir_over_the_eo(overlay: Overlay, colour: tuple) -> None:
     """The ir is level and the eo pitched down, so the ir reaches above them."""
-    # Outlines and names are other colours, so only the ir's own pixels match; 1 is
-    # the blender's and addWeighted's rounding to uint8.
     assert (np.abs(overlay.ir - colour).max(axis=1) <= 1).any()
 
 
 def test_an_overlay_names_a_later_band_over_its_bottom_edge(overlay: Overlay) -> None:
-    name_column = panorama.column(overlay.layout, 0.0)  # the IR's name is centred
-    beside = panorama.column(overlay.layout, -10.0)  # inside the IR, past its name
+    name_column = panorama.column(overlay.layout, 0.0)
+    beside = panorama.column(overlay.layout, -10.0)
     assert name_column is not None and beside is not None
     ink = (overlay.image == IR_COLOUR).all(axis=2)
     edges = np.flatnonzero(ink[:, round(beside)])
-    top, bottom = edges[0], edges[-1]  # the IR's outline
+    top, bottom = edges[0], edges[-1]
     rows = np.flatnonzero(ink[:, round(name_column)])
     # Judgement: 3 px clears the outline's stroke, 2 px wide here, and the edges'
     # bow between the two columns, under a pixel.
@@ -367,7 +360,7 @@ def test_a_thermal_panorama_is_one_grey_per_temperature(
         calibration.write(folder)
     for hot_k, mount in zip((300.0, 290.0), mounts, strict=True):
         t_k = np.full((mount.camera.height_px, mount.camera.width_px), 290.0)
-        t_k[:8] = hot_k  # only the first frame has anything warmer than the sea
+        t_k[:8] = hot_k
         cv2.imwrite(str(thermal / f"{mount.name}.png"), agc.counts(t_k))
         frame = np.full((mount.camera.height_px, mount.camera.width_px, 3), 255)
         cv2.imwrite(str(white / f"{mount.name}.png"), frame.astype(np.uint8))
@@ -379,7 +372,7 @@ def test_a_thermal_panorama_is_one_grey_per_temperature(
     assert image is not None and coverage is not None
     middle = image.shape[0] // 2
     sea = image[middle, :, 0][coverage[middle, :, 0] > 127]
-    black = Agc().detail_headroom  # the sea is flat: no detail goes below it
+    black = Agc().detail_headroom
     assert sea.size > 0
     assert sea.min() >= black - 8, "the sea lost its detail headroom"
     assert sea.max() <= black + 8, "the second frame's sea came out grey"
@@ -439,7 +432,6 @@ def test_the_ruler_ticks_under_the_image_where_column_says(
     cv2.imwrite(str(tmp_path / "frame.png"), black_frame(mount))
     camera = scene.calibrate(built, mount, "frame.png", 0.0)
     image, layout = panorama.stitch(tmp_path, [camera], "cylindrical", "head", 1000)
-    # The labelled bearing nearest the camera's axis, so it is in frame.
     x, y, _ = np.array(camera.extrinsics["head"])[:3, 2]
     bearing = panorama.LABEL_DEG * round(
         math.degrees(math.atan2(x, y)) / panorama.LABEL_DEG
@@ -494,12 +486,10 @@ def _in_frame(uv) -> bool:
 
 def test_a_pan_past_the_stern_keys_no_spin_back() -> None:
     """A pan from 170 to 190 deg turns 20 deg, not 340 the other way round."""
-    # Beside the module's built scene, which the other tests share.
     head = bpy.data.objects.new("head", None)
     bpy.context.scene.collection.objects.link(head)
     rig = next(iter(two_rigs().rigs.values()))
     times = [0.0, 1.0, 2.0]
-    # The axis, yaw and pan, sweeps 170 to 190 deg whatever the rig's own yaw.
     _hold(head, lambda t: rig.pose(170.0 - rig.yaw_deg + 10.0 * t), times)
     yaws = []
     for frame in range(len(times)):
@@ -507,5 +497,4 @@ def test_a_pan_past_the_stern_keys_no_spin_back() -> None:
         yaws.append(head.rotation_euler[2])
     bpy.context.scene.frame_set(0)
     bpy.data.objects.remove(head)
-    # Each frame pans 10 deg; a spin back steps about 340.
     assert max(abs(b - a) for a, b in itertools.pairwise(yaws)) < math.radians(15.0)

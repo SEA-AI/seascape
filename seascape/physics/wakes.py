@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 from seascape.physics.earth import GRAVITY_MS2
 
-# DLMF 36.13.
+# https://dlmf.nist.gov/36.13
 KELVIN_HALF_ANGLE_RAD = math.asin(1 / 3)
 # Rabaud & Moisy eq. 3b.
 NARROWING_FROUDE = math.sqrt(3 / (4 * math.pi))

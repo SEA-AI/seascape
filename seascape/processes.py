@@ -47,12 +47,8 @@ def at_once[K](
     Returns:
         The keys of the jobs that failed.
     """
-    # Limitation: a SIGTERM or SIGKILL to this process leaves them running; Linux's
-    # PR_SET_PDEATHSIG in each child would end them.
     runs: dict[K, subprocess.Popen[bytes]] = {}
     failed: list[K] = []
-    # A killed Blender leaves its temporary files, the foam memory's frames among them;
-    # this folder is deleted when the jobs end.
     with tempfile.TemporaryDirectory(prefix="seascape-jobs-") as tmp:
         try:
             for key, args in jobs.items():
@@ -84,6 +80,5 @@ def at_once[K](
 
 
 if __name__ == "__main__":
-    # A job from `at_once`.
     work, args = pickle.load(sys.stdin.buffer)
     pkgutil.resolve_name(work)(*args)

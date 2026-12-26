@@ -40,17 +40,16 @@ from seascape.server.settings import Settings
 KEEP_S = 24 * 3600
 # Judgement: how much longer than `KEEP_S` an expired file may stay.
 SWEEP_S = 3600.0
-# The long edge Claude reads an image at (Anthropic vision docs).
+# The long edge Claude reads an image at:
+# https://platform.claude.com/docs/en/build-with-claude/vision
 PREVIEW_PX = 1568
 SHEET = "montage.jpg"
-# `warnings.catch_warnings` swaps interpreter-wide state, so loads run one at a time.
 LOADING = 1
-# Under uvicorn's handlers, so the lines reach the server's log.
 log = logging.getLogger("uvicorn.error")
 
 
 # The most a pixel takes on disk. exr: RGBA float32; EO png: RGBA 8-bit; LWIR png:
-# 16-bit grey. A jpg's size follows the content, so its bound is a judgement.
+# 16-bit grey. Judgement: a jpg's, whose size follows the content.
 BYTES_PER_PX: dict[tuple[Band, ImageFormat], float] = {
     ("eo", "exr"): 16.0,
     ("ir", "exr"): 16.0,
@@ -76,7 +75,6 @@ class Job:
     state: JobState = "queued"
     error: str | None = None
     task: asyncio.Task[None] | None = None
-    # The largest scenes a replacement seed may draw.
     worst_bytes: float = 0.0
     overrides: list[str] = field(default_factory=list)
 
@@ -129,7 +127,6 @@ class Job:
         """Write the job's state to `record`, whole: a crash leaves the old one."""
         part = self.folder.with_suffix(".part")
         record = Record.model_validate(self, from_attributes=True)
-        # Unset: a scenario refuses a default set beside what overrules it.
         part.write_text(record.model_dump_json(exclude_unset=True))
         part.replace(self.record)
 
@@ -198,7 +195,8 @@ def _tried(
     path: Path, lines: list[str], variants: int, settings: Settings
 ) -> tuple[list[Scenario], float, list[str], dict[str, Any]]:
     """`_checked`, and what the scenario warned of while loading, so the client hears
-    of what it ignored. Other threads' warnings inside the window are swallowed.
+    of what it ignored. Loads run one at a time, as `warnings.catch_warnings` swaps
+    interpreter-wide state.
     """
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -258,7 +256,6 @@ def _expire(state: State) -> list[str]:
     A job's folder and its archive age together, by the newer of the two.
     """
     cutoff = time.time() - KEEP_S
-    # A running job's folder may sit unchanged past the cutoff.
     live = {name for name, job in list(state.jobs.items()) if job.writing}
     by_job: dict[str, list[Path]] = {}
     for path in state.renders.glob("*"):
@@ -270,7 +267,7 @@ def _expire(state: State) -> list[str]:
         try:
             if max(path.stat().st_mtime for path in paths) >= cutoff:
                 continue
-        except FileNotFoundError:  # `cancel` removed it first
+        except FileNotFoundError:
             continue
         for path in paths:
             if path.is_dir():
@@ -286,7 +283,6 @@ async def prune(state: State) -> None:
     for name in await asyncio.to_thread(_expire, state):
         state.jobs.pop(name, None)
     cutoff = time.time() - KEEP_S
-    # A cancelled job leaves no folder to age.
     for name, job in list(state.jobs.items()):
         done = job.task is not None and job.task.done()
         if done and job.created_s < cutoff and not job.folder.exists():
@@ -298,7 +294,7 @@ async def sweep(state: State) -> None:
     while True:
         try:
             await prune(state)
-        except Exception:  # one failed sweep must not end the next
+        except Exception:
             log.exception("pruning the renders failed")
         await asyncio.sleep(SWEEP_S)
 
@@ -321,8 +317,9 @@ def drop(state: State, name: str, loading: asyncio.Task[Any]) -> None:
 
 
 async def _seascape(*args: str) -> None:
-    # A killed Blender leaves its temporary files, the foam memory's frames among them;
-    # here they go with the job.
+    """Run the CLI, killed on a cancel, which asyncio would leave on the GPU. An error
+    is its last line: the full trace holds this server's paths.
+    """
     with tempfile.TemporaryDirectory(prefix="seascape-job-") as tmp:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -336,7 +333,6 @@ async def _seascape(*args: str) -> None:
         try:
             _, stderr = await process.communicate()
         except asyncio.CancelledError:
-            # asyncio leaves the process running, and Blender on the GPU.
             process.kill()
             await process.wait()
             raise
@@ -345,7 +341,6 @@ async def _seascape(*args: str) -> None:
         log.error(
             "seascape %s exited %s: %s", args[0], process.returncode, text[-2000:]
         )
-        # The client gets the last line: the full trace holds this server's paths.
         raise RuntimeError(
             text.splitlines()[-1][:500] if text else f"exit {process.returncode}"
         )
@@ -354,6 +349,9 @@ async def _seascape(*args: str) -> None:
 async def run(state: State, job: Job) -> None:
     """Take the GPU in turn, render the job's `source` and encode it, then zip it,
     with its sheets.
+
+    The deadline starts after the GPU wait. Past it, the process is killed as on
+    `cancel`.
     """
     variants = len(job.scenes)
     max_run_s = state.settings.max_run_s
@@ -361,12 +359,9 @@ async def run(state: State, job: Job) -> None:
     try:
         async with state.gpu:
             if state.draining:
-                return  # still queued, for the next server
+                return
             job.state, job.started_s = "running", time.time()
-            # Killed from here on, the next server reads the job back as cut off.
             job.save()
-            # Made after the GPU wait, which the deadline must not count. Past it, the
-            # awaited process is killed as on `cancel`.
             limit = asyncio.timeout(max_run_s)
             async with limit:
                 await _seascape(
@@ -378,16 +373,14 @@ async def run(state: State, job: Job) -> None:
                 for scene, folder in zip(job.scenes, job.folders, strict=True):
                     if scene.outputs.frames > 1:
                         await _seascape("video", str(folder))
-        # Off the GPU: the next job starts while this one zips.
         job.state = "finishing"
         await asyncio.to_thread(_finish, job)
         job.state = "done"
     except TimeoutError as error:
         job.state = "failed"
-        # Any other TimeoutError came from inside the job.
         ran_out = limit is not None and limit.expired()
         job.error = f"ran past {max_run_s:g} s" if ran_out else f"TimeoutError: {error}"
-    except Exception as error:  # whatever it was, the client polling is told
+    except Exception as error:
         log.exception("job %s failed", job.folder.name)
         job.state, job.error = "failed", f"{type(error).__name__}: {error}"
     finally:
@@ -403,10 +396,8 @@ def resume(state: State) -> None:
     for path in state.renders.glob("*.json"):
         try:
             records.append((path, Record.model_validate_json(path.read_bytes())))
-        # pydantic's ValidationError is a ValueError: a record of another version.
         except (OSError, ValueError):
             log.exception("cannot read the job record %s", path.name)
-    # In the order they queued, which `get_job` counts the jobs ahead by.
     for path, record in sorted(records, key=lambda found: found[1].created_s):
         job = Job(path.with_suffix(""), **dict(record))
         state.jobs[job.folder.name] = job
@@ -445,6 +436,5 @@ def _finish(job: Job) -> None:
                 sheet = montage.sheet(scene, folder)
                 exif = provenance.exif(job.scenario, scene.seed, job.overrides)
                 (folder / SHEET).write_bytes(marked_jpeg(sheet, exif, below=True))
-            # `montage.sheet`: ValueError for no frames, OSError for a missing one.
             except (OSError, ValueError):
                 log.exception("job %s: no sheet for %s", job.folder.name, folder.name)

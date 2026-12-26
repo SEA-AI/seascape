@@ -41,7 +41,6 @@ from seascape.physics.waves import (
 GUST_CELLS = 512
 GUST_SPACING_M = 4.0
 GUST_TILE_M = GUST_CELLS * GUST_SPACING_M
-# Numerics: the offsets within a texel, per axis, a lookup's spread is averaged over.
 LOOKUP_SHARES = 8
 # A judgement: the finer rows' tile, a few texels to a band 3-5 m wide (Zedel & Farmer
 # 1991).
@@ -94,7 +93,6 @@ def _drifting(
         *(vector(tree, "DOT_PRODUCT", flat, (*axis, 0.0)) for axis in axes),
     )
     here.node.name = f"{name}_axes"
-    # The tile read at x - v t is the tile at x carried v t.
     carry = [-(velocity_mps[0] * e + velocity_mps[1] * n) for e, n in axes]
 
     def layer(carried_s: bpy.types.NodeSocket, shift: float) -> bpy.types.NodeSocket:
@@ -115,12 +113,10 @@ def _drifting(
         )
         return texture.outputs["Color"]
 
-    # A tile that holds still loops as it is.
     if not outputs.loop or velocity_mps == (0.0, 0.0):
         return layer(time_s, start)
     span_s = outputs.span_s
     weighted = []
-    # Half a tile apart, so the two layers are independent.
     for i, lag in enumerate((0.0, 0.5)):
         cycle = Num(tree, time_s).madd(1 / span_s, lag).op("FRACT")
         weight = 1.0 - cycle.madd(2.0, -1.0).op("ABSOLUTE")
@@ -239,7 +235,6 @@ def _looked_up_sigma(tile: np.ndarray) -> float:
     covariance = np.cov(neighbours, bias=True)
     shares = (np.arange(LOOKUP_SHARES) + 0.5) / LOOKUP_SHARES
     blend = np.stack([1 - shares, shares], axis=-1)
-    # (share up, share across) x (neighbour up, neighbour across), as `neighbours`.
     weights = np.einsum("ai,bj->abij", blend, blend).reshape(-1, 4)
     variance = np.einsum("si,ij,sj->s", weights, covariance, weights).mean()
     return float(np.sqrt(variance))
@@ -283,14 +278,12 @@ def _slick(
     """
     if sea.slick_cover <= 0.0:
         return None
-    # The tile reads as a unit Gaussian, so its top `slick_cover` lies above this.
     threshold = NormalDist().inv_cdf(1.0 - sea.slick_cover)
     return scalar(tree, "GREATER_THAN", rows.windrows.read(), threshold, name="slick")
 
 
 def _streaking(sea: Sea) -> float:
     """How far foam is blown into streaks: 0 below Beaufort 7, 1 from force 8."""
-    # A judgement: streaks from none at force 7 to full strength at force 8.
     share = (sea.wind_speed_mps - BEAUFORT_7_MPS) / (BEAUFORT_8_MPS - BEAUFORT_7_MPS)
     return min(max(share, 0.0), 1.0)
 
@@ -315,8 +308,6 @@ def _gathered(
         return ()
     pulls = []
     for read, spacing_m in rows:
-        # A pixel wider than half the rows' spacing cannot draw them: they fade, gone
-        # at a whole spacing.
         fade = clamped(
             tree, scalar(tree, "MULTIPLY_ADD", footprint_m, -2 / spacing_m, 2.0)
         )
@@ -355,7 +346,6 @@ def _gusty(
         gust_slope_variance(sea.wind_speed_mps),
         name="sea_gust_variance",
     )
-    # A lull can take more than the pixel leaves.
     return tuple(
         scalar(tree, "MAXIMUM", scalar(tree, "ADD", variance, offset), 0.0)
         for variance in unresolved

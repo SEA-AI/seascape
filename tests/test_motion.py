@@ -48,7 +48,6 @@ def test_a_path_s_velocity_is_the_rate_its_position_changes(
     path: motion.Path,
 ) -> None:
     h = 1e-4
-    # Off the track's grid, and past either end of the clip.
     for t_s in (0.3, 1.1, 1.1125, 2.7, -0.5, OUTPUTS.span_s + 0.5):
         before, now, after = path(t_s - h), path(t_s), path(t_s + h)
         rate = (after.east_m - before.east_m, after.north_m - before.north_m)
@@ -92,7 +91,6 @@ def test_the_rate_keeps_under_its_cap_and_ramps_at_the_acceleration() -> None:
     dt_s = 1e-3
     times = np.arange(0.0, COURSE.duration_s, dt_s)
     rate = np.diff([motion.turned_deg(COURSE)(t) for t in times]) / dt_s
-    # The sweep at 6 deg/s ends as the turn comes back to the bow.
     back = COURSE.legs()[3]
 
     assert np.abs(rate).max() == pytest.approx(30.0, rel=1e-3)
@@ -104,7 +102,8 @@ def test_the_rate_keeps_under_its_cap_and_ramps_at_the_acceleration() -> None:
 def test_each_move_stops_after_the_last_and_its_hold() -> None:
     turned = motion.turned_deg(accelerating(None))
 
-    # 3 s still, then 60, 120 and 60 deg at 6 deg/s, 3 s still, 90 deg twice at 30.
+    # By hand: 3 s still, then 60, 120 and 60 deg at 6 deg/s, 3 s still, 90 deg twice at
+    # 30.
     stops = [(13.0, 60.0), (33.0, -60.0), (43.0, 0.0), (49.0, 90.0), (53.0, 0.0)]
     for t_s, to_deg in stops:
         assert turned(t_s) == pytest.approx(to_deg)
@@ -124,7 +123,6 @@ def test_a_sailing_ownship_turns_on_a_circle_of_speed_over_rate() -> None:
         quarter.duration_s
     )
 
-    # A quarter turn to starboard from north ends a radius east and a radius north.
     radius_m = speed_mps / math.radians(rate_deg_s)
     assert (end.east_m, end.north_m) == pytest.approx((radius_m, radius_m), rel=1e-3)
 
@@ -172,7 +170,7 @@ def test_a_turn_that_cannot_run_is_refused(
 
 
 def test_a_turn_ending_on_the_last_frame_fits() -> None:
-    # 0.1 + 0.2 sums to 0.30000000000000004, an ulp past the last frame at 0.3.
+    # By hand: 0.1 + 0.2 sums to 0.30000000000000004, an ulp past the last frame at 0.3.
     turn = {
         "top_rate_deg_s": 1.0,
         "moves": [{"to_deg": 0.1, "hold_s": 0.2}],
@@ -184,7 +182,6 @@ def test_a_turn_ending_on_the_last_frame_fits() -> None:
     ("moves", "fps"),
     [
         (COURSE.model_dump()["moves"], 30),
-        # 0.1096 s: rounding the suggestion to 0.01 s left it a frame short.
         ([{"to_deg": 1.096}], 10),
     ],
 )
@@ -245,16 +242,13 @@ _AHEAD_UP_7 = math.degrees(
     ("pan_deg", "up_deg", "expected"),
     [
         (0.0, 0.0, 3.0),
-        # Abeam, starboard falls by the roll as the pitch foreshortens it.
         (90.0, 0.0, -_ROLLED),
-        # Ahead and up 7: the roll leans the head's own elevation off the vertical.
         (0.0, 7.0, _AHEAD_UP_7),
     ],
 )
 def test_a_head_s_elevation_is_its_boresight_through_the_tilted_deck(
     pan_deg: float, up_deg: float, expected: float
 ) -> None:
-    # Bow up 3, starboard down 5.
     ownship = Ownship(pitch_deg=3.0, roll_deg=5.0)
     tilt = motion.tilted(motion.track(ownship, Outputs(duration_s=1.0)), None, (), ())
     assert motion.world_elevation_deg(

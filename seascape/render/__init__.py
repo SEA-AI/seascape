@@ -59,7 +59,7 @@ def _frame(path: Path) -> np.ndarray:
     image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if image is None:
         raise OSError(f"cannot read {path}")
-    return image if image.ndim == 2 else image[..., 2::-1]  # cv2 reads BGR(A)
+    return image if image.ndim == 2 else image[..., 2::-1]
 
 
 def _write_thermal(
@@ -78,7 +78,6 @@ def _write_thermal(
         camera: Whose lens and focal plane the frame goes through.
         noise: Draws the focal plane's temporal noise, its NETD.
     """
-    # cv2 writes the top row first
     radiance = blend.read(exr)[::-1, :, 0].astype(np.float64)
     t_k = microbolometer.seen(radiance, camera, noise)
     out = exr.with_suffix(f".{fmt}")
@@ -101,7 +100,6 @@ def _index_output(folder: Path) -> bpy.types.CompositorNodeOutputFile:
         folder: Where the passes are written.
     """
     bpy.context.view_layer.use_pass_object_index = True
-    # The build's tree: a new one would drop what it does to the picture.
     tree = bpy.context.scene.compositing_node_group
     layers = next(n for n in tree.nodes if n.bl_idname == "CompositorNodeRLayers")
     output = tree.nodes.new("CompositorNodeOutputFile")
@@ -121,6 +119,9 @@ def _video_output(folder: Path) -> None:
     """Write each render's frame, as the scene writes it but cut by a Crop node, named
     `<file_name>video.<format>`; `_cut` sets the crop.
 
+    Written by a file output node: the render's own output pads a cropped frame back to
+    the render's size.
+
     Args:
         folder: Where the frames are written.
     """
@@ -128,7 +129,6 @@ def _video_output(folder: Path) -> None:
     frame = next(n for n in tree.nodes if n.bl_idname == "NodeGroupOutput")
     picture = frame.inputs["Image"].links[0].from_socket
     crop = node(tree, "CompositorNodeCrop", {"Image": picture})
-    # The render's own output pads a cropped frame back to the render's size.
     output = tree.nodes.new("CompositorNodeOutputFile")
     output.name = "video.output"
     output.directory = str(folder)
@@ -157,7 +157,6 @@ def _cut(name: str, width_px: int, height_px: int, crop: Crop | None) -> None:
         return
     sockets = output.inputs["video"].links[0].from_node.inputs
     sockets["X"].default_value = crop.left_px
-    # Blender's rows count up from the bottom.
     sockets["Y"].default_value = crop.bottom_px
     sockets["Width"].default_value = width_px - crop.left_px - crop.right_px
     sockets["Height"].default_value = height_px - crop.top_px - crop.bottom_px
@@ -201,7 +200,6 @@ def _info(scenario: Scenario) -> dict[str, Any]:
         "commit": provenance.commit(),
         "blender": bpy.app.version_string,
         "blender_build": bpy.app.build_hash.decode(),
-        # One card is listed under CUDA and OPTIX alike, by the same name.
         "backend": preferences.compute_device_type if gpu else "CPU",
         "devices": [d.name for d in preferences.devices if d.use] if gpu else ["CPU"],
         "scenario": scenario.model_dump(mode="json"),
@@ -209,9 +207,11 @@ def _info(scenario: Scenario) -> dict[str, Any]:
 
 
 def _render_still(path: Path, what: str) -> None:
-    """Render the active camera to `path`, which `render.filepath` names."""
+    """Render the active camera to `path`, which `render.filepath` names.
+
+    A GPU that dies partway can leave the frame unwritten, silently.
+    """
     result = bpy.ops.render.render(write_still=True)
-    # A GPU that dies partway can leave the frame unwritten, silently.
     if "FINISHED" not in result or not path.is_file() or not path.stat().st_size:
         raise RuntimeError(
             f"{what} was not written to {path} (Blender returned {sorted(result)})"
@@ -239,7 +239,6 @@ def _stitch(
     written = []
     for rig_name, rig in rigs.items():
         for name, video in rig.videos.items():
-            # Its cameras share a band, so another band's frame has neither.
             if not isinstance(video, Stitch) or (
                 (rig_name, video.cameras[0]) not in by_camera
             ):
@@ -257,7 +256,6 @@ def _stitch(
             path = into / camera.image
             path.parent.mkdir(exist_ok=True)
             params = [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY] if fmt == "jpg" else []
-            # cv2 writes BGR.
             bgr = image if image.ndim == 2 else image[..., ::-1]
             if not cv2.imwrite(str(path), bgr, params):
                 raise OSError(f"cannot write {path}")
@@ -295,7 +293,6 @@ def _shoot(
     """
     number, time_s = frame
     scene.look_through(built.cameras, mount, rng)
-    # An exr is the radiance the cameras saw, before any recorder.
     video = mount.video if fmt != "exr" else None
     crop = video[1] if video and isinstance(video[1], Crop) else None
     width, height = mount.camera.width_px, mount.camera.height_px
@@ -307,21 +304,17 @@ def _shoot(
     rendered = into / f"{stem(mount.name, number)}.{ext}"
     _render_still(rendered, f"camera {mount.name}'s frame")
     camera = scene.calibrate(built, mount, f"{stem(mount.name, number)}.{fmt}", time_s)
-    # An undistortion renders its pinhole; the camera recorded is the rig's.
     own = mount._replace(camera=mount.rig.cameras[mount.camera_name])
     source = scene.calibrate(built, own, camera.image, time_s)
     index = blend.read(passes / f"{mount.name}.index.exr")[::-1, :, 0]
     written = []
-    # A stitch's cameras keep their names; `_stitch` names what it makes of them.
     if video is not None and not isinstance(video[1], Stitch):
         out = video[0]
         camera = camera.model_copy(update={"name": out})
         if crop is not None:
-            # The camera's own frame stays, unlabelled.
             written.append(rendered)
             rendered = into / f"{stem(out, number)}.{ext}"
             rendered.parent.mkdir(exist_ok=True)
-            # The passes' temporary folder can sit on another filesystem.
             shutil.move(passes / f"{mount.name}.video.{ext}", rendered)
             image = f"{stem(out, number)}.{fmt}"
             camera = camera.model_copy(update={"image": image}).cropped(crop)
@@ -343,13 +336,14 @@ def render(
     """Write one image per camera and frame, their calibration and their labels. A
     sequence puts each camera's frames in a folder of its own.
 
+    Blender resolves a relative render.filepath against the .blend, not the shell.
+
     Args:
         scenario: What to render; each band is built culled to its own cameras at
             their resolution.
         into: Where the images and their truth go; made if missing.
         advance: Runs after each image, given its camera, path and frame.
     """
-    # Blender resolves a relative render.filepath against the .blend, not the shell.
     into = into.resolve()
     into.mkdir(parents=True, exist_ok=True)
     outputs = scenario.outputs
@@ -357,23 +351,18 @@ def render(
     sequence = len(outputs.times_s) > 1
     written: list[Path] = []
     truth = labels.Labels()
-    # The journal writes the truth as the block ends, also when it raises.
     with (
         tempfile.TemporaryDirectory() as tmp,
         journal.Journal(into, truth) as frames,
     ):
         passes = Path(tmp)
         for band in outputs.bands:
-            # The default bands can name one no rig has a camera for.
             mounts = scenario.band_mounts(band)
             if not mounts:
                 continue
             thermal = band == "ir" and outputs.format != "exr"
-            # Every frame here is one of the scenario's cameras, at its resolution.
             built = scene.build(scenario, band, cull=True)
-            # Here, not in render_pre, where Blender prints an error and renders on.
             sea.remember_foam()
-            # After a build: the first one picks the device.
             truth.info = truth.info or _info(scenario)
             _index_output(passes)
             _video_output(passes)
@@ -383,14 +372,12 @@ def render(
                 m.name: substream(scenario.seed, f"microbolometer/{m.name}")
                 for m in mounts
             }
-            # Once: reading a hull's meshes costs more than a frame's other labels.
             outlines = {
                 root.name: outline(root)
                 for root in chain.from_iterable(built.targets.values())
             }
             for frame, time_s in enumerate(outputs.times_s):
                 sc.frame_set(frame)
-                # Reads matrix_world, which moves with the frame.
                 targets = _targets(built, outlines)
                 shot, raw = [], []
                 for mount in mounts:

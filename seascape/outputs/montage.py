@@ -36,7 +36,6 @@ def _fan(
     others = [m for m in mounts if m.name != lit.name]
     for mount, fill in [*((m, SHADE) for m in others), (lit, LIT)]:
         half = mount.camera.hfov_deg / 2
-        # Pillow turns clockwise from 3 o'clock, so the bow sits at -90.
         start = mount.nominal_azimuth_deg - half - 90.0
         draw.pieslice(box, start, start + 2 * half, fill=fill)
 
@@ -76,7 +75,6 @@ def columns(mounts: Iterable[Mount]) -> list[list[Mount]]:
     sees its bearing, or starts its own.
     """
     laid: list[list[Mount]] = []
-    # Ties go by name, which is unique, so the input's order never shows.
     for mount in sorted(mounts, key=lambda m: (-m.camera.hfov_deg, m.name)):
         seen_by = [
             column
@@ -110,7 +108,6 @@ def sheet(scenario: Scenario, into: Path) -> Image.Image:
         raise ValueError(f"no frames for any of {scenario.outputs.bands} in {into}")
     pictures = {}
     for mount, frame in preview.shown(scenario, into):
-        # An exr is radiance; making it a picture is the render's job.
         if scenario.outputs.format == "exr" or not frame.exists():
             raise FileNotFoundError(f"{frame}: render it, as png or jpg")
         pictures[mount.name] = _tile_high(frame, agc.Agc(mount.camera.agc))

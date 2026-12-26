@@ -28,7 +28,6 @@ def test_published_values_have_not_drifted() -> None:
     # Cox & Munk 1954: RMS slope of a clean sea at 7 m/s at 12.5 m, off sun glitter.
     slope = waves.cox_munk_slope(u10_for(7.0, waves.COX_MUNK_WIND_HEIGHT_M))
     assert slope == pytest.approx(0.197, abs=5e-4)
-    # Surveying's rule of thumb for the horizon, 3.86 sqrt(h_m) km at k = 0.13.
     rule_m = 3.86e3 * math.sqrt(51.8)
     assert earth.horizon_m(51.8, 0.13) == pytest.approx(rule_m, rel=0.01)
     # Elfouhaily et al. 1997: a fully developed sea at 7 m/s peaks at
@@ -55,7 +54,6 @@ def test_a_ray_stops_where_it_meets_the_curved_sea(north_m: float) -> None:
 
 def test_a_ray_above_the_dip_of_the_horizon_meets_no_sea() -> None:
     radius_m = earth.earth_radius_m(0.13)
-    # The horizon dips sqrt(2 h / R), 1.6 mrad from 10 m: 0.1 mrad passes over it.
     toward = (0.0, 1.0, -1e-4)
     assert earth.sea_run_m((0.0, 0.0, 10.0), toward, radius_m) is None
 
@@ -98,7 +96,6 @@ def test_the_gust_field_has_kaimal_s_integral_scale() -> None:
             np.random.default_rng(seed), 1024, 2.0, waves.GUST_LENGTH_M
         )
         assert (field.mean(), field.std()) == pytest.approx((0.0, 1.0), abs=1e-9)
-        # Periodic, so the autocorrelation along a row is exact through the FFT.
         power = np.abs(np.fft.fft(field, axis=1)) ** 2
         correlation = np.fft.ifft(power, axis=1).real.mean(axis=0)
         correlation /= correlation[0]
@@ -112,7 +109,6 @@ def test_a_slick_smooths_the_sea_as_cox_and_munk_measured() -> None:
         slick = waves.SLICK_VARIANCE_INTERCEPT + waves.SLICK_VARIANCE_PER_MPS * wind
         assert waves.cox_munk_slick_slope(speed) ** 2 == pytest.approx(slick)
         assert waves.cox_munk_slick_slope(speed) < waves.cox_munk_slope(speed)
-    # Below the fits' crossing, a slick is no rougher than clean water.
     assert waves.cox_munk_slick_slope(0.5) == waves.cox_munk_slope(0.5)
 
 
@@ -200,7 +196,6 @@ def test_a_light_wind_still_raises_a_sea() -> None:
 def test_wind_waves_run_within_a_right_angle_of_downwind_on_both_sides() -> None:
     built = sorted(field(7.0), key=lambda w: w.omega_rad_s)
 
-    # A wind from the north runs its waves toward pi.
     off = np.array([math.remainder(w.toward_rad - math.pi, 2 * math.pi) for w in built])
 
     assert np.abs(off).max() <= math.pi / 2
@@ -225,7 +220,6 @@ def test_a_wind_off_every_axis_runs_its_sea_downwind() -> None:
     built = field(7.0, wind_from_deg=60.0)
     k_east = sum(w.k_east_rad_m * w.amplitude_m**2 for w in built)
     k_north = sum(w.k_north_rad_m * w.amplitude_m**2 for w in built)
-    # The spread's random strata leave the energy-weighted mean a few degrees off.
     assert math.degrees(math.atan2(k_east, k_north)) == pytest.approx(-120.0, abs=5.0)
 
 
@@ -317,7 +311,6 @@ def _continuous_sharp_along_view(
     steps = 41
     edges = np.linspace(-ALONG_VIEW_RAD, ALONG_VIEW_RAD, steps + 1)
     downwind = math.pi
-    # Crests along the view run their waves square to it, folded downwind.
     square_off = math.remainder(view_rad + math.pi / 2 - downwind, math.pi)
     slope, square = _slope_variance(built)
     omega = np.array([w.omega_rad_s for w in built])
@@ -387,7 +380,6 @@ def test_calm_air_builds_no_waves_and_nothing_they_drive() -> None:
         waves.unresolved_slope_variances(0.0, 0.0, (), (), 1.0)
     ) == pytest.approx(waves.cox_munk_slope(0.0) ** 2)
     assert waves.whitecap_fraction(0.0) == 0.0
-    # Whitecap cover at a breath of wind, over no waves.
     fraction = waves.whitecap_fraction(0.5)
     assert waves.foam_memory_thresholds_g(
         (), (0.0, 0.0), 0.25, 1 / 12, (fraction,)
@@ -456,16 +448,13 @@ def test_a_ray_meets_the_water_where_it_first_dips_under(elevation_deg: float) -
         ]
     )
     *rest, met = gerstner.hit(tall, origin, toward, 1.7, 0.1)
-    # Every ray down meets the water; some up clear the crests.
     assert met.all() if elevation_deg < 0 else 0 < met.mean() < 1
     point = np.array([*rest, np.zeros(rays)]) + np.array(
         waves.gerstner_offset_m(tall, *rest, 1.7)
     )
     along = np.sum((point - origin) * toward, axis=0)
-    # On the ray, to the micrometre the search halves to.
     off = point - origin - along * toward
     assert np.abs(off[:, met]).max() < 1e-5
-    # And nothing on the ray before it is under the water.
     for share in np.linspace(0.0, 0.999, 50):
         at = origin + share * np.where(met, along, 0.0) * toward
         water = np.array(
@@ -483,7 +472,6 @@ def test_a_swell_carries_its_height_from_where_it_comes() -> None:
     assert np.mean([w.k_east_rad_m for w in swell]) < 0.0
 
 
-# A light wind on a coarse grid resolves few waves, none of them far past the edge.
 @pytest.mark.parametrize(("wind_speed_mps", "cell_m"), [(18.0, 2.0), (4.0, 4.0)])
 def test_a_foam_memory_covers_what_monahan_measured(
     wind_speed_mps: float, cell_m: float
@@ -498,7 +486,6 @@ def test_a_foam_memory_covers_what_monahan_measured(
     threshold, *more = waves.foam_memory_thresholds_g(
         wind, drift, cell_m, step, (fraction, 0.3, 0.5)
     )
-    # More cover breaks at a lower threshold.
     assert threshold > more[0] > more[1]
     covers = []
     for east, north, start in ((-4000, 1000, 50), (2500, -3500, 300), (900, 4200, 520)):
@@ -545,7 +532,6 @@ def test_remembered_whitecaps_average_koepke_s_reflectance() -> None:
         shown += (cover * (thin + (1 - thin) * breaking)).sum()
     mean = FRESH_FOAM_REFLECTANCE * shown / covered
     assert mean == pytest.approx(waves.WHITECAP_EFFECTIVE_REFLECTANCE, rel=0.5)
-    # Thin foam alone is inside Koepke's half; breaking foam must brighten it.
     assert mean > FRESH_FOAM_REFLECTANCE * thin
 
 
@@ -583,7 +569,6 @@ def test_a_hull_pitches_with_the_water_under_it() -> None:
     """At rest phase pi/2 a Gerstner wave's slope is exactly -ak, as the linear one."""
     k = 2 * math.pi / 60.0
     wave = waves.Wave(0.2 / k, math.sqrt(earth.GRAVITY_MS2 * k), 0.0, math.pi / 2)
-    # Over the water at rest at the origin, one amplitude back against the wave.
     hull = np.zeros(()), np.array(-wave.amplitude_m)
     rest = waves.gerstner_rest_m((wave,), *hull, 0.0)
     assert np.allclose(rest, 0.0)
@@ -603,9 +588,9 @@ def test_a_hull_rides_over_a_wave_much_shorter_than_itself() -> None:
 @pytest.mark.parametrize(
     ("omega_rad_s", "length_m", "beam_m"),
     [
-        (0.6, 60.0, 10.0),  # 171 m long
-        (1.2, 60.0, 10.0),  # 43 m: the hull's lever turns over
-        (3.0, 10.0, 10.0),  # 6.8 m: a square turns once the wave bends over it
+        (0.6, 60.0, 10.0),
+        (1.2, 60.0, 10.0),
+        (3.0, 10.0, 10.0),
     ],
 )
 def test_a_hull_yaws_with_the_water_under_it(
@@ -641,7 +626,6 @@ def test_a_hull_yaws_with_the_water_under_it(
     def integral(f: np.ndarray) -> float:
         return float(np.trapezoid(np.trapezoid(f, axis=1), axis=0))
 
-    # atan2 takes a ratio, so the integrals stand in for the means.
     turn = integral(x * starboard - y * along)
     yaw = waves.yaw_rad((wave,), hull, 2.0)
     assert yaw == pytest.approx(
@@ -731,7 +715,6 @@ def test_the_closed_form_is_the_least_squares_plane_under_the_hull() -> None:
         (np.arange(181) + 0.5) / 181 * beam - beam / 2,
     )
     along, across = along.ravel(), across.ravel()
-    # The linear field's plane, centred where the water under the hull was at rest.
     rest_east, rest_north = waves.gerstner_rest_m(
         sea, np.array(east), np.array(north), t
     )
@@ -765,7 +748,6 @@ def test_a_swell_adds_its_own_unresolved_slope_to_cox_and_munk_s() -> None:
 def test_glitter_follows_the_spectrum_s_tail_to_the_capillary_cutoff(
     wind_speed_mps,
 ) -> None:
-    # m4 = int k^4 S dk = int B k dk; the twinkle is its mean omega^2 = g k.
     cutoff = waves.CAPILLARY_PEAK_RAD_M
     k = np.geomspace(
         waves.peak_omega_rad_s(wind_speed_mps, None) ** 2 / earth.GRAVITY_MS2,
@@ -777,7 +759,6 @@ def test_glitter_follows_the_spectrum_s_tail_to_the_capillary_cutoff(
     omega_sq = np.trapezoid(weight * earth.GRAVITY_MS2 * k, k) / m4
     _, _, variance = waves.sea._bins(wind_speed_mps, None)
     cells, twinkles = [], []
-    # Each wave's frequency is drawn in its bin, so the seeds average.
     for seed in range(8):
         sea = field(wind_speed_mps, seed=seed)
         # A light wind's sea is held to Cox & Munk's slope, every wave alike.
@@ -846,7 +827,6 @@ def test_each_wave_carries_its_own_bin_s_height_off_the_bin_s_centre() -> None:
     built = sorted(field(7.0), key=lambda w: w.omega_rad_s)
     omega = np.array([w.omega_rad_s for w in built])
     assert np.all((edges[:-1] < omega) & (omega < edges[1:]))
-    # On the centres every log step is one bin wide; drawn, they spread over two.
     spacing_spread = np.ptp(np.diff(np.log(omega))) / np.log(edges[1] / edges[0])
     assert spacing_spread > 0.5
     assert [w.amplitude_m**2 / 2 for w in built] == pytest.approx(variance)
@@ -910,13 +890,10 @@ def test_the_footprint_s_slope_spread_is_a_gaussian_sea_s(mesh: waves.Mesh) -> N
     k_across, k_along = np.meshgrid(axis, axis)
     k = np.hypot(k_across, k_along)
     k[0, 0] = 1.0
-    # Isotropic: height variance per wavenumber area is B(k) k^-4 / 2 pi.
     density = waves.curvature_spectrum(k, speed, None) * k**-4 / (2 * math.pi)
     density *= kept(k, np.arctan2(k_across, k_along))
     density[0, 0] = 0.0
     rng = np.random.default_rng(0)
-    # Each cell of wavenumber holds density dk^2, half of it in the real part taken;
-    # ifft2 divides by cells^2.
     height = (
         (rng.standard_normal(k.shape) + 1j * rng.standard_normal(k.shape))
         * np.sqrt(density)

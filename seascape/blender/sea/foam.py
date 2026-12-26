@@ -44,7 +44,6 @@ AGED_EDGE = 2.0
 FOAM_ALBEDO_SWING = 0.2
 # A judgement: how much the lattice frays a whitecap's outline.
 LACE_RAGGED_WEIGHT = 0.4
-# Numerics: a finer foam grid fades in over this many of its cells from its edge.
 FOAM_SEAM_CELLS = 8
 
 # A judgement: foam patches a metre or two across, streaked 4:1 along the wake.
@@ -94,18 +93,14 @@ def _remembered(
     ppf = textures.ppf
     lace = textures.lace
     east, north, time_s = separate(tree, surface.where)
-    # The memory's grid drifts: water at x is at grid x - v t.
     on_grid = [
         Num(tree, time_s).madd(-v, axis)
         for axis, v in zip((east, north), surface.drift, strict=True)
     ]
-    # Past the coarsest grid the foam is finer than a pixel: Monahan's cover, as bright
-    # on average as Koepke measured.
     cover: Num | float = whitecap_fraction(surface.sea.wind_speed_mps)
     breaking: Num | float = (
         WHITECAP_EFFECTIVE_REFLECTANCE / FRESH_FOAM_REFLECTANCE - THIN_FOAM_SHARE
     ) / (1 - THIN_FOAM_SHARE)
-    # Coarsest first, so each finer grid overwrites where it holds.
     for grid, sequence in sorted(memory, key=lambda m: -m[0].cell_m):
         u = on_grid[0].madd(
             1 / (grid.columns * grid.cell_m),
@@ -121,7 +116,6 @@ def _remembered(
             name=f"sea_foam_{grid.cell_m:g}m",
             image=sequence,
             extension="CLIP",
-            # Linear lookup lays the cells' squares into the lace's edge.
             interpolation="Cubic",
         )
         texture.image_user.frame_duration = len(surface.outputs.times_s)
@@ -130,8 +124,6 @@ def _remembered(
         channels = node(
             tree, "ShaderNodeSeparateColor", {"Color": texture.outputs["Color"]}
         )
-        # Taken where the pixel spans under a cell, fading out by two, and faded in from
-        # its edge, so neither a finer grid's reach nor its border leaves a seam.
         fine_enough = Num(
             tree,
             clamped(
@@ -156,9 +148,6 @@ def _remembered(
         )
     assert isinstance(cover, Num) and isinstance(breaking, Num)
     if pulls:
-        # Each pull s g is clipped to [-a, a]: g is Gaussian, so 1 + clamp(s g) averages
-        # 1 and Monahan's cover holds; (1 + a)^2 under 1 / cover keeps it under full.
-        # Numerics: the floor keeps INVERSE_SQRT, which reads 0 at 0, off an empty cell.
         headroom = (cover.op("MAXIMUM", 1e-6).op("INVERSE_SQRT") - 1.0).op(
             "MINIMUM", 1.0
         )
@@ -171,11 +160,8 @@ def _remembered(
         for density in densities[1:]:
             gathered = gathered * density
         gathered.socket.node.name = "whitecap_gathered"
-        # Foam still breaking has not been gathered yet.
         cover = cover * breaking.madd(1.0 - gathered, gathered)
-    # Above its 1 - cover quantile, the lace covers `cover` of the pixel.
     laced = (Num(tree, lace) - lookup(tree, ppf, cover.socket)).madd(
-        # Foam still breaking is dense to its edge; aged foam thins out to it.
         breaking.madd(FRESH_EDGE - AGED_EDGE, AGED_EDGE),
         0.5,
     )
@@ -221,8 +207,6 @@ def _latticed(
     """
     held = (Num(tree, texture.lattice) - threshold).madd(LATTICE_SHARPNESS, 0.5)
     held.socket.node.use_clamp = True
-    # A pixel longer than the lattice's walls draws their mean: from one wall's width,
-    # gone at two. Its longer side, as a mipmap without anisotropic filtering takes.
     fade = Num(
         tree,
         clamped(
@@ -231,8 +215,6 @@ def _latticed(
         ),
     )
     held = fade.madd(Num(tree, bright) - held, held)
-    # The density's symmetric clip keeps the mean albedo fresh foam's; it fades with
-    # the walls, and with it the bump it lifts.
     swing = Num(tree, texture.shade).op("MAXIMUM", -2.0).op("MINIMUM", 2.0) * (
         1.0 - fade
     )
@@ -317,7 +299,6 @@ def _foam_texture(
             )
         ),
     )
-    # A quarter tile apart, each read is independent of the others.
     ragged, holes, shade = (
         _foam_lattice(tree, surface, lattice, start) for start in (0.25, 0.0, 0.5)
     )
@@ -374,7 +355,6 @@ def _foam_lattice(
     """
     east, north = _downwind(surface.sea)
     layers = []
-    # From force 7 the lattice is blown into streaks along the wind.
     stretch = 1 + (LATTICE_STREAK - 1) * _streaking(surface.sea)
     for scale, shift in ((1.0, start), (LATTICE_OCTAVE, start + 0.5)):
         per_m = scale / LATTICE_TILE_M

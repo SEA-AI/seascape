@@ -20,7 +20,6 @@ from seascape.outputs import agc, canvas
 from seascape.outputs.calibration import Calibration, CameraCalibration, Frame
 from seascape.outputs.labels import agcs
 
-# CLI name to cv2.PyRotationWarper type.
 PROJECTIONS = {
     "rectilinear": "plane",
     "cylindrical": "cylindrical",
@@ -34,20 +33,31 @@ OPACITY = 0.6
 
 
 class Layout(NamedTuple):
-    """Where a stitched panorama sits in its projection."""
+    """Where a stitched panorama sits in its projection.
+
+    Attributes:
+        axis_deg: The bearing the panorama is turned to, in its frame.
+        roi: The canvas in projection pixels: x, y, w, h.
+    """
 
     kind: str
     scale: float
-    axis_deg: float  # the bearing the panorama is turned to, in its frame
-    roi: tuple[int, int, int, int]  # the canvas in projection pixels: x, y, w, h
+    axis_deg: float
+    roi: tuple[int, int, int, int]
 
 
 class Warp(NamedTuple):
-    """One frame on the canvas."""
+    """One frame on the canvas.
 
-    corner: Sequence[int]  # projection pixels of its top left, x and y
-    pixels: np.ndarray  # (h, w, 3) uint8 BGR
-    mask: np.ndarray  # (h, w) uint8, 255 where the frame lands
+    Attributes:
+        corner: Projection pixels of its top left, x and y.
+        pixels: (h, w, 3) uint8 BGR.
+        mask: (h, w) uint8, 255 where the frame lands.
+    """
+
+    corner: Sequence[int]
+    pixels: np.ndarray
+    mask: np.ndarray
 
 
 def _rotation(camera: CameraCalibration, frame: Frame) -> np.ndarray:
@@ -85,7 +95,6 @@ def pose(
     """K and R as the stitcher takes them, turned so `bearing_deg` is straight ahead."""
     if camera.distortion is not None:
         raise ValueError(f"{camera.name}: a panorama stitches pinhole cameras")
-    # The panorama's frame: +Y along the bearing.
     R_panorama_frame = angles.turned(bearing_deg, 0.0).T
     R_stitcher_camera = angles.TO_CV @ R_panorama_frame @ _rotation(camera, frame)
     return np.array(camera.K, np.float32), np.array(R_stitcher_camera, np.float32)
@@ -106,7 +115,6 @@ def column(layout: Layout, bearing_deg: float) -> float | None:
     off_deg = bearing_deg - layout.axis_deg
     if layout.kind == "plane" and math.cos(math.radians(off_deg)) <= 0.0:
         return None
-    # The same turn, in the stitcher's camera axes.
     R_stitcher_ray = angles.TO_CV @ angles.turned(off_deg, 0.0) @ angles.TO_CV.T
     warper = cv2.PyRotationWarper(layout.kind, layout.scale)
     u, _ = warper.warpPoint(
@@ -197,7 +205,6 @@ def _shrunk(
     w, h = size
     small = (max(1, round(w * factor)), max(1, round(h * factor)))
     sx, sy = small[0] / w, small[1] / h
-    # Pixel centres sit at integers, so the principal point scales about -0.5.
     resize = np.array([[sx, 0, (sx - 1) / 2], [0, sy, (sy - 1) / 2], [0, 0, 1]])
     return small, (resize @ k).astype(np.float32)
 
@@ -238,8 +245,6 @@ def _layout(
         )
         return shrunk, (x, y, w, h)
 
-    # Native resolution is the largest fx: pixels per radian on axis, where every
-    # projection here runs at one unit per radian.
     scale = max(float(k[0, 0]) for k, _ in poses)
     if max_width is not None:
         scale *= min(1.0, max_width / canvas_of(scale)[1][2])
@@ -270,13 +275,15 @@ def _warped(
 def _blend(
     roi: tuple[int, int, int, int], warps: list[Warp]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The warps blended on the canvas, 8-bit BGR, and where they cover it."""
+    """The warps blended on the canvas, 8-bit BGR, and where they cover it.
+
+    The pyramid overshoots at edges; clip, where convertScaleAbs would fold it back.
+    """
     blender = cv2.detail.MultiBandBlender()
     blender.prepare(roi)
     for warp in warps:
         blender.feed(warp.pixels.astype(np.int16), warp.mask, warp.corner)
     image, mask = blender.blend(np.empty(0, np.int16), np.empty(0, np.uint8))
-    # The pyramid overshoots at edges; clip, where convertScaleAbs would fold it back.
     return np.clip(image, 0, 255).astype(np.uint8), mask
 
 
@@ -344,7 +351,6 @@ def overlaid(
     size = _ink(w)
     line, gap = max(1, round(2 * size)), 10 * size
     font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.8 * size
-    # The palette is RGB; cv2 draws BGR.
     colours = {
         b: c[::-1].tolist()
         for b, c in zip(BANDS, canvas.palette(len(BANDS)), strict=True)
@@ -360,7 +366,6 @@ def overlaid(
         # Judgement: a pixel's tolerance straightens the mask's staircase.
         edge = [cv2.approxPolyDP(e, 1.0, closed=True) for e in edge]
         cv2.drawContours(image, edge, -1, colours[camera.band], line, cv2.LINE_AA)
-    # Every edge before any name, so no later edge strikes through one.
     warper = cv2.PyRotationWarper(layout.kind, layout.scale)
     for camera in cameras:
         first = camera.band == bands[0]
@@ -398,7 +403,6 @@ def panoramas(
     lay_out = overlaid if overlay else stitch
     groups: dict[tuple[str, str], list[CameraCalibration]] = {}
     for camera in Calibration.read(folder).cameras:
-        # "overlay" is no band, so an overlay never takes a band panorama's file.
         key = (camera.rig, "overlay" if overlay else camera.band)
         groups.setdefault(key, []).append(camera)
 
@@ -414,7 +418,6 @@ def panoramas(
         except cv2.error as error:
             raise RuntimeError(f"{path.name}: {error.err}") from error
         if ruler:
-            # Bearings from world +Y read as true; every other frame's are relative.
             image = ruled(image, layout, true=frame == "world")
         if not cv2.imwrite(str(path), image):
             raise OSError(f"cannot write {path}")

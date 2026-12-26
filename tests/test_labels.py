@@ -376,7 +376,8 @@ def test_another_object_in_the_flank_is_not_background() -> None:
 def test_a_target_as_bright_as_its_background_is_seen_by_its_colour() -> None:
     index = square()
     frame = cv2.cvtColor(eight_bit(index, {}), cv2.COLOR_GRAY2RGB)
-    frame[index == 1] = (182, 91, 120)  # BT.709 luminance within 0.01 % of grey 120
+    # By hand: BT.709 luminance within 0.01 % of grey 120.
+    frame[index == 1] = (182, 91, 120)
 
     assert boxed(index, frame)
 
@@ -702,7 +703,6 @@ def looked(
     ("x_m", "north_m", "left_deg", "right_deg"),
     [
         ((-100.0, 100.0), 100.0, 315.0, 45.0),
-        # Its centre just west of north, so only its right edge is past the wrap.
         ((-100.0, 57.735), 100.0, 315.0, 30.0),
         ((-100.0, 100.0), -100.0, 135.0, 225.0),
     ],
@@ -715,7 +715,6 @@ def test_a_sighting_spans_its_whole_hull_from_left_to_right(
     (seen,) = looked([*hull, (0.0, north_m, 0.0)]).targets
 
     assert (seen.left_deg, seen.right_deg) == pytest.approx((left_deg, right_deg))
-    # The mast stands 100 m over the head, and the nearest waterline 50 m under it.
     assert seen.top_deg == pytest.approx(45.0)
     assert seen.bottom_deg == pytest.approx(-math.degrees(math.atan(50.0 / 100.0)))
 
@@ -736,7 +735,6 @@ def test_a_sighting_is_from_the_head_wherever_it_is() -> None:
     assert np.array(instant.T_world_head)[:3, 3] == pytest.approx((300, 200, 50))
 
 
-# At 5 km the sea has dropped about 1.7 m below the origin's level.
 @pytest.mark.parametrize("east_m", [0.0, 5000.0])
 def test_a_heads_horizon_is_the_one_its_camera_draws(east_m: float) -> None:
     at_m = (east_m, 0.0, 50.0)
@@ -747,8 +745,6 @@ def test_a_heads_horizon_is_the_one_its_camera_draws(east_m: float) -> None:
 
     horizon_deg = looked([(east_m, 100.0, 0.0)], at_m=at_m).horizon_deg
 
-    # Facing north from east of the origin, the camera sees none of the tilt the sea
-    # has there along the other axis.
     assert horizon_deg == pytest.approx(
         -math.degrees(math.atan((middle_px - cy) / fy)), abs=1e-5
     )
@@ -778,7 +774,7 @@ def in_frame_share(points: np.ndarray, cam: CameraCalibration) -> float | None:
         ((32, 0), 0.5),
         ((32, 48), 0.5),
         ((0, 0), 0.25),
-        ((70, 55), 0.0),  # past a corner, where both overlaps are negative
+        ((70, 55), 0.0),
     ],
 )
 def test_the_share_in_frame_is_the_part_of_the_whole_box_the_frame_holds(
@@ -827,7 +823,6 @@ def test_a_camera_images_a_point_at_the_pixel_whose_ray_meets_it(
     T_world_camera = np.array(cam.extrinsics["world"])
     points = 70.0 * rays @ T_world_camera[:3, :3].T + T_world_camera[:3, 3]
 
-    # OpenCV inverts the fisheye's polynomial by iteration.
     assert cam.pixels(points) == pytest.approx(px, abs=1e-5)
 
 

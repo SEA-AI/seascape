@@ -45,7 +45,6 @@ def matrix4(m: np.ndarray) -> Matrix4:
 
 
 class _Record(Model):
-    # Another writer's file, or a newer one, carries fields this reader has no use for.
     model_config = ConfigDict(extra="ignore")
 
 
@@ -85,7 +84,6 @@ class CameraCalibration(_Record):
     def hfov_deg(self) -> float:
         """The field angle across the image width."""
         (fx, _, cx), _, _ = self.K
-        # A crop can put the principal point off centre.
         reach = np.array([cx + 0.5, self.width_px - 0.5 - cx])
         if self.distortion is None:
             return math.degrees(np.arctan(reach / fx).sum())
@@ -118,7 +116,6 @@ class CameraCalibration(_Record):
         a point past there inside the frame.
         """
         T_world_camera = np.array(self.extrinsics["world"])
-        # Row vectors, so this is R_camera_world.
         seen = (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3]
         seen = seen[seen[:, 2] > 0.0]
         ahead = seen[:, :2] / seen[:, 2:]

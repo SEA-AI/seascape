@@ -39,7 +39,6 @@ class Pose(NamedTuple):
 
 
 type Path = Callable[[float], Pose]
-# (3, 3) `R_level_ownship` at a time: the hull's tilt, its heading aside.
 type Tilt = Callable[[float], np.ndarray]
 
 
@@ -96,7 +95,6 @@ def turned_deg(turn: Turn) -> Callable[[float], float]:
     starts_s = [leg.start_s for leg in legs]
 
     def at(t_s: float) -> float:
-        # `covered_deg` holds a leg's end after it, so the last holds forever.
         leg = legs[max(bisect.bisect_right(starts_s, t_s) - 1, 0)]
         return leg.start_deg + slew.covered_deg(
             leg.distance_deg, leg.rate_deg_s, turn.accel_deg_s2, t_s - leg.start_s
@@ -120,8 +118,6 @@ def track(ownship: Ownship, outputs: Outputs, turn: Turn | None = None) -> Path:
     """
     times = np.asarray(outputs.times_s)
     swing = ownship.yaw
-    # Whole substeps per frame, so every frame lands on the grid; a straight run is
-    # exact in one.
     sub = 1
     if swing is not None:
         step_s = outputs.period_s(swing.period_s) / STEPS_PER_YAW
@@ -204,7 +200,6 @@ def target_path(
     rate. Bearings are from the ownship's bow at the start.
     """
     start = range_m * angles.direction(bearing_deg, 0.0)[:2]
-    # Columns: the hull's starboard and bow, in (east, north).
     R_world_target = angles.turned(heading_deg, 0.0)[:2, :2]
     heading = math.radians(heading_deg)
     sway_m = surge_m = 0.0
@@ -337,7 +332,6 @@ def tilt_rad(pose: Pose, sea: Rocking | None) -> tuple[float, float]:
         @ _pitched(pose.pitch_rad)
         @ _rolled(pose.roll_rad)
     )
-    # As `angles.attitude_deg` reads them: the up row, which a yaw leaves alone.
     return (
         math.asin(R_level_hull[2, 1]),
         math.atan2(-R_level_hull[2, 0], R_level_hull[2, 2]),
@@ -460,6 +454,10 @@ def held_tilt_deg(scenario: Scenario, name: str, tilt: Tilt) -> np.ndarray:
     """The tilt the pan-tilt unit of rig `name` adds to the rig's `pitch_deg` at each
     frame, holding its elevation on a hull tilted `tilt`.
 
+    Tilting sweeps the head through the deck's vertical plane at its bearing; the
+    world's up projects onto that plane with length `reach`, the sine of the steepest
+    elevation any tilt gives.
+
     Raises:
         ValueError: The rig has no pan-tilt unit, or the deck tips its untilted head
             past the zenith, where the IMU's pitch folds and the loop holds the head
@@ -476,17 +474,12 @@ def held_tilt_deg(scenario: Scenario, name: str, tilt: Tilt) -> np.ndarray:
 
     times = scenario.outputs.times_s
     for t_s in times:
-        # Past the zenith, the head's horizontal part turns against its bearing; the
-        # deck turns no heading, so the bearing on a level deck is the reference.
         tipped = tilt(t_s) @ head(t_s)
         if tipped[:2] @ head(t_s, -rig.pitch_deg)[:2] < 0.0:
             raise ValueError(
                 f"rigs.{name}: at {t_s:g} s the deck and the rig's pitch_deg tip its "
                 "ptu past the zenith: lower the ownship's pitch, the sea or pitch_deg"
             )
-        # Tilting sweeps the head through the deck's vertical plane at its bearing;
-        # the world's up projects onto that plane with length `reach`, the sine of
-        # the steepest elevation any tilt gives.
         up = tilt(t_s)[2]
         reach = math.hypot(up @ head(t_s, -rig.pitch_deg), up[2])
         if abs(math.sin(math.radians(rig.ptu.elevation_deg))) > reach:
@@ -496,8 +489,6 @@ def held_tilt_deg(scenario: Scenario, name: str, tilt: Tilt) -> np.ndarray:
                 "roll or the sea"
             )
 
-    # The firmware's IMU sits on the head, so the loop holds the head itself,
-    # `pitch_deg` included.
     def head_deg(t_s: float, tilt_deg: float) -> float:
         return world_elevation_deg(tilt(t_s), head(t_s, tilt_deg))
 
@@ -558,7 +549,6 @@ def ownship_up_m(
     scripted = sine(0.0, 0.0, 1.0)
     if (heave := ownship.heave) is not None:
         scripted = sine(0.0, heave.amplitude_m, outputs.period_s(heave.period_s))
-    # A bare rig is a point: it heaves, but would tilt with every ripple.
     bare = ownship.asset is None and bool(tall)
     sea = on_sea(radius_m)
 

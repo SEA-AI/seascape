@@ -51,15 +51,11 @@ class Built:
     belongs to whoever took it first, and an imported asset can carry any name.
     """
 
-    # The hull's root, named ownship in Blender: `motion.waterline_pose`, heave
-    # included.
     root: bpy.types.Object
-    ownship: bpy.types.Object  # the rigs' parent: a hull's draught, or the root
+    ownship: bpy.types.Object
     heads: dict[str, bpy.types.Object]
     cameras: dict[str, bpy.types.Object]
-    targets: dict[str, list[bpy.types.Object]]  # by asset
-    # What Blender was keyed from, at a frame's time: `T_world_ownship`, and each
-    # rig's `T_ownship_head` by name.
+    targets: dict[str, list[bpy.types.Object]]
     ownship_pose: Callable[[float], np.ndarray]
     head_poses: dict[str, Callable[[float], np.ndarray]]
 
@@ -188,6 +184,9 @@ def _refuse_meetings(
 def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     """Replace the current Blender session's contents with a scenario.
 
+    The sea comes after the hulls, whose poses and beams set the wakes, and the timeline
+    after the last import, which sets fps and fps_base to the file's own.
+
     Args:
         scenario: The scene to build, and the times it is keyed at.
         band: `eo` for visible light, `ir` for 8-14 um thermal; only that band's
@@ -210,7 +209,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     )
     bpy.context.scene.world = add_world(scenario.sky, band)
     reach_m = sea.sea_reach_m(scenario)
-    far_m = 1.5 * reach_m  # the sea's corner is reach * sqrt(2) from the origin
+    far_m = 1.5 * reach_m
     wind, swell = scenario.wind_waves(), scenario.swell_waves()
     rigs = add_rigs(scenario)
     heat = surroundings(scenario) if band == "ir" else None
@@ -225,10 +224,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     )
     trails: list[wakes.Wake] = []
     vessels, turbines = add_vessels(scenario, radius_m, hulls, trails, afloat)
-    targets = {**vessels, **turbines}  # no asset is both
-    # Before `views`, which reads where the cameras look as the hulls rock.
-    # Limitation: a floating turbine stands still; give it its platform's motion
-    # if a sea rocks one visibly.
+    targets = {**vessels, **turbines}
     ride(afloat, wind + swell, tall, outputs)
     hull = next((a.hull for a in afloat if a.root is vessel), None)
     head_poses = stabilise(rigs.heads, scenario, tilted(path, hull, wind + swell, tall))
@@ -237,14 +233,12 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     solid = [a.root for a in afloat] + list(chain(*turbines.values()))
     _refuse_meetings(scenario, solid, vessel)
     summits_m = add_land(scenario, radius_m, heat)
-    # Stored at import, blade up: measured now, a rotor's top follows its spin.
     tops_m = [root["height_m"] for root in chain(*targets.values())]
     far_m = max(far_m, _sightline_m(scenario, tops_m + summits_m))
     for camera in rigs.cameras.values():
         camera.data.clip_end = far_m
     seen = views(scenario, band, rigs.cameras)
     mesh = sea.mesh(seen, reach_m)
-    # After the hulls, whose poses and beams set the wakes.
     material = sea.material(
         scenario.sea,
         wind,
@@ -264,20 +258,14 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
         ),
     )
     sea.water(scenario.sea, reach_m, material, mesh)
-    # After the last material.
     add_haze(scenario.sky, band, far_m)
-    # The object-index pass reads 0 for sky and sea. The ownship takes the index after
-    # the targets: no box, and no target's background.
     roots = [*chain(*targets.values()), vessel]
     for index, root in enumerate(roots, start=1):
         for part in [root, *root.children_recursive]:
             part.pass_index = index
-    # The first camera may belong to the other band, whose optics this build lacks.
     first = mounts[0]
     look_through(rigs.cameras, first, substream(scenario.seed, f"sensor/{first.name}"))
     _viewport(far_m)
-    # After the last import, which sets fps and fps_base to the file's own. The
-    # factory scene starts at frame 1.
     sc = bpy.context.scene
     sc.frame_start = sc.frame_current = 0
     sc.frame_end = len(outputs.times_s) - 1
