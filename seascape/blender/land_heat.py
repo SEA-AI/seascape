@@ -1,10 +1,12 @@
 """How land looks in LWIR: crowns that shade each other, over patches of ground."""
 
+from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 
 import bpy
 
-from seascape.blender.blend import Num, Operand, combine, mix_shader, node
+from seascape.blender.blend import Num, combine, mix_shader, node
 from seascape.blender.heat import Heat, emission, reflecting
 from seascape.physics import thermal
 
@@ -38,8 +40,11 @@ def canopy_skin(
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
     dark = 1.0 - Num(tree, tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"])
-    glow = _ranged(tree, zone, heat, name, normal, lit, dark.socket)
-    return reflecting(tree, glow, zone.emissivity, None)
+    glow = partial(
+        emission, tree, heat=heat, normal=normal, lit=lit, brightest=1.0 / CANOPY_OPEN
+    )
+    skin = _ranged(tree, zone, name, dark.socket, glow)
+    return reflecting(tree, skin, zone.emissivity, None)
 
 
 def ground_skin(
@@ -58,8 +63,9 @@ def ground_skin(
     `dark` runs from 0 on its lightest patches, which absorb least, to 1.
     """
     seen = _open_sky(tree, normal, shade_m)
-    glow = _ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
-    return reflecting(tree, glow, zone.emissivity, None)
+    glow = partial(emission, tree, heat=heat, normal=normal, lit=seen, sky=seen)
+    skin = _ranged(tree, zone, name, dark, glow)
+    return reflecting(tree, skin, zone.emissivity, None)
 
 
 def bark_skin(
@@ -88,18 +94,15 @@ def _open_sky(
 def _ranged(
     tree: bpy.types.NodeTree,
     zone: thermal.Zone,
-    heat: Heat,
     name: str,
-    normal: bpy.types.NodeSocket,
-    lit: Operand,
     share: bpy.types.NodeSocket,
-    sky: Operand = 1.0,
+    glow: Callable[..., bpy.types.NodeSocket],
 ) -> bpy.types.NodeSocket:
-    """`zone`'s emission, `share` of the way up its `absorptance_range`."""
+    """`glow`, `emission` but for its zone and name, `share` of the way up `zone`'s
+    `absorptance_range`.
+    """
     low, high = (
-        emission(
-            tree, replace(zone, absorptance=a), heat, f"{name}_{a}", normal, lit, sky
-        )
+        glow(zone=replace(zone, absorptance=a), name=f"{name}_{a}")
         for a in zone.absorptance_range
     )
     return mix_shader(tree, share, low, high)

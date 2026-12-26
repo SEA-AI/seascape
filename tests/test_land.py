@@ -683,6 +683,26 @@ def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
+def test_a_leaf_in_the_open_warms_past_its_stand_s_mean(tmp_path: Path) -> None:
+    """A stand's mean leaf sees half the sky around the sun, one in the open all."""
+    noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
+    leaf = land._radiating(15.0, noon).leaf["pine"]
+    _seen(leaf, tmp_path / "a.exr", sheets=10, sky=0.0)
+    seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
+    canopy = thermal.canopy(15.0)
+    crowns = np.median(seen, axis=(0, 2)) / canopy.emissivity
+    mean_k, open_k = (
+        thermal.lit_temperature_k(
+            replace(canopy, absorptance=canopy.absorptance_range[1]), noon.env, s, 1.0
+        )
+        for s in (1.0, 1.0 / land_heat.CANOPY_OPEN)
+    )
+    # Judgement: the ten trees' draws leave the darkest well past halfway.
+    assert lwir.brightness_temperature(crowns.max()) > (mean_k + open_k) / 2
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
 def test_the_tree_brightest_in_eo_is_the_coolest(tmp_path: Path) -> None:
     looks = land._painted(), land._radiating(15.0, SUNNY)
     seen = []
