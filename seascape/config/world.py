@@ -385,7 +385,15 @@ class Land(Model):
         default=0.8,
         ge=0.0,
         le=1.0,
-        description="Share under forest of its ground clear of the sea's spray.",
+        description="Share under forest of its ground clear of the sea's spray, before "
+        "its houses' clearings.",
+    )
+    houses: int = Field(
+        default=0,
+        ge=0,
+        le=1000,
+        description="How many stand on it, in villages by the shore; fewer where its "
+        "dry ground runs out.",
     )
 
     @property

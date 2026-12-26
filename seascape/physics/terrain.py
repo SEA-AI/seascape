@@ -16,15 +16,21 @@ SEABED_M = 5.0
 SPRAY_M = 0.8
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
+# Judgement: trees give up the lowest ground first, waves and ice having stripped its
+# soil: how high that reaches, how far it outweighs the stands, and the longest cove or
+# point, whose shelter or exposure moves that height by a factor e.
+STRIPPED_M = 4.0
+STRIPPED = 3.0
+COVE_M = 300.0
 # Visible reflectance, linear RGB, darkest and lightest. Judgement: weathered granite,
 # and last year's grass and moss.
 ROCK_RGB = ((0.08, 0.083, 0.08, 1.0), (0.24, 0.24, 0.232, 1.0))
 FLOOR_RGB = ((0.04, 0.045, 0.018, 1.0), (0.15, 0.15, 0.055, 1.0))
 # Judgement: boulders, m across, and the closest two.
-BOULDER_M = (0.3, 2.2)
+BOULDER_M = (0.3, 3.5)
 BOULDER_SPACING_M = 2.5
 # Judgement: the share of the places for a boulder on bare rock that hold one.
-BOULDER_COVER = 0.5
+BOULDER_COVER = 0.7
 # Judgement: how many splits shape a boulder.
 SPLITS = 14
 # Judgement: the share of its height noise can take off an island, under 1. More breaks
@@ -102,9 +108,12 @@ def offshore_m(p_land: np.ndarray, width_m: float, depth_m: float) -> float:
 
 def wooded(up_m: np.ndarray, cover: float, rng: np.random.Generator) -> np.ndarray:
     """Which samples of an `island`'s heights (N, M) stand under forest: stands and
-    clearings over `cover` of those clear of the spray.
+    clearings over `cover` of those clear of the spray, the lowest cleared first.
     """
     stands = fractal(up_m.shape, CELL_M, STAND_M, rng)
+    exposure = fractal(up_m.shape, CELL_M, COVE_M, rng)
+    reach_m = STRIPPED_M * np.exp(exposure)
+    stands += STRIPPED * np.exp(-np.maximum(up_m, 0.0) / reach_m)
     inland = up_m > SPRAY_M
     order = np.argsort(np.where(inland, stands, np.inf), axis=None)
     under = np.zeros(inland.size, dtype=bool)

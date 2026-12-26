@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from mathutils import Matrix, Vector
 
-from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
+from seascape.blender import blend, faces, heat, houses, land, land_heat, scene, vessels
 from seascape.config import Band, Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal, trees
@@ -76,6 +76,14 @@ def test_branches_carry_leaves_as_wide_as_the_crown() -> None:
     assert 0.8 * kind.crown < limbs.max() < 1.25**2 * kind.crown
     assert 0.8 * kind.crown < np.quantile(leaves, 0.98) < 1.25**2 * kind.crown
     assert tree.points[:, 2].max() == pytest.approx(1.0)
+
+
+def test_a_forest_gives_up_the_lowest_ground_first() -> None:
+    up_m = np.broadcast_to(np.linspace(1.0, 25.0, 100), (400, 100))
+    under = terrain.wooded(up_m, 0.5, np.random.default_rng(0))
+    assert under.mean() == pytest.approx(0.5, abs=0.001)
+    # Judgement: with nothing stripped the two would hold about as many.
+    assert under[up_m < 3.0].mean() < 0.5 * under[up_m > 12.0].mean()
 
 
 def test_every_boulder_splits_its_own_way() -> None:
@@ -180,6 +188,20 @@ def test_ground_draws_heat_as_a_deep_solid_over_a_day(
     first = np.linalg.solve(system, drive)[0]
     flux = k * (1.0 - first) / step_m + 0.5 * decay * k / step_m
     assert zone.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
+
+
+def test_ground_the_sun_never_reaches_stays_colder_than_the_day() -> None:
+    """Colder than the same face with nothing under it, which follows the air."""
+    env = thermal.Environment(
+        t_air_k=290.0, t_sea_k=290.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
+    )
+    shaded, sunlit = (
+        float(thermal.lit_temperature_k(thermal.ROCK, env, cos, 0.7)) for cos in (0, 1)
+    )
+    skin = replace(thermal.ROCK, interior="none", u_w_m2k=0.0)
+    thin = float(thermal.lit_temperature_k(skin, env, 0.0, 0.7))
+    assert shaded < thin - 0.5
+    assert sunlit > 290.0 + 4.5
 
 
 def test_every_canopy_stays_nearer_the_air_in_the_sun_than_the_ground() -> None:
@@ -409,6 +431,48 @@ def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
     assert 0 < bushes < trees.BUSHES_MAX / 3
 
 
+def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
+    scene.build(variant(land=[_coast(tree_cover=1.0, houses=40, height_m=60.0)]), "eo")
+    stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
+    assert len(stood) == 40
+    assert {o.pass_index for o in stood} == {0}
+    at = np.array([o.location for o in stood])
+    _, corners = _corners("land_0")
+    up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
+    house_up = at[:, 2] - earth.sea_z_m(*at[:, :2].T, RADIUS_M)
+    assert house_up.min() > terrain.SPRAY_M
+    assert house_up.mean() < 0.75 * up[up > terrain.SPRAY_M].mean()
+    apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    assert apart.min() >= land.HOUSE_SPACING_M
+    roots = [m.translation[:2] for o, m in _instances() if o.name.startswith("trees")]
+    trunks = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
+    # Tolerance: a tree can stand up to a grid's cell inside the yard.
+    assert trunks.min() > 0.5 * land.YARD_M
+
+
+def test_houses_past_the_dry_ground_are_left_out() -> None:
+    skerry = _coast(width_m=60.0, depth_m=30.0, height_m=4.0, houses=1000)
+    scene.build(variant(land=[skerry, _coast(height_m=0.5, houses=5)]), "eo")
+    stood = Counter(o.name[:12] for o in bpy.data.objects if o.name[:6] == "house_")
+    assert 0 < stood["house_land_0"] < 1000
+    assert stood["house_land_1"] == 0
+
+
+def test_a_house_faces_outwards_and_ends_under_its_top() -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for mesh in houses.houses("house", None, np.random.default_rng(0)):
+        middle = Vector((0.0, 0.0, 1.0))
+        assert all((f.center - middle).dot(f.normal) > 0.0 for f in mesh.polygons)
+        assert 2.0 < max(v.co.z for v in mesh.vertices) <= houses.TALLEST_M
+
+
+def test_houses_shelter_each_other_from_the_wind() -> None:
+    # By hand: 8 m/s 10 m over the sea is 8 x 12.61 / 10.82 = 9.32 m/s at 60 m, and
+    # among houses 9.32 x 1.386 / 4.094 = 3.16 m/s at 4 m.
+    assert thermal.sheltered_wind_m_s(8.0) == pytest.approx(3.16, abs=0.01)
+
+
 def test_the_labelled_horizon_lies_behind_the_land() -> None:
     """The ridge, or a boulder on it, hides the line whatever its noise."""
     ridge = _coast(width_m=8000.0, depth_m=800.0, height_m=60.0, tree_cover=0.0)
@@ -479,9 +543,10 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
 
 
 SEEN_PX = 20
-BARE = {land.FOREST: 0.0, land.HEIGHT: 5.0}
+BARE = {land.FOREST: 0.0, land.HEIGHT: 1.5}
 WOODED = BARE | {land.FOREST: 1.0}
 SPLASHED = BARE | {land.HEIGHT: 0.0}
+INLAND = BARE | {land.HEIGHT: 9.0}
 
 
 def _seen(
@@ -536,6 +601,12 @@ def _seen(
     return np.median(blend.read(path)[..., :3].reshape(-1, 3), axis=0)
 
 
+@pytest.fixture
+def level_rock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rock without ledges, whose tilt to the sun would tell more than a test's own."""
+    monkeypatch.setattr(land, "RELIEF_M", 0.0)
+
+
 def _kelvin(pixel: np.ndarray) -> float:
     return float(lwir.brightness_temperature(pixel[0]))
 
@@ -547,6 +618,31 @@ def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
     floor, rock = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (WOODED, BARE))
     assert floor[1] > 1.5 * floor[2]
     assert rock[1] < 1.1 * rock[2]
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend", "level_rock")
+def test_turf_fills_some_of_the_rock_clear_of_the_waves(tmp_path: Path) -> None:
+    ground = land._painted().ground
+    green = []
+    for height in (BARE, INLAND):
+        _seen(ground, tmp_path / "a.exr", ground=height)
+        seen = blend.read(tmp_path / "a.exr")
+        green.append((seen[..., 1] > 1.5 * seen[..., 2]).mean())
+    assert green[0] == 0.0
+    # Judgement: about half of it, give or take the few hollows in view.
+    assert 0.2 < green[1] < 0.8
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_ledges_face_some_of_the_rock_away_from_the_sun(tmp_path: Path) -> None:
+    low = heat.surroundings(variant(sky={"sun_elevation_deg": 30.0}))
+    _seen(land._radiating(15.0, low).ground, tmp_path / "a.exr")
+    seen_k = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
+    cold_k, warm_k = np.quantile(seen_k, (0.1, 0.9))
+    # Judgement: level rock's patches span a third of that.
+    assert warm_k > cold_k + 4.0
 
 
 @pytest.mark.render
@@ -580,7 +676,7 @@ def test_bark_stays_cooler_than_the_sunny_leaf(tmp_path: Path) -> None:
 
 
 @pytest.mark.render
-@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
     look = land._radiating(15.0, SUNNY)
     open_k, shaded_k = (
@@ -594,7 +690,7 @@ def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
 
 
 @pytest.mark.render
-@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -> None:
     low_k, tall_k = (
         _kelvin(
@@ -655,9 +751,8 @@ def test_the_forest_s_floor_warms_as_soil(tmp_path: Path) -> None:
 
 
 @pytest.mark.render
-@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
-    """The sun is overhead, or the ledges would tell more than the patches."""
     noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
     looks = land._painted(), land._radiating(15.0, noon)
     seen = []
@@ -671,9 +766,9 @@ def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
-    """A row of flat crowns alike but for the tree they stand for."""
+    """A row of flat crowns, each in a stand of its own."""
     leaf = land._radiating(15.0, SUNNY).leaf["pine"]
-    _seen(leaf, tmp_path / "a.exr", sheets=10)
+    _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=1700.0)
     seen = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
     crowns_k = np.median(seen.reshape(SEEN_PX, 10, -1), axis=(0, 2))
     # Leuzinger & Koerner 2007: crowns run 0.3 to 2.7 K over the air. Judgement: 0.5 K
@@ -683,11 +778,24 @@ def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
+def test_a_tree_is_about_as_warm_as_its_neighbours(tmp_path: Path) -> None:
+    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+    scatter = []
+    for across_m in (10.0, 1700.0):
+        _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=across_m)
+        seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
+        scatter.append(np.median(seen, axis=(0, 2)).std())
+    # Judgement: with no stands the two would scatter alike.
+    assert scatter[0] < 0.6 * scatter[1]
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
 def test_the_tree_brightest_in_eo_is_the_coolest(tmp_path: Path) -> None:
     looks = land._painted(), land._radiating(15.0, SUNNY)
     seen = []
     for look in looks:
-        _seen(look.leaf["pine"], tmp_path / "a.exr", sheets=10)
+        _seen(look.leaf["pine"], tmp_path / "a.exr", sheets=10, across_m=1700.0)
         sheets = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
         seen.append(np.median(sheets, axis=(0, 2)))
     assert np.corrcoef(np.array(seen))[0, 1] < -0.9

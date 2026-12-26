@@ -186,11 +186,12 @@ depth_m = 500.0
 height_m = 25.0     # of its summit, trees aside
 tree_height_m = 15.0
 tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+houses = 100        # in villages by the shore
 ```
 
-In LWIR the forest stays close to the air's temperature, bare rock follows the sun, and the ground under the trees stays cool. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry, and [`scenarios/inshore-sentry.toml`](../scenarios/inshore-sentry.toml) sets one wooded coast before a Sentry.
+In LWIR the forest stays close to the air's temperature, bare rock follows the sun, and the ground under the trees stays cool. Houses give a far shore its contrast: their sunlit walls are its warmest part. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry, and [`scenarios/inshore-sentry.toml`](../scenarios/inshore-sentry.toml) sets one wooded coast before a Sentry.
 
-Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings, snow or seasons, so it is always spring; `previs` does not draw it.
+Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there is no snow and there are no seasons, so it is always spring; `previs` does not draw it.
 
 ## Sequences
 
