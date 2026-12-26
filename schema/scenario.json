@@ -3063,6 +3063,42 @@
       "title": "Ownship",
       "type": "object"
     },
+    "Place": {
+      "additionalProperties": false,
+      "description": "Where the scene is. Its preset also holds the sky, sea and objects typical there,\nfor the scenario to leave out or change.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "description": "What the place is called.",
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Place",
+      "type": "object"
+    },
     "Processing": {
       "additionalProperties": false,
       "description": "The camera's ISP. All but exposure_ev and tone need a sensor.",
@@ -5645,6 +5681,33 @@
             "$ref": "#/$defs/Name"
           },
           "type": "object"
+        },
+        {
+          "$ref": "#/$defs/Uniform"
+        },
+        {
+          "$ref": "#/$defs/LogUniform"
+        },
+        {
+          "$ref": "#/$defs/Triangular"
+        },
+        {
+          "$ref": "#/$defs/Integer"
+        },
+        {
+          "$ref": "#/$defs/Choice"
+        }
+      ]
+    },
+    "place": {
+      "description": "Where the scene is, or a choice of places for the seed to draw.",
+      "default": null,
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Place"
+        },
+        {
+          "type": "null"
         },
         {
           "$ref": "#/$defs/Uniform"

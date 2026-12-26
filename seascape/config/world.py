@@ -415,3 +415,11 @@ class Land(Model):
         """Whether its shore can come `within_m` of a point in world; errs to yes."""
         p_land = np.subtract((east_m, north_m), self.centre_m) @ self.R_world_land
         return terrain.offshore_m(p_land, self.width_m, self.depth_m) < within_m
+
+
+class Place(Model):
+    """Where the scene is. Its preset also holds the sky, sea and objects typical there,
+    for the scenario to leave out or change.
+    """
+
+    name: str = Field(min_length=1, description="What the place is called.")
