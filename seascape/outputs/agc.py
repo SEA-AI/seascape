@@ -98,9 +98,10 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     )
     gain = np.interp(255, np.r_[0, filled], np.r_[0, gains])
     slope = np.minimum(gain * slope, setting.max_gain)
-    level = 127.5 + np.r_[0, np.cumsum(slope)] - slope.sum() / 2
-    level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
+    level = np.r_[0, np.cumsum(slope)]
     edges = (low + np.arange(level.size)) * BIN_COUNTS - 0.5
+    level += 127.5 - np.interp([c.min(), c.max()], edges, level).mean()
+    level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
     return np.interp(np.arange(COUNTS), edges, level)
 
 

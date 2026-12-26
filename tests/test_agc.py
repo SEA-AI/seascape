@@ -47,8 +47,13 @@ def test_a_frame_of_one_temperature_is_mid_grey_bent_by_ace(setting: Agc) -> Non
     if setting.information_based:
         mid = setting.detail_headroom + (255 - 2 * setting.detail_headroom) / 255 * mid
     mid = round(mid)
-    grey = agc.Agc(setting)(column(290.0, 290.0)).ravel().astype(int)
-    assert grey == pytest.approx([mid, mid], abs=1)
+    assert agc.Agc(setting)(column(290.0, 290.0)).ravel().tolist() == [mid, mid]
+
+
+@pytest.mark.parametrize("t_k", [290.0, 290.03])
+def test_a_frame_of_one_temperature_is_mid_grey_at_either_end_of_a_bin(t_k) -> None:
+    setting = Agc(information_based=False, ace=1.0, max_gain=100.0)
+    assert agc.Agc(setting)(column(t_k, t_k)).ravel().tolist() == [128, 128]
 
 
 def test_a_hot_exhaust_leaves_the_scene_its_contrast() -> None:
