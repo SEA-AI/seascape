@@ -31,6 +31,7 @@ NARROW = np.array([[0, 0], [9, 0], [9, 5.5], [0, 5.5]], float)
 L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
+AWAY_M = np.array([900.0, -700.0])
 
 
 def _grown(outline: np.ndarray, kind: Kind, height_m: float, seed: int) -> Faces:
@@ -53,6 +54,7 @@ def _of(faces: Faces, part: Part) -> list[np.ndarray]:
 SHAPES = [
     pytest.param(HOUSE, "house", 6.0, id="house"),
     pytest.param(L_SHAPE, "block", 9.0, id="L"),
+    pytest.param(L_SHAPE * 0.3, "house", 6.0, id="small-L"),
     pytest.param(TERRACE, "block", 30.0, id="tall"),
     pytest.param(SHED, "shed", 8.0, id="shed"),
     pytest.param(SHED, "church", 9.0, id="church"),
@@ -65,10 +67,10 @@ SEEDS = range(20)
 def test_a_building_stands_on_its_outline(
     outline: np.ndarray, kind: Kind, height_m: float
 ) -> None:
-    turned = outline @ TURN.T
+    turned = outline @ TURN.T + AWAY_M
     grown = [_grown(turned, kind, height_m, seed) for seed in SEEDS]
     corners = np.concatenate([np.array(faces.corners, float) for faces in grown])
-    plan = corners[:, :2] @ TURN
+    plan = (corners[:, :2] - AWAY_M) @ TURN
     assert corners[:, 2].min() == FOOT_M
     assert min(max(c[2] for c in faces.corners) for faces in grown) > FLOOR_M + 5.0
     # Judgement: eaves, rails and cornices stand out less than 2 m.
@@ -81,7 +83,7 @@ def test_a_wall_stands_along_every_edge(
     outline: np.ndarray, kind: Kind, height_m: float
 ) -> None:
     """Anticlockwise from outside, from the foot up."""
-    turned = outline @ TURN.T
+    turned = outline @ TURN.T + AWAY_M
     edges = _sorted(np.c_[turned, np.roll(turned, -1, 0)])
     wrong = []
     for seed in SEEDS:
@@ -202,6 +204,25 @@ def test_an_outline_moves_in_until_it_would_fold() -> None:
     assert inner[3] == pytest.approx([12.0, 12.0])
     # By hand: its arms are 15 m wide, so 7.5 m closes them.
     assert inset(L_SHAPE, 7.6) is None
+    notched = [[0, 0], [40, 0], [40, 20], [22, 20], [20, 5], [18, 20], [0, 20]]
+    # By hand: the notch's tip is 5 m off the far wall.
+    assert inset(np.array(notched, float), 4.0) is None
+
+
+def test_a_corner_mapped_twice_is_one() -> None:
+    triangle = np.array([[0, 0], [20, 0], [20, 0], [0, 20]], float)
+    faces = _grown(triangle, "block", 9.0, 0)
+    assert np.isfinite(faces.corners).all()
+    assert len([w for w in _of(faces, Part.WALL) if w[0, 2] == FOOT_M]) == 3
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_mesh_keeps_each_face_s_corners_and_part() -> None:
+    gabled = next(f for s in SEEDS if 3 in (f := _grown(HOUSE, "house", 6.0, s)).sizes)
+    mesh = buildings.raised("house", gabled, "nordic", None).data
+    assert [len(p.vertices) for p in mesh.polygons] == gabled.sizes
+    parts = [mesh.materials[p.material_index].name for p in mesh.polygons]
+    assert parts == [f"building_{part.name.lower()}" for part in gabled.parts]
 
 
 @pytest.mark.usefixtures("empty_blend")
@@ -237,8 +258,8 @@ PATCH_PX = 32
 
 
 def _patches() -> Faces:
-    """Four walls 4 m square in a row, facing -Y: one pale, one dark, a pale one under
-    a slab, and a pale one that is nearly all window.
+    """A closed block, its front of four walls 4 m square facing -Y: one pale, one dark,
+    a pale one under a slab, and a pale one that is nearly all window.
     """
     faces = Faces()
     looks = ((PALE, BLANK), (DARK, BLANK), (PALE, BLANK), (PALE, Facade(0.9, 0.9)))
@@ -249,6 +270,10 @@ def _patches() -> Faces:
         faces.add(corners, Part.WALL, rgb, bays, facade)
     slab = [(8.0, 0, 4), (12.0, 0, 4), (12.0, -3, 4), (8.0, -3, 4)]
     faces.add(slab, Part.TRIM, PALE)
+    behind = [(16, 3, 0), (0, 3, 0), (0, 3, 4), (16, 3, 4)]
+    over = [(0, 0, 4), (16, 0, 4), (16, 3, 4), (0, 3, 4)]
+    for face in (behind, over):
+        faces.add(face, Part.TRIM, PALE)
     return faces
 
 
@@ -273,8 +298,12 @@ def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
     sc.render.filepath = str(tmp_path / "a.exr")
     bpy.ops.render.render(write_still=True)
     across = blend.read(tmp_path / "a.exr")[..., 0]
-    middles = across.reshape(PATCH_PX, 4, PATCH_PX)[10:22, :, 18:26]
-    return dict(zip(PATCHES, np.median(middles, axis=(0, 2)).tolist(), strict=True))
+    patches = across.reshape(PATCH_PX, 4, PATCH_PX)[..., 18:26]
+    seen = np.median(patches[10:22], axis=(0, 2)).tolist()
+    ends = {"low": patches[26:30, 0], "high": patches[2:6, 0]}
+    return dict(zip(PATCHES, seen, strict=True)) | {
+        k: float(np.median(v)) for k, v in ends.items()
+    }
 
 
 @pytest.mark.render
@@ -286,6 +315,8 @@ def test_the_sun_warms_a_wall_by_its_colour_and_what_is_over_it(
     # Judgement: 0.3 K, well past what the render's grain moves a median.
     assert kelvin["dark"] > kelvin["pale"] + 0.3
     assert kelvin["shaded"] < kelvin["pale"] - 0.3
+    assert kelvin["low"] == pytest.approx(kelvin["pale"], abs=0.1)
+    assert kelvin["high"] == pytest.approx(kelvin["pale"], abs=0.1)
     assert kelvin["glazed"] < kelvin["pale"] - 0.3
 
 
@@ -311,3 +342,31 @@ def test_a_rolled_view_keeps_what_its_leaning_side_takes_in() -> None:
     beside = np.array([20.0, 0.0, 0.0])
     assert rigs.boxes_framed(level, feet - beside, tops + beside).all()
     assert rigs.boxes_framed(rolled, feet, tops).sum() == 1
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_house_any_camera_sees_is_whole() -> None:
+    scenario = variant()
+    ahead = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)[0]
+    astern = ahead._replace(matrix=Matrix.Rotation(math.pi, 4, "Z") @ ahead.matrix)
+    town = [Footprint(HOUSE + np.array([0.0, 200.0]), 0.0, -2.0, 6.0, "house")]
+    alone, both = (
+        buildings.add_buildings(
+            "town", town, "nordic", None, np.random.default_rng(3), views
+        ).data
+        for views in ([ahead], [ahead, astern])
+    )
+    assert len(both.vertices) == len(alone.vertices) > 5 * 4
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_fisheye_frames_what_stands_beside_it() -> None:
+    scenario = variant()
+    view = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)[0]
+    camera = view.mount.camera
+    lens = camera.lens.model_copy(update={"fisheye": (0.0, 0.0, 0.0, 0.0)})
+    wide = camera.model_copy(update={"lens": lens})
+    fisheye = view._replace(mount=view.mount._replace(camera=wide))
+    abeam = np.array([[200.0, 0.0, 0.0]]), np.array([[210.0, 10.0, 9.0]])
+    assert not rigs.boxes_framed(view, *abeam).any()
+    assert rigs.boxes_framed(fisheye, *abeam).all()

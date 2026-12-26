@@ -117,11 +117,17 @@ class Faces:
             self.add([(*p, za), (*q, za), (*s, zb), (*t, zb)], part, rgb)
 
     def box(
-        self, plan: np.ndarray, z0: float, z1: float, rgb: Rgb, top: Rgb | None = None
+        self,
+        plan: np.ndarray,
+        z0: float,
+        z1: float,
+        rgb: Rgb,
+        top: Rgb | None = None,
+        cap: Part = Part.TRIM,
     ) -> None:
         """A closed box on `plan`, (N, 2)."""
         self.band((plan, z0), (plan, z1), Part.TRIM, rgb)
-        self.add([(*p, z1) for p in plan], Part.TRIM, top or rgb)
+        self.add([(*p, z1) for p in plan], cap, top or rgb)
 
 
 class Manner(NamedTuple):
@@ -249,6 +255,7 @@ def area_m2(outline: np.ndarray) -> float:
 
 def tidied(outline: np.ndarray) -> np.ndarray:
     """`outline` without the corners that hardly turn or crowd each other."""
+    outline = outline[np.hypot(*(np.roll(outline, -1, 0) - outline).T) > 0.0]
     while len(outline) > 4:
         before = outline - np.roll(outline, 1, 0)
         after = np.roll(outline, -1, 0) - outline
@@ -337,7 +344,8 @@ def grow(
     top = footprint.ground_m + footprint.height_m
     if footprint.kind in ("tower", "pier"):
         pier = footprint.kind == "pier"
-        faces.box(outline, foot, top, _pick(rng, (PLANK if pier else STONE,)))
+        rgb = _pick(rng, (PLANK if pier else STONE,))
+        faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
@@ -715,7 +723,8 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     belfry_m = top_m + 1.5 * side
     at = box.middle
     if design.oblong:
-        at = box.middle - box.along * (box.long_m - side) / 2
+        # Judgement: 30 cm proud of the end wall.
+        at = box.middle - box.along * ((box.long_m - side) / 2 + 0.3)
         design = replace(design, outline=box.plan())
         _nave(faces, design)
     else:

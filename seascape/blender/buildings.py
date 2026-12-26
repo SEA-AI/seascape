@@ -19,7 +19,7 @@ from seascape.blender.blend import (
     vector,
 )
 from seascape.blender.heat import Heat, emission, reflecting
-from seascape.blender.land_heat import open_sky, ranged
+from seascape.blender.land_heat import ranged
 from seascape.blender.rigs import View, boxes_framed
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import Faces, Footprint, Part, Style, block, grow
@@ -106,9 +106,9 @@ def _seen(footprints: Sequence[Footprint], views: Sequence[View]) -> np.ndarray:
     high = np.array(
         [(*f.outline_m.max(0), f.ground_m + f.height_m) for f in footprints]
     )
-    # Judgement: balconies and eaves stand out no more than this, nor a roof up.
-    low -= np.array([2.0, 2.0, 0.0])
-    high += np.array([2.0, 2.0, 10.0])
+    # Judgement: no balcony, eaves or spire stands out more.
+    low -= np.array([8.0, 8.0, 0.0])
+    high += np.array([8.0, 8.0, 32.0])
     seen = [boxes_framed(view, low, high) for view in views]
     return np.any(seen, axis=0)
 
@@ -305,8 +305,6 @@ def _radiating(
     """The skin in LWIR. A face absorbs what it doesn't reflect in EO, so a pale wall
     runs cooler than a dark one.
 
-    Eaves and balconies hide the sky about the sun, and the sun with it.
-
     Judgement: the visible reflectance stands for the whole sun's.
     """
     sheet = part in (Part.ROOF, Part.DECK)
@@ -317,8 +315,7 @@ def _radiating(
     absorbed = 1.0 - pale * (1.0 - dirt * 0.6)
     share = clamped(tree, (absorbed - low) / (high - low))
     normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
-    sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
-    lit = 1.0 if sheet else open_sky(tree, sunward, SHADE_M)
+    lit = 1.0 if sheet else _lit(tree, heat)
     glow = ranged(tree, zone, heat, f"building_{part.name}", normal, lit, share)
     skin = reflecting(tree, glow, zone.emissivity, None)
     if window is None:
@@ -331,3 +328,14 @@ def _radiating(
     stands_open = window.room.op("LESS_THAN", OPEN_SHARE)
     pane = mix_shader(tree, stands_open.socket, pane, room.outputs["Emission"])
     return mix_shader(tree, window.pane.socket, skin, pane)
+
+
+def _lit(tree: bpy.types.NodeTree, heat: Heat) -> Num:
+    """1 where a wall sees the sun, 0 in the shadow of the eaves or a balcony."""
+    ray = {
+        "Position": tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"],
+        "Direction": combine(tree, *(heat.sun or (0.0, 0.0, 1.0))),
+        "Length": SHADE_M,
+    }
+    hit = node(tree, "ShaderNodeRaycast", ray).outputs["Is Hit"]
+    return 1.0 - Num(tree, hit)
