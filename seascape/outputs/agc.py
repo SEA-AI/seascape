@@ -97,9 +97,10 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
         setting.linear_fraction / hist.size
         + (1 - setting.linear_fraction) * hist / hist.sum()
     )
-    # Numerics: the gain that fills 255 once the steepest bins sit at the cap: at
-    # each breakpoint the m steepest are clipped, and the fill is linear in between.
-    # A bin the frame lacks has no slope to clip, and would make the fill 0 * inf.
+    # The gain that fills 255 once the steepest bins sit at the cap: at each
+    # breakpoint the m steepest are clipped, and the fill is linear in between. A bin
+    # the frame lacks has no slope to clip, and would make the fill 0 * inf:
+    # test_without_a_linear_share_two_temperatures_take_two_greys.
     steepest = np.sort(slope[slope > 0])[::-1]
     gains = setting.max_gain / steepest
     filled = setting.max_gain * np.arange(1, steepest.size + 1) + gains * (
@@ -107,8 +108,8 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     )
     gain = np.interp(255, np.r_[0, filled], np.r_[0, gains])
     slope = np.minimum(gain * slope, setting.max_gain)
-    # Numerics: levels sit at the bins' edges, half a count below their first, so the
-    # end bins keep the slope `_grey` reads.
+    # Levels sit at the bins' edges, half a count below their first, so the end bins
+    # keep the slope `_grey` reads: test_detail_shows_on_a_background_of_one_temperature.
     level = 127.5 + np.r_[0, np.cumsum(slope)] - slope.sum() / 2
     level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
     edges = (low + np.arange(level.size)) * BIN_COUNTS - 0.5

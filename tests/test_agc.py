@@ -29,8 +29,8 @@ def linear() -> agc.Agc:
 
 def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> None:
     """Catches a gamma encode, which puts 0.5 at 0.74."""
-    # Tolerance: half of a 14-bit count, 0.17 grey, can round the middle down.
     grey = linear()(column(270.0, 285.0, 300.0)).ravel().astype(int)
+    # Judgement: one grey, as half of a 14-bit count, 0.17, can round the middle down.
     assert grey == pytest.approx([0, 128, 255], abs=1)
 
 
@@ -49,7 +49,7 @@ def test_a_frame_of_one_temperature_is_mid_grey_bent_by_ace(setting: Agc) -> Non
         mid = setting.detail_headroom + (255 - 2 * setting.detail_headroom) / 255 * mid
     mid = round(mid)
     grey = agc.Agc(setting)(column(290.0, 290.0)).ravel().astype(int)
-    # Tolerance: half of a 14-bit count at the steepest gain, 1.2 greys, less rounding.
+    # Judgement: one grey, as half of a 14-bit count at the steepest gain is 1.2.
     assert grey == pytest.approx([mid, mid], abs=1)
 
 
@@ -180,8 +180,8 @@ def test_noise_on_a_uniform_frame_gains_at_most_the_cap(setting: Agc) -> None:
     grey = agc.Agc(setting)(t_k)
     dde = max(setting.dde, 1.0) if setting.information_based else 1.0
     assert abs(grey.mean() - 128) < 5
-    # Judgement: a 14-bit count is 0.04 K, as in `Agc.max_gain`.
-    assert grey.std() < 1.05 * dde * setting.max_gain * t_k.std() / 0.04
+    noise_14bit_counts = t_k.std() / 0.04
+    assert grey.std() < 1.05 * dde * setting.max_gain * noise_14bit_counts
 
 
 def test_detail_shows_on_a_background_of_one_temperature() -> None:

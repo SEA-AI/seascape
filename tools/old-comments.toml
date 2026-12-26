@@ -50,7 +50,7 @@
 "seascape/model.py" = 1
 "seascape/motion.py" = 9
 "seascape/outputs/__init__.py" = 1
-"seascape/outputs/agc.py" = 6
+"seascape/outputs/agc.py" = 4
 "seascape/outputs/brand/__init__.py" = 1
 "seascape/outputs/calibration.py" = 3
 "seascape/outputs/canvas.py" = 1
@@ -103,7 +103,7 @@
 "tests/gerstner.py" = 7
 "tests/jobs.py" = 1
 "tests/test_aerosol.py" = 2
-"tests/test_agc.py" = 4
+"tests/test_agc.py" = 3
 "tests/test_assets.py" = 1
 "tests/test_blend.py" = 1
 "tests/test_brand.py" = 1
