@@ -16,6 +16,7 @@ from seascape.blender.blend import (
     mix_shader,
     node,
     separate,
+    spread,
     vector,
 )
 from seascape.blender.heat import Heat, emission, reflecting
@@ -28,10 +29,13 @@ WALLS: dict[Style, thermal.Zone] = {
     "british": thermal.BRICK,
     "nordic": thermal.TIMBER,
 }
-RGB, GLAZED, SHOPS, BAYS = "rgb", "glazed", "shops", "bays"
-# Judgement: how dirty each part gets at most.
-GRIME = {Part.WALL: 0.4, Part.TRIM: 0.25, Part.ROOF: 0.7, Part.DECK: 0.7}
-SOOT = (0.42, 0.38, 0.33)
+RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
+# Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
+# damp walls and on old roofs.
+SOOT = (0.4, 0.36, 0.3)
+BARE = (0.24, 0.22, 0.19)
+ALGAE = (0.12, 0.115, 0.085)
+MOSS = (0.1, 0.1, 0.06)
 # Judgement: a balcony or eaves further than this shades no wall.
 SHADE_M = 4.0
 # Judgement: twice the most a pane's unit normal shifts per axis, so no two mirror one
@@ -42,7 +46,8 @@ OPEN_SHARE = 0.015
 
 
 class _Window(NamedTuple):
-    """Where on its wall a point falls, as masks; draws from 0 to 1 of its bay, and of
+    """Where on its wall a point falls, as masks, in storeys `above` the floor and in
+    metres `below_m` the top; draws from 0 to 1 of its bay, and of
     its house; and its pane's normal.
     """
 
@@ -51,6 +56,8 @@ class _Window(NamedTuple):
     blind: Num
     reveal: Num
     drip: Num
+    above: Num
+    below_m: Num
     cloth: Num
     room: Num
     house: Num
@@ -130,10 +137,11 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     for key, values in ((RGB, colours), (GLAZED, looks[:, [0, 1, 3]])):
         made = mesh.attributes.new(key, "FLOAT_VECTOR", "FACE")
         made.data.foreach_set("vector", values.ravel())
-    shops = mesh.attributes.new(SHOPS, "FLOAT", "FACE")
-    shops.data.foreach_set("value", looks[:, 2])
+    for key, values in ((SHOPS, looks[:, 2]), (WEAR, np.array(faces.wear, "f4"))):
+        made = mesh.attributes.new(key, "FLOAT", "FACE")
+        made.data.foreach_set("value", values)
     made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "POINT")
-    made.data.foreach_set("vector", np.c_[bays, np.zeros(len(bays), "f4")].ravel())
+    made.data.foreach_set("vector", bays.ravel())
     mesh.update(calc_edges=True)
     return mesh
 
@@ -144,36 +152,66 @@ def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Materi
     tree.nodes.clear()
     rgb = attribute(tree, RGB).outputs["Color"]
     window = _window(tree) if part is Part.WALL else None
-    dirt = _dirt(tree, part)
-    if window is not None:
-        dirt = (dirt + window.drip * 0.3).op("MINIMUM", 1.0)
+    colour = _aged(tree, part, rgb, window)
     if heat is None:
-        skin = _painted(tree, rgb, dirt, window)
+        skin = _painted(tree, colour, window)
     else:
-        skin = _radiating(tree, part, wall, rgb, dirt, window, heat)
+        skin = _radiating(tree, part, wall, colour, window, heat)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 
 
-def _dirt(tree: bpy.types.NodeTree, part: Part) -> Num:
-    """How dirty a point is, 0 to 1. Rain draws dirt down a wall, so its noise is fine
-    across and long down.
+def _aged(
+    tree: bpy.types.NodeTree,
+    part: Part,
+    rgb: bpy.types.NodeSocket,
+    window: _Window | None,
+) -> bpy.types.NodeSocket:
+    """The colour that weather leaves of `rgb`, on some buildings more than on others.
+    Rain draws dirt down a wall, so its noise is fine across and long down.
+
+    Judgement: every share and size here is set by hand to what tells an old harbour
+    front from a new one some hundreds of metres off.
     """
+    worn = Num(tree, attribute(tree, WEAR).outputs["Factor"])
     at = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    faded = _noise(tree, at, 0.12)
+    tone = 1.0 - faded * worn * 0.5
+    colour = vector(tree, "SCALE", rgb, tone)
+    blotches = _noise(tree, at, 0.45)
     if part in (Part.ROOF, Part.DECK):
-        return _noise(tree, at, 0.25) * GRIME[part]
+        colour = _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
+        grown = _over(tree, _noise(tree, at, 0.3), 1.0 - worn * 0.55)
+        return _mixed(tree, grown * 0.8, colour, MOSS)
     x, y, z = separate(tree, at)
-    streaks = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.07).socket), 0.9)
-    patches = _noise(tree, at, 0.06)
-    dirt = streaks * 0.7 + patches * 0.6 - 0.35
-    return Num(tree, clamped(tree, dirt)) * GRIME[part]
+    runs = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.08).socket), 0.6)
+    if window is None:
+        return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
+    peeled = _over(tree, blotches, 1.0 - worn * worn * 0.45)
+    colour = _mixed(tree, peeled * 0.85, colour, BARE)
+    under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
+    dirt = runs * runs * (under_eaves * 0.7 + 0.7) + window.drip
+    dirt = Num(tree, clamped(tree, dirt * worn * 1.2))
+    colour = _mixed(tree, dirt, colour, _sooty(tree, rgb))
+    damp = _over(tree, blotches - window.above * 1.4, 0.0) * worn * 0.9
+    return _mixed(tree, damp, colour, ALGAE)
+
+
+def _sooty(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
+    return vector(tree, "MULTIPLY", rgb, SOOT)
+
+
+def _over(tree: bpy.types.NodeTree, x: Num, edge: Operand) -> Num:
+    """0 up to `edge`, and 1 from a soft step past it."""
+    return Num(tree, clamped(tree, (x - edge) * 6.0))
 
 
 def _noise(tree: bpy.types.NodeTree, at: bpy.types.NodeSocket, per_m: float) -> Num:
+    """Even from 0 to 1."""
     made = node(
         tree, "ShaderNodeTexNoise", {"Vector": at, "Scale": per_m, "Detail": 3.0}
     )
-    return Num(tree, made.outputs["Factor"])
+    return Num(tree, spread(tree, made.outputs["Factor"]))
 
 
 def _draws(tree: bpy.types.NodeTree, *seeds: Num) -> bpy.types.NodeSocket:
@@ -194,7 +232,7 @@ def _window(tree: bpy.types.NodeTree) -> _Window:
     set by hand to the frames and blinds of a common sash or casement.
     """
     bay = attribute(tree, BAYS).outputs["Vector"]
-    u, v, _ = (Num(tree, s) for s in separate(tree, bay))
+    u, v, below_m = (Num(tree, s) for s in separate(tree, bay))
     glazed = separate(tree, attribute(tree, GLAZED).outputs["Vector"])
     wide, tall, house = (Num(tree, s) for s in glazed)
     shops = Num(tree, attribute(tree, SHOPS).outputs["Factor"])
@@ -228,6 +266,8 @@ def _window(tree: bpy.types.NodeTree) -> _Window:
         blind=blind,
         reveal=((head - up) * 7.0).op("MINIMUM", 1.0).op("MAXIMUM", 0.3),
         drip=drip * (1.0 - under * 3.0) * has_any,
+        above=v,
+        below_m=below_m,
         cloth=second,
         room=third,
         house=house,
@@ -263,14 +303,12 @@ def _mixed(
 
 def _painted(
     tree: bpy.types.NodeTree,
-    rgb: bpy.types.NodeSocket,
-    dirt: Num,
+    colour: bpy.types.NodeSocket,
     window: _Window | None,
 ) -> bpy.types.NodeSocket:
     """The skin in EO: matte, but for the panes, which show a dim room, a curtain or a
     blind behind what they mirror.
     """
-    colour = _mixed(tree, dirt, rgb, vector(tree, "MULTIPLY", rgb, SOOT))
     if window is None:
         return node(tree, "ShaderNodeBsdfDiffuse", {"Color": colour}).outputs["BSDF"]
     # Judgement: white frames on most houses, dark on the rest.
@@ -297,8 +335,7 @@ def _radiating(
     tree: bpy.types.NodeTree,
     part: Part,
     wall: thermal.Zone,
-    rgb: bpy.types.NodeSocket,
-    dirt: Num,
+    colour: bpy.types.NodeSocket,
     window: _Window | None,
     heat: Heat,
 ) -> bpy.types.NodeSocket:
@@ -311,9 +348,8 @@ def _radiating(
     zone = thermal.ZONES["deck"] if sheet else wall
     low, high = thermal.PAINT_ABSORPTANCE
     zone = replace(zone, absorptance_range=(low, high))
-    pale = Num(tree, node(tree, "ShaderNodeRGBToBW", {"Color": rgb}).outputs["Val"])
-    absorbed = 1.0 - pale * (1.0 - dirt * 0.6)
-    share = clamped(tree, (absorbed - low) / (high - low))
+    pale = Num(tree, node(tree, "ShaderNodeRGBToBW", {"Color": colour}).outputs["Val"])
+    share = clamped(tree, (1.0 - pale - low) / (high - low))
     normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
     lit = 1.0 if sheet else _lit(tree, heat)
     glow = ranged(tree, zone, heat, f"building_{part.name}", normal, lit, share)

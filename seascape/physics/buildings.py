@@ -77,15 +77,19 @@ BLANK = Facade()
 class Faces:
     """Faces side by side, each with corners of its own, anticlockwise from outside.
 
-    `bays` holds each corner's place on its wall, in windows along and storeys up.
+    `bays` holds each corner's place on its wall, in windows along and storeys up, and
+    how many metres under the wall's top it is. `wear` holds how shabby each face is,
+    from 0 to 1: `worn` as it was added.
     """
 
     corners: list[Sequence[float]] = field(default_factory=list)
-    bays: list[tuple[float, float]] = field(default_factory=list)
+    bays: list[tuple[float, float, float]] = field(default_factory=list)
     sizes: list[int] = field(default_factory=list)
     parts: list[Part] = field(default_factory=list)
     colours: list[Rgb] = field(default_factory=list)
     facades: list[Facade] = field(default_factory=list)
+    wear: list[float] = field(default_factory=list)
+    worn: float = 0.0
 
     def add(
         self,
@@ -97,7 +101,12 @@ class Faces:
     ) -> None:
         """One face, `rgb` its linear visible reflectance."""
         self.corners.extend(corners)
-        self.bays.extend(bays or [(0.0, 0.0)] * len(corners))
+        top_m = max(corner[2] for corner in corners)
+        for (u, v), corner in zip(
+            bays or [(0.0, 0.0)] * len(corners), corners, strict=True
+        ):
+            self.bays.append((u, v, top_m - corner[2]))
+        self.wear.append(self.worn)
         self.sizes.append(len(corners))
         self.parts.append(part)
         self.colours.append(rgb)
@@ -243,8 +252,14 @@ class _Design:
 
     @property
     def oblong(self) -> bool:
-        """Whether one ridge can span it. Judgement: from four fifths of its box."""
-        return area_m2(self.outline) > 0.8 * self.box.long_m * self.box.short_m
+        """Whether one ridge can span it: its box, near full, hardly leaves it."""
+        # Judgement: from four fifths full.
+        if area_m2(self.outline) < 0.8 * self.box.long_m * self.box.short_m:
+            return False
+        ring = (self.outline - self.outline[0]).astype(np.float32)
+        corners = (self.box.plan() - self.outline[0]).tolist()
+        # Judgement: a boat that keeps clear of the outline still clears this.
+        return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in corners)
 
 
 def area_m2(outline: np.ndarray) -> float:
@@ -334,7 +349,9 @@ def block(faces: Faces, footprint: Footprint) -> None:
 def grow(
     faces: Faces, footprint: Footprint, style: Style, rng: np.random.Generator
 ) -> None:
-    """Adds a building to `faces`, whole."""
+    """Adds a building to `faces`, whole, and as shabby as it happens to be."""
+    # Judgement: no building by the sea looks new.
+    faces.worn = rng.spawn(1)[0].uniform(0.2, 1.0)
     outline = tidied(np.asarray(footprint.outline_m, dtype=float))
     if len(outline) < 3 or abs(area_m2(outline)) < 1.0:
         return

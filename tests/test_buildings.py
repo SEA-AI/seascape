@@ -28,6 +28,7 @@ HOUSE = np.array([[0, 0], [12, 0], [12, 9], [0, 9]], float)
 TERRACE = np.array([[0, 0], [60, 0], [60, 30], [0, 30]], float)
 SHED = np.array([[0, 0], [40, 0], [40, 18], [0, 18]], float)
 NARROW = np.array([[0, 0], [9, 0], [9, 5.5], [0, 5.5]], float)
+NOTCHED = np.array([[0, 0], [14, 0], [14, 7], [9, 7], [9, 12], [0, 12]], float)
 L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
@@ -55,6 +56,7 @@ SHAPES = [
     pytest.param(HOUSE, "house", 6.0, id="house"),
     pytest.param(L_SHAPE, "block", 9.0, id="L"),
     pytest.param(L_SHAPE * 0.3, "house", 6.0, id="small-L"),
+    pytest.param(NOTCHED, "house", 6.0, id="notched"),
     pytest.param(TERRACE, "block", 30.0, id="tall"),
     pytest.param(SHED, "shed", 8.0, id="shed"),
     pytest.param(SHED, "church", 9.0, id="church"),
@@ -257,11 +259,11 @@ PATCHES = ("pale", "dark", "shaded", "glazed")
 PATCH_PX = 32
 
 
-def _patches() -> Faces:
+def _patches(worn: float) -> Faces:
     """A closed block, its front of four walls 4 m square facing -Y: one pale, one dark,
     a pale one under a slab, and a pale one that is nearly all window.
     """
-    faces = Faces()
+    faces = Faces(worn=worn)
     looks = ((PALE, BLANK), (DARK, BLANK), (PALE, BLANK), (PALE, Facade(0.9, 0.9)))
     for i, (rgb, facade) in enumerate(looks):
         x = 4.0 * i
@@ -284,8 +286,9 @@ def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
     """
     bpy.ops.wm.read_factory_settings(use_empty=True)
     behind = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
-    warm = heat.surroundings(variant(sky=behind)) if request.param == "ir" else None
-    buildings.raised("town", _patches(), "british", warm)
+    band, worn = request.param
+    warm = heat.surroundings(variant(sky=behind)) if band == "ir" else None
+    buildings.raised("town", _patches(worn), "british", warm)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.world = bpy.data.worlds.new("sky")
@@ -307,7 +310,7 @@ def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
 
 
 @pytest.mark.render
-@pytest.mark.parametrize("patch", ["ir"], indirect=True)
+@pytest.mark.parametrize("patch", [("ir", 0.0)], indirect=True)
 def test_the_sun_warms_a_wall_by_its_colour_and_what_is_over_it(
     patch: dict[str, float],
 ) -> None:
@@ -321,7 +324,7 @@ def test_the_sun_warms_a_wall_by_its_colour_and_what_is_over_it(
 
 
 @pytest.mark.render
-@pytest.mark.parametrize("patch", ["eo"], indirect=True)
+@pytest.mark.parametrize("patch", [("eo", 0.0)], indirect=True)
 def test_a_window_looks_darker_than_its_wall(patch: dict[str, float]) -> None:
     assert patch["dark"] < patch["pale"] / 3
     assert patch["glazed"] < patch["pale"] / 2
@@ -342,6 +345,19 @@ def test_a_rolled_view_keeps_what_its_leaning_side_takes_in() -> None:
     beside = np.array([20.0, 0.0, 0.0])
     assert rigs.boxes_framed(level, feet - beside, tops + beside).all()
     assert rigs.boxes_framed(rolled, feet, tops).sum() == 1
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("eo", 1.0)], indirect=True)
+def test_a_shabby_wall_is_stained(patch: dict[str, float]) -> None:
+    # Judgement: a fresh one is at 0.66.
+    assert patch["pale"] < 0.6
+
+
+def test_each_building_is_as_shabby_as_its_own_draw() -> None:
+    wear = [set(_grown(HOUSE, "house", 6.0, seed).wear) for seed in SEEDS]
+    assert all(len(w) == 1 for w in wear)
+    assert np.ptp([w.pop() for w in wear]) > 0.5
 
 
 @pytest.mark.usefixtures("empty_blend")
