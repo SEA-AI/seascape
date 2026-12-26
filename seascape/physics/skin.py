@@ -53,8 +53,8 @@ MIN_STRESS_N_M2 = 0.002
 # COARE 3.6 (coare36vnWarm_et.py, https://github.com/NOAA-PSL/COARE-algorithm):
 # `max_pwp`, the deepest it lets a warm layer grow.
 MAX_DEPTH_M = 19.0
-# The ICAO standard atmosphere's sea-level pressure (Doc 7488, ICAO 1993), with dry
-# air's gas constant, for the air's density.
+# ISO 2533:1975, the standard atmosphere: sea-level pressure and dry air's gas constant,
+# for the air's density.
 SEA_LEVEL_PA = 101325.0
 DRY_AIR_J_KG_K = 287.05
 

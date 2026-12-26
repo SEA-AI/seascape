@@ -28,7 +28,6 @@ def test_published_values_have_not_drifted() -> None:
     # Cox & Munk 1954: RMS slope of a clean sea at 7 m/s at 12.5 m, off sun glitter.
     slope = waves.cox_munk_slope(u10_for(7.0, waves.COX_MUNK_WIND_HEIGHT_M))
     assert slope == pytest.approx(0.197, abs=5e-4)
-    # By hand: surveying's rule of thumb for the horizon, 3.86 sqrt(h_m) km at k = 0.13.
     rule_m = 3.86e3 * math.sqrt(51.8)
     assert earth.horizon_m(51.8, 0.13) == pytest.approx(rule_m, rel=0.01)
     # Elfouhaily et al. 1997: a fully developed sea at 7 m/s peaks at

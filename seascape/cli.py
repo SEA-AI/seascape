@@ -343,8 +343,9 @@ def build(
     with _blender_log(path.with_suffix(".log")):
         scene.build(built, band)
         sea.keep_foam(path.resolve())
-        # https://docs.blender.org/api/current/bpy.ops.wm.html: a relative_remap would
-        # rewrite the foam's paths, which are already relative to the .blend's folder.
+        # https://docs.blender.org/api/current/bpy.ops.wm.html remaps relative paths
+        # unless told not to, and the foam's are already relative to the .blend's
+        # folder.
         bpy.ops.wm.save_as_mainfile(filepath=str(path.resolve()), relative_remap=False)
     mounts = built.mounts
     bands = ", ".join(sorted({mount.camera.band for mount in mounts}))

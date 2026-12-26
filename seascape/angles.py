@@ -8,8 +8,7 @@ from typing import overload
 import numpy as np
 import numpy.typing as npt
 
-# https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html has +X right, +Y down, +Z
-# ahead; this turns a +X right, +Y ahead, +Z up frame's axes to it.
+# By hand: from +X right, +Y ahead, +Z up to OpenCV's +X right, +Y down, +Z ahead.
 TO_CV = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 
 

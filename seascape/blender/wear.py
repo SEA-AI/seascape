@@ -27,7 +27,6 @@ from seascape.physics.thermal import ZONE_NAMES, ZoneName
 
 UV = "wear_uv"
 CREVICE = "wear_crevice"
-# Judgement: the format's version, raised by 1 to rebake every cached crevice image.
 CREVICE_FORMAT = 1
 # Judgement: a crevice is what lies within 0.6 m of other surfaces.
 CREVICE_M = 0.6
@@ -267,7 +266,6 @@ def _texels(mesh: bpy.types.Mesh, uv: np.ndarray) -> int:
     ab, ac = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
     covered = float(np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]).sum()) / 2
     side = np.sqrt(area_m2 / max(covered, 1e-12)) / TEXEL_M
-    # Judgement: one image, capped at 8192 px; past that, the texel grows.
     return int(np.clip(np.ceil(side), 16, 8192))
 
 
@@ -484,9 +482,7 @@ def mark(root: bpy.types.Object, amount: float, rng: np.random.Generator) -> Non
 # Judgement: linear albedo of each layer, from photographs of worn hulls.
 GRIME = (0.045, 0.038, 0.030, 1.0)
 RUST = (0.20, 0.065, 0.022, 1.0)
-# Judgement: algae on a ship's boot top.
 STAIN_STEEL = (0.06, 0.07, 0.035, 1.0)
-# Judgement: a yacht's tannin, oil and algae.
 STAIN = (0.22, 0.14, 0.05, 1.0)
 SOOT = (0.015, 0.014, 0.013, 1.0)
 # Judgement: abraded paint and stress-whitened plastic.

@@ -34,8 +34,6 @@ REFERENCES = (
     "sailing_tl_640.png",
     "sailing_tr_640.png",
 )
-# Judgement: the high-pass box, and the rows either side of the horizon its step is
-# taken over.
 BOX_PX, STEP_ROWS = 9, 5
 THIRDS = ("far", "mid", "near")
 

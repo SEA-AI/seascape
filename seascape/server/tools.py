@@ -31,9 +31,7 @@ from seascape.server.jobs import (
 
 # Judgement: each image costs the client tokens.
 PREVIEWS = 8
-# Judgement: a client may end a tool call after a minute.
 WAIT_S = 45.0
-# Judgement: often enough to keep a client's idle timeout from ending the wait.
 PROGRESS_S = 5.0
 # Judgement: far more and longer than a scenario's overrides.
 MAX_OVERRIDES = 50

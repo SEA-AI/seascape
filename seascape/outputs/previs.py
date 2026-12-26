@@ -213,7 +213,7 @@ def hud_lines(
     Returns:
         The time, the heading and speed, and how much objects are grown.
     """
-    # The international knot is exactly 1852 m an hour (Monaco 1929).
+    # https://en.wikipedia.org/wiki/Nautical_mile: exactly 1852 m since 1929.
     mps_per_kn = 1852.0 / 3600.0
     heading_deg = round(math.degrees(heading_rad)) % 360
     grew = "" if most is None else f"objects up to \N{MULTIPLICATION SIGN}{most:.0f}"

@@ -38,8 +38,8 @@ HAZE_NEAR_M = 0.1
 # Judgement: 2048 texels round the horizon.
 THERMAL_SKY_PX = 2048
 
-# IAU 2015 Resolution B3's nominal solar radius, at 1 au: the sun's mean semi-diameter
-# is 16 arcminutes.
+# IAU 2015 Resolution B3's solar radius, 6.957e8 m, at 1 au: a semi-diameter of 16
+# arcminutes.
 SUN_DIAMETER_DEG = 32.0 / 60.0
 
 
@@ -77,8 +77,6 @@ def add_world(sky: Sky, band: Band) -> bpy.types.World:
     clear = _clear_eo(tree, sky, world, ray)
     disc = vector(tree, "SUBTRACT", node.outputs["Color"], clear)
     kept = value(tree, "fog_sun", sky.sun_transmittance)
-    # Judgement: `aerosol.sun_transmittance`, as the sun moves, with a floor that keeps
-    # the beam's depth finite with the sun on the horizon.
     drive(
         kept,
         "default_value",

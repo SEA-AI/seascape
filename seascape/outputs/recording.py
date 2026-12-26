@@ -1,7 +1,8 @@
 """A render's videos laid out as a rig model's recording, for tools that replay them.
 
 Imports no Blender: everything comes from the files a render and `seascape video`
-wrote.
+wrote. A recording's IMU pitch counts nose down, its roll and yaw as `attitude_deg`'s;
+no change of basis gives that mix.
 """
 
 import csv
@@ -55,14 +56,10 @@ COLUMNS = [
 # Nominal pitches, not a datasheet's, for a camera with no pitch set.
 PIXEL_SIZE_MM = {"eo": 0.00345, "ir": 0.012}
 _VIDEO = TypeAdapter(Video)
-# By hand, Oceanus's `proc_ptu_mode`: 3 is collision avoidance while a ptu turns, 1 is
-# manual, as a replay reads a recording without the column.
 MANUAL_MODE, COLAV_MODE = 1, 3
 # https://www.ros.org/reps/rep-0103.html: roll, pitch and yaw signs in FLU against
 # `attitude_deg`'s: pitch counts nose down, yaw to port.
 FLU_SIGNS = (1.0, -1.0, -1.0)
-# By hand: the recording's IMU pitch counts nose down, its roll and yaw as
-# `attitude_deg`'s; no change of basis gives that mix.
 IMU_PITCH_SIGN = -1.0
 
 

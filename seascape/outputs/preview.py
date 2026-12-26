@@ -17,7 +17,6 @@ MARK_SHARE = 0.03
 MARK_OPACITY = 0.7
 # SEA.AI's Brand Book 2026, clear space: the cursor icon's share of the mark's width.
 CURSOR_SHARE = 0.179
-# Judgement: a luma below 128 takes the white mark.
 DARK = 128
 
 

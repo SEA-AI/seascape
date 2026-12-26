@@ -411,8 +411,8 @@ class Farm(Model):
     )
     rows: int = Field(default=1, gt=0, description="How many rows.")
     columns: int = Field(default=1, gt=0, description="Turbines in a row.")
-    # Horns Rev (2002) stands 560 m apart both ways, 7 rotor diameters (Vattenfall,
-    # "Horns Rev").
+    # https://powerplants.vattenfall.com/en/horns-rev: Horns Rev 1 stands 560 m apart, 7
+    # rotor diameters of 80 m.
     spacing_d: tuple[float, float] = Field(
         default=(7.0, 7.0),
         description="Along a row, then between rows, in rotor diameters.",

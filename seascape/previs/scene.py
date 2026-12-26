@@ -53,8 +53,6 @@ FOOTPRINT_M = 0.1
 # Heights above the flat sea that stack the flat layers: fans, their edges, then
 # rings. Judgement: far enough apart for the chase camera's depth buffer.
 FAN_Z, EDGE_Z, RING_Z = 0.1, 0.15, 0.2
-# Judgement: a line's shape key widens it by 10 m at value 1; `_widening` caps the
-# value.
 WIDTH_UNIT_M = 10.0
 # Judgement: points round a circle, smooth at any size it is drawn.
 RING_STEPS = 256

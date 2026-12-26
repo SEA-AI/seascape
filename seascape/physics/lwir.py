@@ -82,7 +82,7 @@ HAZE: Haze = "maritime"
 # tables and the curves integrate one band.
 BAND_M = (8.0e-6, 14.0e-6)
 
-# SI defining constants in SI units (BIPM, SI Brochure 2019).
+# https://bipm.org/measurement-units/si-defining-constants, in SI units.
 PLANCK_H = 6.62607015e-34
 LIGHT_C = 2.99792458e8
 BOLTZMANN_K = 1.380649e-23
@@ -180,7 +180,6 @@ def fresnel_emissivity(
     return 1.0 - 0.5 * (np.abs(r_s) ** 2 + np.abs(r_p) ** 2)
 
 
-# Judgement: a degree apart, which the lookup curves interpolate between.
 CURVE_ANGLES = 91
 # Judgement: a square number, as `_facets` lays it on a grid.
 FACET_SAMPLES = 4096
@@ -365,7 +364,6 @@ class Sky:
 _SIN_GRID = np.linspace(-1.0, 1.0, 8193)
 
 
-# Judgement: wavelength samples of the trapezoid sum over the band.
 _BAND_LAM = np.linspace(*BAND_M, 512)
 
 
@@ -377,9 +375,6 @@ def band_radiance(t_k: float) -> float:
     return float(np.trapezoid(planck(_BAND_LAM, t_k), _BAND_LAM))
 
 
-# Judgement: the nodes `brightness_temperature` interpolates between, by hand from 0 K,
-# which emits nothing, to past a running uptake, `thermal.Environment.t_exhaust_k`.
-# np.interp clamps past the ends.
 _TB_GRID = np.linspace(0.0, 650.0, 3329)
 with np.errstate(over="ignore"):
     _TB_RADIANCE = np.array([0.0, *(band_radiance(t) for t in _TB_GRID[1:])])
@@ -511,7 +506,6 @@ def cloud_window_deficit_w_m2(
         t_air_k: Surface air temperature.
         atmosphere: The model atmosphere whose tables are read.
     """
-    # Judgement: a degree each over 0 to 90, for the quadrature below.
     edges = np.linspace(0.0, math.pi / 2, 91)
     elev = (edges[:-1] + edges[1:]) / 2
     deficit = band_radiance(t_air_k) - cloudy_sky_radiance(

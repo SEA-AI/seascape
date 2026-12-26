@@ -205,7 +205,6 @@ def chain(
     """
     xy = tree.nodes.new("ShaderNodeSeparateXYZ")
     tree.links.new(pixel, xy.inputs["Vector"])
-    # By hand, RGGB from the bottom-left pixel; no phase changes a statistic.
     odd_x, odd_y = (
         Num(tree, xy.outputs[axis]).op("FLOORED_MODULO", 2.0) for axis in "XY"
     )

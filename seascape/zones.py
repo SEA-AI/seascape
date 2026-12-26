@@ -42,15 +42,9 @@ TILE = (400, 300)
 COLUMNS = 4
 CAPTION_H = 22
 TITLE_H = 48
-# Judgement: Workbench draws in half floats. A software rasteriser's rounding read 1023
-# back as 1022; base-256 digits sit where a half float steps by 1/8, clear of it.
 DIGIT = 256
-# Judgement: the pixels of the full view a part needs for a mark on an overview, and an
-# island for a sheet of its own.
 MIN_MARK_PX = 1500
-# Judgement: a part covering less of a tile than this is marked beside itself.
 SMALL_TILE_PX = 2000
-# Judgement: the UV texels an island needs for a mark on the atlas.
 MIN_ATLAS_PX = 150
 ATLAS_PX = 1024
 

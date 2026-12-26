@@ -17,7 +17,6 @@ import numpy as np
 
 type K = tuple[float, float, float, float]
 
-# Judgement: the most pixels the Blender polynomial may miss the model by.
 FIT_TOLERANCE_PX = 1.0
 
 

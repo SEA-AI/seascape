@@ -21,16 +21,13 @@ LOCAL_HOSTS = ("localhost:*", "127.0.0.1:*", "[::1]:*")
 class Settings(BaseSettings):
     """The scenarios served, who may reach them, and what a job may ask of this host."""
 
-    # https://docs.pydantic.dev/latest/concepts/pydantic_settings/: Compose passes a
-    # variable set empty in .env as "". nan would pass every comparison and turn a limit
-    # off.
     model_config = SettingsConfigDict(
         env_prefix="SEASCAPE_",
         env_ignore_empty=True,
         allow_inf_nan=False,
         frozen=True,
-        # https://docs.pydantic.dev/latest/api/config/: an error otherwise echoes the
-        # rejected input, a secret among them.
+        # https://pydantic.dev/docs/validation/latest/api/pydantic/config/: an error
+        # otherwise shows the rejected input, a secret among them.
         hide_input_in_errors=True,
     )
 

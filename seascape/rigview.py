@@ -25,9 +25,7 @@ VIEWS = (
     workbench.Aim("astern", 150.0, 20.0),
 )
 TILE = (800, 600)
-# Judgement: a frustum's length, as a share of the hull's diagonal.
 REACH = 0.15
-# Judgement: a frustum's edge, as a share of its length.
 WIRE = 1 / 30
 FONT_PX = 18
 LINE_PX = FONT_PX + 4

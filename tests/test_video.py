@@ -14,8 +14,6 @@ from seascape.render import video
 
 HEADROOM = Agc().detail_headroom
 
-# By hand: cv2 decodes as BT.601 whatever the bt709 tag says, so saturated colours shift
-# and greys don't.
 GREYS = [(0, 0, 0), (64, 64, 64), (200, 200, 200), (255, 255, 255), (230, 220, 200)]
 
 

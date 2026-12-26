@@ -557,8 +557,6 @@ def _wakes(hulls: int) -> tuple[Wake, ...]:
 CROWD = 64
 
 
-# By hand, the heaviest sky at 1.2 km: a photo, whose clouds the IR sea reflects, in
-# mist, whose haze takes off the photo's sun disc.
 MISTED_PHOTO = {"hdri": "rocky_ridge", "visibility_km": 1.2}
 
 

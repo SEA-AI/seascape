@@ -118,8 +118,8 @@ class Sea(Model):
         description="Fraction of the sea under slicks, gathered in windrows. None in "
         "calm air, where slick and clean water are one.",
     )
-    # Judgement: the sea curves at R / (1 - k), and 0.13 is the usual survey value for
-    # average air (0.13-0.16).
+    # Hirt et al. 2010, https://doi.org/10.1029/2010JD014067: Gauss's coefficient, the
+    # standard in surveying. The sea curves at R / (1 - k).
     refraction_k: float = Field(
         default=0.13,
         ge=0.0,

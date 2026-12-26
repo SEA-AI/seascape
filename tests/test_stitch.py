@@ -9,8 +9,6 @@ from seascape import angles
 from seascape.outputs import stitch
 from seascape.outputs.calibration import CameraCalibration
 
-# By hand: Oceanus's cameras take -fx and -fy, OpenCV's frame half a turn about the
-# axis.
 HALF_TURN = np.diag([-1.0, -1.0, 1.0])
 
 

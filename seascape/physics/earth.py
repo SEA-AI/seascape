@@ -8,7 +8,8 @@ import numpy as np
 # Standard gravity is 9.80665 (3rd CGPM, 1901); the wave models quote 9.81.
 GRAVITY_MS2 = 9.81
 
-# Mean radius, IUGG (Moritz 2000, Geodetic Reference System 1980).
+# https://iag.dgfi.tum.de/media/archives/HB2000/part4/grs80_corr.htm: the mean radius
+# R1.
 EARTH_RADIUS_M = 6_371_000.0
 
 

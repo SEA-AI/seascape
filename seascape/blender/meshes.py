@@ -241,7 +241,6 @@ def top_per_station(
     return rows
 
 
-# Judgement: the cache's version, raised by 1 to orphan every cache already written.
 _CACHE_FORMAT = 3
 
 

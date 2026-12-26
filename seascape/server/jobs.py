@@ -44,13 +44,12 @@ SWEEP_S = 3600.0
 # https://platform.claude.com/docs/en/build-with-claude/vision
 PREVIEW_PX = 1568
 SHEET = "montage.jpg"
-# By hand: `warnings.catch_warnings` swaps interpreter-wide state, so 1 load at a time.
 LOADING = 1
 log = logging.getLogger("uvicorn.error")
 
 
-# Judgement: the most a pixel takes on disk. exr: RGBA float32; EO png: RGBA 8-bit; LWIR
-# png: 16-bit grey. A jpg's size follows the content, so its bound is a guess.
+# The most a pixel takes on disk. exr: RGBA float32; EO png: RGBA 8-bit; LWIR png:
+# 16-bit grey. Judgement: a jpg's, whose size follows the content.
 BYTES_PER_PX: dict[tuple[Band, ImageFormat], float] = {
     ("eo", "exr"): 16.0,
     ("ir", "exr"): 16.0,
@@ -196,7 +195,8 @@ def _tried(
     path: Path, lines: list[str], variants: int, settings: Settings
 ) -> tuple[list[Scenario], float, list[str], dict[str, Any]]:
     """`_checked`, and what the scenario warned of while loading, so the client hears
-    of what it ignored. Other threads' warnings inside the window are swallowed.
+    of what it ignored. Loads run one at a time, as `warnings.catch_warnings` swaps
+    interpreter-wide state.
     """
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

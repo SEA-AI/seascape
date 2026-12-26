@@ -16,12 +16,8 @@ from seascape.outputs.labels import Labels
 
 TILE = (480, 270)
 COLUMNS = 4
-# Judgement: buoys, debris and turbines through a long lens, as a ship sees them.
 HFOV_DEG = {"hull": 45.0, "buoy": 10.0, "debris": 10.0, "turbine": 10.0}
-# Judgement: a hull or debris spans this much of the tile's width, anything else's
-# freeboard this much of its height.
 FILL = 0.7
-# Judgement: three-quarter on, bow towards the camera's left.
 HEADING_DEG = 210.0
 
 
