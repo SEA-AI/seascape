@@ -26,7 +26,7 @@ Each piece earns its place, lands where its decision lives, and the whole reads 
 
 Only a documented constraint justifies an odd shape: an `AGENTS.md` trap, a Blender limit or a measured cost. That the codebase does it elsewhere is never a reason; it is a second finding.
 
-A limitation found gets a real attempt at the fix first; the repo often holds the data that removes the need for a workaround. If it does not fit the change, fix it in its own change or open an issue, so it survives the session. Mark a kept limitation in code with `Limitation:` and the condition that removes it.
+A limitation found gets a real attempt at the fix first; the repo often holds the data that removes the need for a workaround. If it does not fit the change, fix it in its own change or open an issue, so it survives the session. Mark a kept limitation in code with `Limitation:` and a link to the issue that removes it.
 
 ## The map
 
