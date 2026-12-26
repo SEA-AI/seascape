@@ -127,7 +127,9 @@ def _hills(
     far = chart.far
     middles_m = far.middles_m
     p_chart = np.stack(np.meshgrid(middles_m, middles_m, indexing="ij"), axis=-1)
-    outside = np.abs(p_chart).max(axis=-1) > chart.half_m
+    # A cell further in, or its slope up from the seabed shows as a strip of water:
+    # test_no_water_parts_the_square_from_the_land_around_it.
+    outside = np.abs(p_chart).max(axis=-1) > chart.half_m - far.cell_m
     dry_m = np.maximum(far.ground_m, coasts.SHORE_M)
     up_m = np.where(far.sea | ~outside, -terrain.SEABED_M, dry_m)
     wooded = far.cover == coasts.TREES
