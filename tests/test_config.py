@@ -1039,6 +1039,8 @@ def test_weights_set_over_an_inherited_choice_weigh_it() -> None:
         ("ir.lens.f_number = 1.0", "an ir camera"),
         ("eo.microbolometer.netd_k = 0.05", "an eo camera"),
         ("ir.microbolometer.f_number = 1.0", "pitch_um"),
+        ("ir.microbolometer = { filter_keep = 0.2, filter_hz = 60.0 }", "lag_tau_s"),
+        ("ir.microbolometer = { filter_keep = 0.2, lag_tau_s = 0.01 }", "filter_hz"),
         ("eo.lens.f_number = 5.6", "pitch_um"),
         ("eo.sensor.dark_noise_e = 3.0", "full_well_e"),
         ("eo.processing.sharpen = 1.0", "need a sensor"),

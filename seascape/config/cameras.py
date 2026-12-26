@@ -102,6 +102,19 @@ class Microbolometer(Model):
         description="Time constant of the pixel's lag, which smears a turning camera's "
         "picture: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
     )
+    filter_keep: float = Field(
+        default=0.0,
+        ge=0.0,
+        lt=1.0,
+        description="Share of its last output the camera's frame-to-frame filter keeps "
+        "in the next, at filter_hz. It adds to the smear of lag_tau_s. The noise is "
+        "given as filtered: see noise_tau_s.",
+    )
+    filter_hz: float | None = Field(
+        default=None,
+        gt=0.0,
+        description="The rate the camera's filter runs at, its own frame rate.",
+    )
     row_readout_s: float = Field(
         default=0.0,
         ge=0.0,
@@ -325,6 +338,8 @@ class Camera(Model):
         ):
             raise ValueError("an eo camera takes no microbolometer or agc")
         bolometer = self.microbolometer
+        if bolometer.filter_keep and not (bolometer.filter_hz and bolometer.lag_tau_s):
+            raise ValueError("filter_keep needs a filter_hz and a lag_tau_s")
         if (
             bolometer.lag_tau_s or bolometer.row_readout_s
         ) and self.lens.fisheye is not None:

@@ -6,10 +6,12 @@ width_px = 640
 height_px = 480
 
 [microbolometer]
-# Measured on recordings of one on a pan-tilt unit at 10 to 30 deg/s, 2025: the smear
-# grows with the rate as an exponential lag of 20 ms. It includes any filter
-# the camera runs and the recordings' H.264.
-lag_tau_s = 0.020
+# Measured on 258 recorded frames of one on a pan-tilt unit at 10 to 30 deg/s, 2025: a
+# lag of 10 ms and a filter near 60 Hz that keeps 20 % of its last output. The OEM
+# module runs at 60 Hz (EVIDIR alpha OEM modules datasheet).
+lag_tau_s = 0.010
+filter_keep = 0.2
+filter_hz = 60.0
 # Measured on the same recordings: the lean grows with the rate as 29.7 us a row, 28.1
 # to 31.5 at 95 %.
 row_readout_s = 30e-6
