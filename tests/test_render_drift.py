@@ -146,6 +146,7 @@ def sea_of(scenario: Scenario) -> tuple[np.ndarray, np.ndarray]:
     built = scene.build(scenario, "ir")
     sc = bpy.context.scene
     sc.camera = _camera(built, scenario, "ir")
+    sc.cycles.samples = 16
 
     def near_sea(name: str) -> np.ndarray:
         frame = shoot((320, 256), name)
