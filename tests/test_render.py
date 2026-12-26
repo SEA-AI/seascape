@@ -446,7 +446,7 @@ def test_a_sun_s_strength_is_irradiance_in_the_world_s_radiance(
     assert blend.read(tmp_path / "frame.exr")[..., :3] == pytest.approx(1.0, rel=1e-3)
 
 
-MESH = sea.mesh([], 300.0)
+MESH = sea.mesh([], 300.0, "eo")
 UNSEEN = sea.Seen(MESH)
 
 
