@@ -35,6 +35,7 @@ Real footage can't put a vessel at exactly 7 NM, hold the visibility constant, o
 git clone https://github.com/SEA-AI/seascape.git
 cd seascape
 uv sync
+uvx pre-commit install  # once, before your first commit
 ```
 
 Blender ships as a Python package, so there is nothing else to install. On Linux aarch64, where PyPI has no `bpy`, `uv sync` installs it from [SEA-AI/bpy-linux-aarch64](https://github.com/SEA-AI/bpy-linux-aarch64).

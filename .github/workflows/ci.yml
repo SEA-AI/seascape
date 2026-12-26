@@ -14,9 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  # No check reads an image, or a file only Codecov, pre-commit, the image build or
-  # Release Please reads. Lint formats the code in every Markdown file, skills
-  # included; the tests read the docs' Markdown but not the agents' skills.
+  # No test reads an image, the agents' skills, or a file only Codecov, pre-commit, the
+  # image build or Release Please reads.
   changes:
     name: Changes
     if: github.event_name == 'pull_request'
@@ -24,7 +23,6 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      lint: ${{ steps.filter.outputs.lint }}
       tests: ${{ steps.filter.outputs.tests }}
     steps:
       - uses: dorny/paths-filter@v4
@@ -32,19 +30,6 @@ jobs:
         with:
           predicate-quantifier: every
           filters: |
-            lint:
-              - '**'
-              - '!**/*.jpg'
-              - '!**/*.png'
-              - '!codecov.yml'
-              - '!.pre-commit-config.yaml'
-              - '!Dockerfile'
-              - '!.dockerignore'
-              - '!compose*.yaml'
-              - '!.github/workflows/image.yml'
-              - '!.github/workflows/release.yml'
-              - '!release-please-config.json'
-              - '!.release-please-manifest.json'
             tests:
               - '**'
               - '!**/*.jpg'
@@ -62,13 +47,12 @@ jobs:
 
   lint:
     name: Lint
-    needs: changes
-    if: ${{ !failure() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.lint == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # Full version because setup-uv publishes no major tag past v7; dependabot
       # moves it. Every other action here floats on its major.
@@ -77,12 +61,19 @@ jobs:
           enable-cache: true
 
       - run: uv sync --locked
-      - run: uvx ruff check .
-      - run: uvx ruff format --check .
-      - run: uvx tombi format --check
-      - run: uvx ty check
-      - run: uvx --from import-linter lint-imports
-      - run: git ls-files -z '*.py' | xargs -0 uv run python tools/comments.py
+      - run: uvx pre-commit run --all-files --show-diff-on-failure
+
+      # A file added in one commit and removed in a later one stays in the history, and
+      # the hook reads only staged additions, so each commit is staged again.
+      - if: github.event_name == 'pull_request'
+        run: |
+          commits=$(git rev-list --no-merges HEAD^1..HEAD^2)
+          for commit in $commits; do
+            git checkout --quiet --force "$commit"
+            git reset --quiet --soft "$commit^"
+            echo "$commit"
+            uvx pre-commit run check-added-large-files
+          done
 
   tests:
     name: Tests (${{ matrix.shard }})

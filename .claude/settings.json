@@ -7,6 +7,10 @@
             "type": "command",
             "command": "uv sync --frozen --quiet",
             "timeout": 600
+          },
+          {
+            "type": "command",
+            "command": "uvx pre-commit install"
           }
         ]
       }
