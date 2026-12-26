@@ -47,7 +47,7 @@ import numpy.typing as npt
 from seascape.physics import solar
 from seascape.physics.atmosphere import ATMOSPHERE, Atmosphere
 from seascape.physics.lwir import cloud_window_deficit_w_m2
-from seascape.physics.waves.spectrum import VON_KARMAN
+from seascape.physics.waves.spectrum import VON_KARMAN, wind_at_m
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -171,6 +171,24 @@ def _daily_u_w_m2k(k_w_mk: float, rho_kg_m3: float, c_p_j_kgk: float) -> float:
 # Granite at 300 K, and soil (Incropera & DeWitt, Table A.3).
 _U_ROCK_W_M2K = _daily_u_w_m2k(2.79, 2630.0, 775.0)
 _U_SOIL_W_M2K = _daily_u_w_m2k(0.52, 2050.0, 1840.0)
+
+
+def sheltered_wind_m_s(wind_m_s: float) -> float:
+    """What the open sea's wind, 10 m up, is among houses or trees, 4 m up.
+
+    The wind about 60 m up is the same over both, and falls from there by each surface's
+    log law (Stepek & Wijnant, KNMI, 2011, after Wieringa). A suburb's or a wood's
+    roughness length is 1 m, by Davenport's classes in the WMO's Guide to Instruments,
+    WMO-No. 8. Judgement: 4 m, about a house's ridge, for all that stands there.
+    """
+    return wind_at_m(wind_m_s, 60.0) * math.log(4.0 / 1.0) / math.log(60.0 / 1.0)
+
+
+# How far the air swings from a day's coldest to its warmest on a Baltic shore:
+# Stockholm, WMO 02485, means over 1991-2020 of the daily maximum, 11.3 C, and minimum,
+# 5.0 C. The sun's noon height there averages the equinox's, 90 deg less the latitude.
+_AIR_RANGE_K = 11.3 - 5.0
+_AIR_RANGE_SUN_SIN = math.cos(math.radians(59.3))
 
 
 @dataclass(frozen=True)
@@ -383,14 +401,14 @@ class Environment:
                 raise ValueError(f"{name} {getattr(self, name)} outside [0, 1]")
 
     def interior_k(self, interior: Interior) -> float:
-        """The temperature behind a face backed by `interior`."""
+        """The temperature behind a face backed by `interior`; the ground's is
+        `_ground_k`'s.
+        """
         return {
             "none": self.t_air_k,
             "cabin": self.t_cabin_k,
             "engine_room": self.t_engine_room_k,
             "exhaust": self.t_exhaust_k,
-            # Judgement: a day's mean, about the air's.
-            "ground": self.t_air_k,
         }[interior]
 
     def stopped(self, off_s: float) -> "Environment":
@@ -536,10 +554,9 @@ def lit_temperature_k(
     """
     sun_cos = np.asarray(sun_cos, dtype=np.float64)
     up = np.asarray(normal_up, dtype=np.float64)
-    t_interior = env.interior_k(zone.interior)
     shape = np.broadcast_shapes(sun_cos.shape, up.shape)
     if math.isinf(zone.u_w_m2k):
-        return np.full(shape, t_interior)
+        return np.full(shape, env.interior_k(zone.interior))
 
     sky_view = 0.5 * (1.0 + up)
     beam = direct_beam_w_m2(env.sun_elevation_rad)
@@ -553,6 +570,22 @@ def lit_temperature_k(
     diffuse = _DIFFUSE_FRACTION * passed + through_cloud * scattered
     solar = beam * (direct * sun_cos + diffuse * sky_view)
 
+    absorbed = zone.absorptance * solar + zone.emissivity * _longwave_w_m2(env, up)
+    h = float(wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k))
+    t_interior = (
+        _ground_k(zone, env, solar, up)
+        if zone.interior == "ground"
+        else env.interior_k(zone.interior)
+    )
+    g = h + zone.u_w_m2k
+    t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
+    return np.broadcast_to(
+        balance_temperature_k(absorbed, zone.emissivity, g, t_ref), shape
+    ).copy()
+
+
+def _longwave_w_m2(env: Environment, normal_up: FloatArray) -> FloatArray:
+    """What reaches a facet from the sky and the sea."""
     sky = sky_longwave_w_m2(
         env.t_air_k,
         env.cloud_fraction,
@@ -564,15 +597,28 @@ def lit_temperature_k(
         SEA_EMISSIVITY * STEFAN_BOLTZMANN_W_M2K4 * env.t_sea_k**4
         + (1.0 - SEA_EMISSIVITY) * sky
     )
-    longwave = sky_view * sky + (1.0 - sky_view) * sea
+    return 0.5 * ((1.0 + normal_up) * sky + (1.0 - normal_up) * sea)
 
-    absorbed = zone.absorptance * solar + zone.emissivity * longwave
-    h = float(wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k))
-    g = h + zone.u_w_m2k
-    t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
-    return np.broadcast_to(
-        balance_temperature_k(absorbed, zone.emissivity, g, t_ref), shape
-    ).copy()
+
+def _ground_k(
+    zone: Zone, env: Environment, solar_w_m2: FloatArray, normal_up: FloatArray
+) -> FloatArray:
+    """The ground under a facet's daily swing: over a day it gives back what it takes,
+    so it lies at the balance of the day's mean, colder than the day where the sun never
+    reaches.
+
+    Judgement: `env` and `solar_w_m2` are the day's peak. A half sine of sun over 12 h
+    averages 1 / pi of it, and the air's mean lies half its range below, a range that
+    grows as the sine of the sun's elevation. With the sun down or unknown, `env` is the
+    mean.
+    """
+    up_sun = max(math.sin(env.sun_elevation_rad or 0.0), 0.0)
+    range_k = _AIR_RANGE_K * up_sun / _AIR_RANGE_SUN_SIN
+    day = replace(env, t_air_k=env.t_air_k - 0.5 * range_k)
+    absorbed = zone.absorptance * solar_w_m2 / math.pi
+    absorbed = absorbed + zone.emissivity * _longwave_w_m2(day, normal_up)
+    h = wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k)
+    return balance_temperature_k(absorbed, zone.emissivity, h, day.t_air_k)
 
 
 def _through_cloud(env: Environment) -> float:
