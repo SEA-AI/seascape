@@ -37,9 +37,8 @@ HAZE_NEAR_M = 0.1
 
 THERMAL_SKY_PX = 2048
 
-# Judgement: a texel of 0.09 degrees, a sixth of the sun's disc. Cycles would map a
-# photo at its own size, 33 Mpx at 8K, again for every image. The map only picks where
-# light samples go, so a coarser one can add grain but no bias.
+# Judgement: a texel of 0.09 degrees, a sixth of the sun's disc. At 2048 land renders
+# about 10 % grainier; at a photo's own 8K Cycles spends a second an image on the map.
 LIGHT_MAP_PX = 4096
 
 # IAU 2015 Resolution B3's solar radius, 6.957e8 m, at 1 au: a semi-diameter of 16
