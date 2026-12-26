@@ -956,8 +956,8 @@ def test_a_tree_is_about_as_warm_as_its_neighbours(tmp_path: Path) -> None:
         _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=across_m)
         seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
         scatter.append(np.median(seen, axis=(0, 2)).std())
-    # Measured: 0.29, or 0.20 with nothing of a tree's own. Judgement: with no stands the
-    # two would scatter alike.
+    # Measured: 0.29, or 0.20 with nothing of a tree's own. Judgement: with no stands
+    # the two would scatter alike.
     assert 0.25 * scatter[1] < scatter[0] < 0.6 * scatter[1]
 
 
