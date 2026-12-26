@@ -40,7 +40,7 @@ from seascape.config import (
     load,
     substream,
 )
-from seascape.outputs import agc, labels
+from seascape.outputs import agc, labels, microbolometer
 from seascape.outputs.calibration import Calibration, CameraCalibration
 from seascape.physics import lwir, thermal, waves
 from seascape.physics.wakes import Wake
@@ -83,7 +83,7 @@ def exr_of(
 
 IDEAL = (
     Camera(band="ir", hfov_deg=24.0, width_px=4, height_px=4),
-    substream(0, "microbolometer"),
+    microbolometer.Noise(Microbolometer(), substream(0, "microbolometer"), 1.0),
 )
 
 
@@ -906,6 +906,29 @@ def test_a_sequence_writes_each_camera_a_folder_of_frames(tmp_path: Path) -> Non
         assert left == sorted(left, reverse=True), mount.name
         assert left[0] > left[-1], mount.name
     assert not list(tmp_path.rglob("*.exr"))
+
+
+@pytest.mark.render
+def test_a_sequence_carries_its_noise_from_frame_to_frame(tmp_path: Path) -> None:
+    """Differences between neighbouring pixels leave the noise and little scene."""
+    bolometer = {"netd_k": 2.0, "noise_tau_s": 0.5}
+    scenario = variant(
+        OPEN_SEA,
+        cameras={"ir": {"width_px": 80, "height_px": 64, "microbolometer": bolometer}},
+        outputs={
+            "duration_s": 1.0,
+            "fps": 2,
+            "bands": ["ir"],
+            "format": "png",
+            "samples": {"ir": 2},
+        },
+    )
+
+    render.render(scenario, tmp_path)
+
+    frames = [agc.kelvin(path) for path in sorted(tmp_path.rglob("*.png"))]
+    first, second = (np.diff(np.asarray(t_k), axis=1).ravel() for t_k in frames)
+    assert np.corrcoef(first, second)[0, 1] == pytest.approx(math.exp(-1), abs=0.1)
 
 
 @pytest.mark.render
