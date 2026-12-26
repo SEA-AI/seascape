@@ -512,12 +512,14 @@ def test_houses_stand_apart_on_low_dry_ground(village: SimpleNamespace) -> None:
 
 @pytest.mark.parametrize("kind", ["trees", "bushes", "boulders"])
 def test_a_yard_stays_clear(village: SimpleNamespace, kind: str) -> None:
+    """The yard's edge falls somewhere within a cell of the grid."""
     roots = np.array(village.planted[kind])
     clear_m = [np.linalg.norm(roots - at, axis=1).min() for at in village.at[:, :2]]
     assert min(clear_m) > terrain.YARD_M - terrain.CELL_M
 
 
 def test_a_house_on_a_slope_neither_floats_nor_sinks(village: SimpleNamespace) -> None:
+    """A corner reaches just past the cell its floor is levelled on."""
     foot_m, floor_m = village.over_m.T
     assert foot_m.min() > 0.0
     assert floor_m.min() > -houses.SILL_M

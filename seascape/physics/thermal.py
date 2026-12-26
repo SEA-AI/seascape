@@ -20,7 +20,7 @@ Suppression of Modern Naval Ships", ASNE 21st Century Combatant Technology Sympo
 
 Emissivities and solar absorptances, where not cited otherwise: the compilation of total
 normal emissivities in Neutrium, "Total Normal Emissivities of Selected Materials"
-(https://neutrium.net/heat-transfer/total-normal-emissivities-of-selected-materials/),
+(https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/),
 after Hottel's tables as carried by the heat-transfer handbooks it lists. A row's name
 is given beside each number taken from it.
 
@@ -96,7 +96,7 @@ _DIFFUSE_FRACTION = 0.1
 _SWINBANK_W_M2K6 = 5.31e-13
 
 # Water, typical, 0-100 C: 0.95-0.963. The sea seen below a facet's horizon.
-# https://neutrium.net/heat-transfer/total-normal-emissivities-of-selected-materials/
+# https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
 SEA_EMISSIVITY = 0.96
 
 # ISO 6946 Annex A: interior surface resistance for horizontal heat flow, within 30
@@ -135,7 +135,7 @@ _MACHINERY_WALL_M = 0.01
 # gives none in its abstract.
 _PAINT_EMISSIVITY = 0.94
 # White paint, 20 C: alpha 0.14; black paint 0.97.
-# https://neutrium.net/heat-transfer/total-normal-emissivities-of-selected-materials/
+# https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
 PAINT_ABSORPTANCE = (0.14, 0.97)
 # Judgement: no measured navy grey absorptance is sourced. Between the
 # compilation's white and black, so the default stays within what is verified.
@@ -259,7 +259,7 @@ ZONES: dict[ZoneName, Zone] = {
     "glass": Zone(0.837, (0.1, 0.5), 0.15, "cabin", _U_PANE_W_M2K),
     # Stainless steel, typical dull, 20 C: eps 0.21, alpha 0.50; polished alpha 0.37.
     # Rails, stanchions, fittings.
-    # https://neutrium.net/heat-transfer/total-normal-emissivities-of-selected-materials/
+    # https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
     "bare_metal": Zone(0.21, (0.37, 0.50), 0.50, "none", 0.0),
     # Rubber, soft, grey, rough, 25 C: 0.859; hard glossy 0.945 (Neutrium
     # compilation). Fenders and inflatable tubes. Judgement: absorptance grey to black,
