@@ -106,6 +106,17 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     return np.interp(np.arange(COUNTS), edges, level)
 
 
+def _level(curve: np.ndarray) -> float:
+    """The count a curve maps to mid-grey."""
+    return float(np.searchsorted(curve, 127.5))
+
+
+def _slide(curve: np.ndarray, by: float) -> np.ndarray:
+    """A curve moved up by `by` counts."""
+    at = np.arange(COUNTS)
+    return np.interp(at - by, at, curve)
+
+
 def _grey(frame: Layers, curve: np.ndarray, setting: Flir) -> np.ndarray:
     """The background takes the curve, squeezed inside the detail headroom; detail
     goes on top at the curve's slope there, times DDE.
@@ -126,12 +137,21 @@ class _Flir:
     def __init__(self, setting: Flir, step_s: float) -> None:
         self._setting = setting
         self._keep = math.exp(-step_s / setting.tau_s)
+        self._reach = (setting.level_rate_k_s or math.inf) * CENTIKELVIN * step_s
+        self._level = 0.0
         self._curve: np.ndarray | None = None
 
     def __call__(self, frames: Sequence[np.ndarray]) -> list[np.ndarray]:
         split = [_layers(t_k, self._setting) for t_k in frames]
         curve = _transfer(split, self._setting)
-        if self._curve is not None:
+        level = _level(curve)
+        if self._curve is None:
+            self._level = level
+        else:
+            off = level - self._level
+            self._level += min(max(off, -self._reach), self._reach)
+            if self._level != level:
+                curve = _slide(curve, self._level - level)
             curve = self._keep * self._curve + (1 - self._keep) * curve
         self._curve = curve
         return [_grey(frame, curve, self._setting) for frame in split]

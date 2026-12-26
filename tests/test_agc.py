@@ -238,6 +238,23 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     assert tone(after).tolist() == agc.Agc(setting)(after).tolist()
 
 
+@pytest.mark.parametrize("step_k", [6.0, -6.0])
+def test_the_curve_slides_no_faster_than_its_level_rate(step_k: float) -> None:
+    """The whole scene warms or cools at once. The curve reaches it at a steady rate,
+    so the grey is off by the same amount less after each second.
+    """
+    setting = Agc(level_rate_k_s=2.0, tau_s=1e-3, information_based=False)
+    scene = np.linspace(280.0, 300.0, 200)[:, None] * np.ones((1, 4))
+    tone = agc.Agc(setting, 0.1)
+    start = tone(scene)[100, 0]
+    greys = [int(tone(scene + step_k)[100, 0]) for _ in range(40)]
+    off = np.abs(np.array(greys, dtype=float) - start)
+    assert off[0] > 50
+    # By hand: a third of the way is left after 2 s, none after 3 s.
+    assert off[19] == pytest.approx(off[0] * 2.0 / 5.8, abs=3.0)
+    assert off[30:].max() <= 1
+
+
 def test_clahe_gives_each_tile_its_own_curve() -> None:
     """290 K is the hottest of the tiles at the bottom left and the coldest of those at
     the top right. One curve over the frame would give it one grey.

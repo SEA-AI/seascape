@@ -200,6 +200,12 @@ class Agc(Model):
         gt=0.0,
         description="How fast the curve follows the frame.",
     )
+    level_rate_k_s: float | None = Field(
+        default=None,
+        gt=0.0,
+        description="The fastest the curve may slide along the temperatures, so a "
+        "hot target entering darkens the rest slowly; unset, only tau_s holds it.",
+    )
     # Judgement: FLIR's SigmaR, which it gives no unit, in centikelvin.
     smoothing: float = Field(
         default=1250.0,

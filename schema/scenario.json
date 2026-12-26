@@ -162,6 +162,35 @@
             }
           ]
         },
+        "level_rate_k_s": {
+          "title": "Level Rate K S",
+          "description": "The fastest the curve may slide along the temperatures, so a hot target entering darkens the rest slowly; unset, only tau_s holds it.",
+          "default": null,
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "smoothing": {
           "title": "Smoothing",
           "description": "Information-based only: the edge-preserving filter's range sigma, in centikelvin; a step well past it stays background rather than detail.",
