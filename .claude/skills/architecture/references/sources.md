@@ -24,7 +24,7 @@
 - A fix that adds a layer, flag or wrapper is suspect, and Blender, the standard library and installed packages come first: `AGENTS.md`'s "Blender does anything it can do. Code is a liability."
 - Every physical number cites a source: `AGENTS.md`'s conventions.
 - An odd shape is justified only by a documented constraint; precedent in the codebase is never a reason.
-- `Limitation:` with the condition that removes it.
+- `Limitation:` with a link to the issue that removes it.
 - The findings table, shared by every reviewer.
 
 ## Judgement
