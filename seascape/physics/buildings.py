@@ -77,7 +77,8 @@ BLANK = Facade()
 class Faces:
     """Faces side by side, each with corners of its own, anticlockwise from outside.
 
-    `bays` holds each corner's place on its wall, in windows along and storeys up, and
+    `bays` holds each corner's place on its wall, in windows along and storeys up from
+    the floor, and
     how many metres under the wall's top it is. `wear` holds how shabby each face is,
     from 0 to 1: `worn` as it was added.
     """
@@ -257,9 +258,10 @@ class _Design:
         if area_m2(self.outline) < 0.8 * self.box.long_m * self.box.short_m:
             return False
         ring = (self.outline - self.outline[0]).astype(np.float32)
-        corners = (self.box.plan() - self.outline[0]).tolist()
+        corners = self.box.plan() - self.outline[0]
+        along = np.linspace(corners, np.roll(corners, -1, 0), 9).reshape(-1, 2)
         # Judgement: a boat that keeps clear of the outline still clears this.
-        return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in corners)
+        return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
 
 
 def area_m2(outline: np.ndarray) -> float:
@@ -342,6 +344,7 @@ def block(faces: Faces, footprint: Footprint) -> None:
     """Adds a building as its walls and a flat top, enough to cast a shadow and a
     reflection.
     """
+    faces.worn = 0.0
     top = footprint.ground_m + footprint.height_m
     faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
 
@@ -472,12 +475,14 @@ def _walls(
     levels = max(1, round((high_m - low_m) / design.storey_m))
     storey_m = (high_m - low_m) / levels
     v = (below - low_m) / storey_m
+    first_storey = 0 if low_m == design.floor_m else design.levels
     for i, (a, b) in enumerate(zip(outline, np.roll(outline, -1, 0), strict=True)):
         long_m = math.dist(a, b)
         n = max(1, round(long_m / design.bay_m)) if long_m > WINDOWED_M else 0
         first = 64.0 * i
         corners = [(*a, below), (*b, below), (*b, high_m), (*a, high_m)]
-        bays = [(first, v), (first + n, v), (first + n, levels), (first, levels)]
+        low, high = first_storey + v, first_storey + levels
+        bays = [(first, low), (first + n, low), (first + n, high), (first, high)]
         faces.add(corners, Part.WALL, design.wall, bays, facade)
 
 
@@ -537,7 +542,8 @@ def _gable(faces: Faces, design: _Design, wall: np.ndarray, ridge_m: float) -> N
     low, high = top_m + 0.1, top_m + 1.9
     corners = [(*left, low), (*right, low), (*right, high), (*left, high)]
     loft = Facade(width=0.42, height=0.72, seed=design.facade.seed)
-    bays = [(0.0, 0.0), (n, 0.0), (n, 1.0), (0.0, 1.0)]
+    low, high = design.levels, design.levels + 1
+    bays = [(0.0, low), (n, low), (n, high), (0.0, high)]
     faces.add(corners, Part.WALL, design.wall, bays, loft)
 
 
@@ -571,7 +577,8 @@ def _dormers(
         plan = [front - half, front + half, back + half, back - half]
         top = low + tall_m
         corners = [(*plan[0], low), (*plan[1], low), (*plan[1], top), (*plan[0], top)]
-        bays = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        up, over = design.levels, design.levels + 1
+        bays = [(0.0, up), (1.0, up), (1.0, over), (0.0, over)]
         faces.add(corners, Part.WALL, design.wall, bays, pane)
         right = [(*plan[1], low), (*plan[2], top), (*plan[1], top)]
         left = [(*plan[0], low), (*plan[0], top), (*plan[3], top)]

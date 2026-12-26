@@ -29,6 +29,9 @@ TERRACE = np.array([[0, 0], [60, 0], [60, 30], [0, 30]], float)
 SHED = np.array([[0, 0], [40, 0], [40, 18], [0, 18]], float)
 NARROW = np.array([[0, 0], [9, 0], [9, 5.5], [0, 5.5]], float)
 NOTCHED = np.array([[0, 0], [14, 0], [14, 7], [9, 7], [9, 12], [0, 12]], float)
+COURT = np.array(
+    [[0, 0], [24, 0], [24, 14], [15, 14], [15, 9], [9, 9], [9, 14], [0, 14]], float
+)
 L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
@@ -57,6 +60,7 @@ SHAPES = [
     pytest.param(L_SHAPE, "block", 9.0, id="L"),
     pytest.param(L_SHAPE * 0.3, "house", 6.0, id="small-L"),
     pytest.param(NOTCHED, "house", 6.0, id="notched"),
+    pytest.param(COURT, "house", 6.0, id="court"),
     pytest.param(TERRACE, "block", 30.0, id="tall"),
     pytest.param(SHED, "shed", 8.0, id="shed"),
     pytest.param(SHED, "church", 9.0, id="church"),
@@ -326,6 +330,8 @@ def test_the_sun_warms_a_wall_by_its_colour_and_what_is_over_it(
 @pytest.mark.render
 @pytest.mark.parametrize("patch", [("eo", 0.0)], indirect=True)
 def test_a_window_looks_darker_than_its_wall(patch: dict[str, float]) -> None:
+    # By hand: fresh paint keeps its reflectance under a sky of 1.
+    assert patch["pale"] == pytest.approx(PALE[0], abs=0.03)
     assert patch["dark"] < patch["pale"] / 3
     assert patch["glazed"] < patch["pale"] / 2
 
@@ -350,8 +356,34 @@ def test_a_rolled_view_keeps_what_its_leaning_side_takes_in() -> None:
 @pytest.mark.render
 @pytest.mark.parametrize("patch", [("eo", 1.0)], indirect=True)
 def test_a_shabby_wall_is_stained(patch: dict[str, float]) -> None:
-    # Judgement: a fresh one is at 0.66.
-    assert patch["pale"] < 0.6
+    assert patch["pale"] < PALE[0] - 0.1
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("ir", 1.0)], indirect=True)
+def test_stains_warm_a_pale_wall(patch: dict[str, float]) -> None:
+    """More than a clean one, which is cooler than a dark one by a lot."""
+    kelvin = {k: float(lwir.brightness_temperature(v)) for k, v in patch.items()}
+    # Judgement: a clean pale wall stays 7 K cooler than a dark one.
+    assert kelvin["dark"] - kelvin["pale"] < 4.0
+
+
+def test_only_the_ground_floor_stands_in_the_damp() -> None:
+    """The storeys of a loft or a dormer count on from those below."""
+    low = []
+    for seed in SEEDS:
+        faces = _grown(HOUSE, "house", 6.0, seed)
+        bays = np.split(np.array(faces.bays), np.cumsum(faces.sizes)[:-1])
+        for wall, part, bay in zip(
+            np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1]),
+            faces.parts,
+            bays,
+            strict=True,
+        ):
+            if part is Part.WALL and wall[:, 2].min() > FLOOR_M:
+                low.append(bay[:, 1].min())
+    assert low
+    assert min(low) >= 1.0
 
 
 def test_each_building_is_as_shabby_as_its_own_draw() -> None:

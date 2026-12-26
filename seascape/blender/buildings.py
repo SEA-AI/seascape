@@ -207,7 +207,7 @@ def _over(tree: bpy.types.NodeTree, x: Num, edge: Operand) -> Num:
 
 
 def _noise(tree: bpy.types.NodeTree, at: bpy.types.NodeSocket, per_m: float) -> Num:
-    """Even from 0 to 1."""
+    """From 0 to 1."""
     made = node(
         tree, "ShaderNodeTexNoise", {"Vector": at, "Scale": per_m, "Detail": 3.0}
     )
