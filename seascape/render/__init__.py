@@ -8,7 +8,7 @@ centikelvin, a jpg as 8-bit grey through `agc.Agc`.
 
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
 from itertools import chain
@@ -68,6 +68,7 @@ def _write_thermal(
     tone: agc.Agc,
     camera: Camera,
     noise: microbolometer.Noise,
+    turned: Sequence[tuple[float, np.ndarray]] = (),
 ) -> None:
     """Rewrite a float LWIR render beside it as a camera reads it, and delete the exr.
 
@@ -77,9 +78,10 @@ def _write_thermal(
         tone: The camera's automatic gain control, kelvin to 8-bit grey.
         camera: Whose lens and focal plane the frame goes through.
         noise: The camera's, carried from frame to frame.
+        turned: How the camera turned up to the frame, as `microbolometer.lag` takes it.
     """
     radiance = blend.read(exr)[::-1, :, 0].astype(np.float64)
-    t_k = microbolometer.seen(radiance, camera, noise)
+    t_k = microbolometer.seen(radiance, camera, noise, turned)
     out = exr.with_suffix(f".{fmt}")
     if fmt == "png":
         image, params = agc.counts(t_k), []
@@ -218,6 +220,26 @@ def _render_still(path: Path, what: str) -> None:
         )
 
 
+def _turned(
+    built: scene.Built, mount: Mount, times_s: Sequence[float]
+) -> list[tuple[float, np.ndarray]]:
+    """How `mount`'s camera turned up to the last of `times_s`, as far back as its lag
+    remembers: `microbolometer.lag`'s ages and rotations.
+    """
+    memory_s = microbolometer.LAG_TAUS * mount.camera.microbolometer.lag_tau_s
+    ages_s = [times_s[-1] - t_s for t_s in reversed(times_s)]
+    kept_s = ages_s[: 1 + sum(age_s < memory_s for age_s in ages_s)]
+    R_world_camera = [
+        np.array(scene.calibrate(built, mount, "", t_s).extrinsics["world"])[:3, :3]
+        for t_s in reversed(times_s[-len(kept_s) :])
+    ]
+    R_camera_world = R_world_camera[0].T
+    return [
+        (age_s, R_camera_world @ then)
+        for age_s, then in zip(kept_s, R_world_camera, strict=True)
+    ]
+
+
 type Shot = tuple[Mount, CameraCalibration, np.ndarray, np.ndarray]
 
 
@@ -268,7 +290,7 @@ def _shoot(
     built: scene.Built,
     mount: Mount,
     rng: np.random.Generator,
-    frame: tuple[int | None, float],
+    frame: tuple[int | None, Sequence[float]],
     fmt: ImageFormat,
     thermal: tuple[agc.Agc, microbolometer.Noise] | None,
     into: Path,
@@ -280,7 +302,8 @@ def _shoot(
         built: The scene, at the frame's time.
         mount: The camera to render through.
         rng: Draws its sensor's noise.
-        frame: The frame's number in a sequence, None for a still, and its time.
+        frame: The frame's number in a sequence, None for a still, and the times of
+            the frames up to it.
         fmt: The format written.
         thermal: The AGC and noise an ir frame is written through; None keeps
             the render.
@@ -291,7 +314,8 @@ def _shoot(
         The labelled frame as its mount, calibration, object index and image; the
         camera as rendered, if a video records it; and the files written.
     """
-    number, time_s = frame
+    number, times_s = frame
+    time_s = times_s[-1]
     scene.look_through(built.cameras, mount, rng)
     video = mount.video if fmt != "exr" else None
     crop = video[1] if video and isinstance(video[1], Crop) else None
@@ -322,7 +346,8 @@ def _shoot(
             index = index[rows, crop.left_px : width - crop.right_px]
     if thermal:
         tone, noise = thermal
-        _write_thermal(rendered, fmt, tone, mount.camera, noise)
+        turned = _turned(built, mount, times_s)
+        _write_thermal(rendered, fmt, tone, mount.camera, noise, turned)
     written.append(into / camera.image)
     taken = (mount, camera, np.rint(index).astype(int), _frame(into / camera.image))
     return taken, source if video else None, written
@@ -389,7 +414,10 @@ def render(
                         built,
                         mount,
                         substream(scenario.seed, f"sensor/{mount.name}"),
-                        (frame if sequence else None, time_s),
+                        (
+                            frame if sequence else None,
+                            outputs.times_s[: frame + 1],
+                        ),
                         outputs.format,
                         (tones[mount.name], noises[mount.name]) if thermal else None,
                         into,

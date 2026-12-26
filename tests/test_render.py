@@ -932,6 +932,47 @@ def test_a_sequence_carries_its_noise_from_frame_to_frame(tmp_path: Path) -> Non
 
 
 @pytest.mark.render
+def test_a_lag_follows_the_pan_of_a_ptu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each frame takes every earlier one its five time constants reach."""
+    real, taken = microbolometer.lag, []
+
+    def spy(radiance: np.ndarray, camera: Camera, turned: list) -> np.ndarray:
+        taken.append(turned)
+        return real(radiance, camera, turned)
+
+    monkeypatch.setattr(microbolometer, "lag", spy)
+    scenario = variant(
+        OPEN_SEA,
+        rig={"ptu": {}},
+        cameras={
+            "ir": {
+                "width_px": 80,
+                "height_px": 64,
+                "microbolometer": {"lag_tau_s": 0.03},
+            }
+        },
+        turn={"ptu": "bow", "top_rate_deg_s": 30.0, "moves": [{"to_deg": 9.0}]},
+        outputs={
+            "duration_s": 0.4,
+            "fps": 10,
+            "bands": ["ir"],
+            "format": "png",
+            "samples": {"ir": 1},
+        },
+    )
+
+    render.render(scenario, tmp_path)
+
+    assert [len(turned) for turned in taken] == [1, 2, 3, 3]
+    ages_s, turns = zip(*taken[3], strict=True)
+    assert ages_s == pytest.approx([0.0, 0.1, 0.2])
+    faced_x = [R_now_then[0, 2] for R_now_then in turns]
+    assert faced_x == pytest.approx([0.0, *(-np.sin(np.radians([3.0, 6.0])))], abs=1e-6)
+
+
+@pytest.mark.render
 def test_a_render_that_dies_keeps_the_truth_of_every_frame_it_wrote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

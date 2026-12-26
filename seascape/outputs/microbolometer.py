@@ -1,19 +1,21 @@
 """An uncooled LWIR camera's lens and focal plane, on the radiance Cycles renders.
 
 Blender has no 8-14 um band, so diffraction, which scales with wavelength, and noise
-quoted in kelvin act here, between the float render and `agc`.
-
-Limitation: no bolometer lag, nominally 8 ms on a Boson (datasheet 102-2013-40 Rev
-340, 2021, table 1).
+quoted in kelvin act here, between the float render and `agc`. So does the lag, which
+smears a finished frame.
 """
 
 import functools
+import itertools
 import math
+from collections.abc import Sequence
 
+import cv2
 import numpy as np
 import numpy.typing as npt
 
 from seascape.config import Camera, Microbolometer
+from seascape.outputs.calibration import intrinsics
 from seascape.physics import lwir, optics
 
 type FloatArray = npt.NDArray[np.float64]
@@ -22,6 +24,11 @@ _BAND_LAM = np.linspace(*lwir.BAND_M, 64)
 # The background a NETD is quoted against: 30 C (Teledyne FLIR, Boson datasheet
 # 102-2013-40, sec. 11.1, https://flir.netx.net/file/asset/52701/original/attachment/).
 NETD_BACKGROUND_K = 303.15
+# The window that holds over 99 % of the response (Carmichael et al., TRNeRF, 2025,
+# sec. 4.1).
+LAG_TAUS = 5
+# Judgement: rounding, not a turn.
+STILL_PX = 1e-6
 
 
 def diffraction_mtf(
@@ -93,6 +100,73 @@ def falloff(shape: tuple[int, int], hfov_rad: float) -> FloatArray:
     return (1.0 + tan2) ** -2
 
 
+def lag(
+    radiance: FloatArray, camera: Camera, turned: Sequence[tuple[float, FloatArray]]
+) -> FloatArray:
+    """`radiance` as pixels that warm and cool with a time constant tau hold it: each
+    averages what it faced a time t ago with weight exp(-t / tau) (Ramanagopal et al.,
+    Pixel-Wise Motion Deblurring of Thermal Videos, 2020, eq. 8).
+
+    What it faced is read off the frame itself, turned back. A direction already out of
+    the frame reads as the frame's edge.
+
+    Limitation: only the camera's turning smears. What moves by itself, and what nears
+    as the camera travels, stays sharp.
+
+    Args:
+        radiance: The frame, of `camera`'s size.
+        camera: A pinhole.
+        turned: The camera's rotation R_now_then at each age in seconds, from age 0 up;
+            it turns evenly between them and rests before the oldest.
+    """
+    tau_s = camera.microbolometer.lag_tau_s
+    memory_s = LAG_TAUS * tau_s
+    ages_s = np.array([age_s for age_s, _ in turned])
+    turns = [R_now_then for _, R_now_then in turned]
+    K = np.array(intrinsics(camera))
+
+    def homography(age_s: float) -> FloatArray:
+        """From this frame's pixels to where each looked `age_s` ago."""
+        i = int(np.searchsorted(ages_s, age_s, side="right")) - 1
+        R_now_then = turns[i]
+        if i + 1 < len(turns):
+            step, _ = cv2.Rodrigues(turns[i].T @ turns[i + 1])
+            share = (age_s - ages_s[i]) / (ages_s[i + 1] - ages_s[i])
+            R_now_then = R_now_then @ cv2.Rodrigues(share * step)[0]
+        return K @ R_now_then @ np.linalg.inv(K)
+
+    height, width = radiance.shape
+    corners = np.array(
+        [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]]
+    )
+    path = [
+        cv2.perspectiveTransform(corners[None].astype(np.float64), homography(age_s))
+        for age_s in (*ages_s[ages_s < memory_s], memory_s)
+    ]
+    moved_px = sum(
+        np.linalg.norm(b - a, axis=-1).max() for a, b in itertools.pairwise(path)
+    )
+    if moved_px < STILL_PX:
+        return radiance
+    edges_s = np.linspace(
+        0.0, memory_s, 1 + max(LAG_TAUS, math.ceil(min(moved_px, width + height)))
+    )
+    left = np.exp(-edges_s / tau_s)
+    weights = -np.diff(left) / (1.0 - left[-1])
+    smeared = np.zeros_like(radiance)
+    for (start_s, end_s), weight in zip(
+        itertools.pairwise(edges_s.tolist()), weights, strict=True
+    ):
+        smeared += weight * cv2.warpPerspective(
+            radiance,
+            homography((start_s + end_s) / 2),
+            (width, height),
+            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+    return smeared
+
+
 class Noise:
     """One camera's noise over its frames in order, as radiance: a part that fades
     from frame to frame and a part that stays. The first frame, or a still, draws the
@@ -128,9 +202,23 @@ class Noise:
         return self._sigma * (fading + fixed)
 
 
-def seen(radiance: FloatArray, camera: Camera, noise: Noise) -> FloatArray:
-    """The brightness temperature `camera` reads off a rendered `radiance` frame."""
+def seen(
+    radiance: FloatArray,
+    camera: Camera,
+    noise: Noise,
+    turned: Sequence[tuple[float, FloatArray]] = (),
+) -> FloatArray:
+    """The brightness temperature `camera` reads off a rendered `radiance` frame.
+
+    Args:
+        radiance: The frame.
+        camera: Whose lens and focal plane it goes through.
+        noise: The camera's, carried from frame to frame.
+        turned: How it turned up to now, as `lag` takes it; empty, it rested.
+    """
     bolometer = camera.microbolometer
+    if bolometer.lag_tau_s > 0 and turned:
+        radiance = lag(radiance, camera, turned)
     if camera.lens.vignetting:
         radiance = radiance * falloff(radiance.shape, math.radians(camera.hfov_deg))
     if bolometer.f_number is not None and bolometer.pitch_um is not None:

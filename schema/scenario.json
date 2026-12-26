@@ -1614,6 +1614,32 @@
       "additionalProperties": false,
       "description": "An uncooled LWIR camera's focal plane and lens aperture. Unset, it is ideal.",
       "properties": {
+        "lag_tau_s": {
+          "title": "Lag Tau S",
+          "description": "Time constant of the pixel's lag, which smears a turning camera's picture: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
+          "default": 0.0,
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "netd_k": {
           "title": "Netd K",
           "description": "Temporal noise: one standard deviation against a 30 C scene.",
