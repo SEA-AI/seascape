@@ -10,7 +10,9 @@ from types import SimpleNamespace
 import bpy
 import numpy as np
 import pytest
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
 from seascape.blender import houses as houses_look
@@ -259,6 +261,36 @@ def _instances() -> list[tuple[bpy.types.Object, Matrix]]:
         for i in found
         if i.is_instance
     ]
+
+
+def test_a_culled_build_plants_all_its_camera_sees_and_moves_none() -> None:
+    coast = _coast(width_m=900.0, height_m=40.0, tree_cover=0.3)
+    scenario = variant(land=[coast], objects=[])
+
+    def planted(cull: bool) -> set[tuple[float, ...]]:
+        scene.build(scenario, "ir", cull=cull)
+        return {tuple(np.ravel(m)) for _, m in _instances()}
+
+    every, kept = planted(cull=False), planted(cull=True)
+    camera = bpy.context.scene.camera
+    hill = bpy.data.objects["land_0"].data
+    ground = BVHTree.FromPolygons(
+        [v.co for v in hill.vertices], [p.vertices for p in hill.polygons]
+    )
+
+    def in_sight(T_world_plant: tuple[float, ...]) -> bool:
+        """Whether its top, a scale over its foot, is in the frame and the clear."""
+        foot, size_m = Vector(T_world_plant[3:12:4]), T_world_plant[10]
+        top = foot + Vector((0.0, 0.0, size_m))
+        across, _, depth = world_to_camera_view(bpy.context.scene, camera, top)
+        ray = camera.matrix_world.translation - top
+        hit = ground.ray_cast(top, ray, ray.length)[0]
+        return 0.0 < across < 1.0 and depth > 0.0 and hit is None
+
+    assert kept < every
+    # Judgement: under half of this coast is in the frame.
+    assert len(kept) < 0.6 * len(every)
+    assert not [plant for plant in every - kept if in_sight(plant)]
 
 
 def _wooded(name: str, found: list[tuple[bpy.types.Object, Matrix]]) -> np.ndarray:

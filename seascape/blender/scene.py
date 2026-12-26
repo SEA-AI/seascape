@@ -192,8 +192,8 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
         band: `eo` for visible light, `ir` for 8-14 um thermal; only that band's
             cameras are built, and some rig must carry one.
         cull: Draw only the waves the scenario's own cameras resolve, at their own
-            resolution: a camera zoomed, enlarged or added later loses its finest
-            ripples.
+            resolution, and plant only what they see: a camera zoomed, enlarged, moved
+            or added later loses its finest ripples, and finds bare ground.
     """
     mounts = scenario.band_mounts(band)
     if not mounts:
@@ -232,12 +232,12 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     waterline = waterline_pose(path, up_m, hull, wind + swell, tall)
     solid = [a.root for a in afloat] + list(chain(*turbines.values()))
     _refuse_meetings(scenario, solid, vessel)
-    summits_m = add_land(scenario, radius_m, heat)
+    seen = views(scenario, band, rigs.cameras)
+    summits_m = add_land(scenario, radius_m, heat, seen if cull else None)
     tops_m = [root["height_m"] for root in chain(*targets.values())]
     far_m = max(far_m, _sightline_m(scenario, tops_m + summits_m))
     for camera in rigs.cameras.values():
         camera.data.clip_end = far_m
-    seen = views(scenario, band, rigs.cameras)
     mesh = sea.mesh(seen, reach_m, band)
     material = sea.material(
         scenario.sea,

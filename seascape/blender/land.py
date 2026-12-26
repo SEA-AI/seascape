@@ -1,12 +1,15 @@
 """Islands and coasts: eroded rock and boulders under a forest."""
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import NamedTuple
 
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 from seascape import angles
 from seascape.blender.blend import (
@@ -21,9 +24,11 @@ from seascape.blender.blend import (
     spread,
     vector,
 )
+from seascape.blender.faces import floats
 from seascape.blender.heat import Heat, sheltered
 from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
+from seascape.blender.rigs import View
 from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
 
@@ -54,6 +59,9 @@ SHADE_REACH = 2.0
 # over the trees' mean height.
 CROWN_REACH = 0.2
 HOUSE_TURN_RAD = 0.4
+# Judgement: how far a camera moves before what the hills hide is looked up again. From
+# 1 km off, a step moves the edge of what a hill hides 250 m behind it by 5 m at most.
+EYE_STEP_M = 20.0
 FOREST = "forest"
 HEIGHT = "height_m"
 YARD = "yard"
@@ -76,6 +84,11 @@ class Layer(NamedTuple):
     wooded: float
     bare: float
 
+    @property
+    def hidden(self) -> str:
+        """The ground's attribute, 1 where no view needs this; absent, it all stands."""
+        return f"hidden_{self.found.name}"
+
 
 class Look(NamedTuple):
     """An island's materials."""
@@ -86,7 +99,12 @@ class Look(NamedTuple):
     bark: Mapping[trees.SpeciesName, bpy.types.Material]
 
 
-def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[float]:
+def add_land(
+    scenario: Scenario,
+    radius_m: float,
+    heat: Heat | None,
+    views: Sequence[View] | None = None,
+) -> list[float]:
     """Add every island of `scenario`; return how high each can stand, trees
     included; no house stands taller.
 
@@ -94,6 +112,7 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
         scenario: Its land and seed.
         radius_m: Earth's effective radius.
         heat: The LWIR build's surroundings; None in EO.
+        views: Plant only what these see, and what shades it; None plants it all.
     """
     if not scenario.land:
         return []
@@ -115,6 +134,7 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
     forests_m2 = sum(land.forest_m2 for land in scenario.land)
     closest_bush_m = math.sqrt(forests_m2 / trees.BUSHES_MAX)
     tops_m = []
+    planted: list[tuple[bpy.types.Object, list[Layer]]] = []
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
         shape = substream(scenario.seed, f"land/{i}/ground")
         settling = substream(scenario.seed, f"land/{i}/houses")
@@ -153,8 +173,12 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
                     bare=trees.BUSH_STRAY * land.tree_cover,
                 ),
             ]
-        _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
+        planted.append((island, layers))
         tops_m.append(land.height_m + trees.SPREAD[1] * tall_m)
+    if views is not None:
+        _hide(planted, views)
+    for i, (island, layers) in enumerate(planted):
+        _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
     return tops_m
 
 
@@ -441,7 +465,11 @@ def _ground(
     sites, lift_m, yard = terrain.settled(
         x_m, y_m, height, wooded, land.houses, settling
     )
-    for key, values in ((FOREST, wooded & ~yard), (YARD, yard), (HEIGHT, height)):
+    for key, values in (
+        (FOREST, wooded & ~yard),
+        (YARD, yard),
+        (HEIGHT, height),
+    ):
         mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set(
             "value", values.ravel().astype(np.float32)
         )
@@ -449,6 +477,68 @@ def _ground(
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
+
+
+def _hide(
+    planted: list[tuple[bpy.types.Object, list[Layer]]], views: Sequence[View]
+) -> None:
+    """Set `layer.hidden` where no view sees even the tallest of the layer, outside the
+    frame or behind the hills, nor anything near enough for it to shade.
+    """
+    highest_m = max(view.matrix.translation.z for view in views)
+    eyes: list[Vector] = []
+    for view in views:
+        eye = Vector((*view.matrix.translation.xy, highest_m))
+        if all((eye - e).length > EYE_STEP_M for e in eyes):
+            eyes.append(eye)
+    hills = [
+        BVHTree.FromPolygons(
+            [v.co for v in island.data.vertices],
+            [p.vertices for p in island.data.polygons],
+        )
+        for island, _ in planted
+    ]
+
+    def clear(top: Vector, eye: Vector) -> bool:
+        ray = eye - top
+        return all(h.ray_cast(top, ray, ray.length)[0] is None for h in hills)
+
+    for island, layers in planted:
+        ground = np.array([v.co for v in island.data.vertices])
+        up_m = floats(island.data.attributes[HEIGHT].data, "value", len(ground))
+        for layer in layers:
+            tallest_m = layer.size_m[1]
+            tops = ground.copy()
+            tops[:, 2] += tallest_m
+            waiting = np.flatnonzero(up_m > 0.0)
+            framed = np.zeros(len(tops), dtype=bool)
+            for view in views:
+                framed[waiting] = _framed(view, tops[waiting])
+                waiting = waiting[~framed[waiting]]
+            seen = [
+                i
+                for i in np.flatnonzero(framed)
+                if any(clear(Vector(tops[i]), eye) for eye in eyes)
+            ]
+            shown = KDTree(len(seen))
+            for i in seen:
+                shown.insert(ground[i], i)
+            shown.balance()
+            reach_m = SHADE_REACH * tallest_m
+            hidden = [float(not shown.find_range(p, reach_m)) for p in ground]
+            kept = island.data.attributes.new(layer.hidden, "FLOAT", "POINT")
+            kept.data.foreach_set("value", hidden)
+
+
+def _framed(view: View, points: np.ndarray) -> np.ndarray:
+    """Which `points` (N, 3) lie between the sides of the view's frame; all of them for
+    a fisheye.
+    """
+    if view.mount.camera.lens.fisheye is not None:
+        return np.ones(len(points), dtype=bool)
+    T_world_camera = np.array(view.matrix)
+    right, _, back = ((points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3]).T
+    return np.abs(right) <= -back * math.tan(view.angle_x_rad / 2)
 
 
 def _house(
@@ -569,7 +659,8 @@ def _plant(
             "GeometryNodeInstanceOnPoints",
             {
                 "Points": points.outputs["Points"],
-                "Selection": open_ground,
+                "Selection": open_ground
+                * _named(group, layer.hidden).op("LESS_THAN", 1.0),
                 "Instance": pick.outputs["Instances"],
                 "Pick Instance": True,
                 "Rotation": combine(group, tilt, 0.0, turn),
