@@ -6,14 +6,19 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NamedTuple
 
 import bpy
 import numpy as np
 import pytest
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
+from seascape import angles
 from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
 from seascape.blender import houses as houses_look
+from seascape.blender.rigs import View
 from seascape.config import Band, Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, houses, lwir, terrain, thermal, trees
@@ -259,6 +264,118 @@ def _instances() -> list[tuple[bpy.types.Object, Matrix]]:
         for i in found
         if i.is_instance
     ]
+
+
+class Plant(NamedTuple):
+    kind: str
+    foot: tuple[float, float, float]
+    size_m: float
+
+
+def _plants() -> set[Plant]:
+    return {
+        Plant(obj.name.split("_")[0], tuple(m.translation), m.col[2].length)
+        for obj, m in _instances()
+    }
+
+
+def _view(y_m: float, bearing_deg: float, fisheye: bool = False) -> View:
+    """A level camera on the Y axis, 10 m up and 40 deg wide."""
+    lens = SimpleNamespace(fisheye=(0.0,) * 4 if fisheye else None)
+    mount: Any = SimpleNamespace(camera=SimpleNamespace(lens=lens))
+    turn = Matrix.Rotation(angles.yaw(bearing_deg), 4, "Z")
+    level = Matrix.Rotation(math.pi / 2, 4, "X")
+    return View(
+        mount=mount,
+        t_s=0.0,
+        matrix=Matrix.Translation((0.0, y_m, 10.0)) @ turn @ level,
+        angle_x_rad=math.radians(40.0),
+        pixel_rad=0.001,
+    )
+
+
+def _in_sight(point: Vector, view: View, ground: BVHTree) -> bool:
+    right, _, back = view.matrix.inverted() @ point
+    toward = view.matrix.translation - point
+    return (
+        abs(right) <= -back * math.tan(view.angle_x_rad / 2)
+        and ground.ray_cast(point, toward, toward.length)[0] is None
+    )
+
+
+def _grown(
+    sky: dict[str, float], views: list[View] | None, **hill: float
+) -> set[Plant]:
+    """What stands in EO on a hill, 600 m wide and 800 m north unless `hill` says."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast = _coast(**{"height_m": 40.0, "tree_cover": 0.3} | hill)
+    land.add_land(variant(land=[coast], sky=sky), RADIUS_M, None, views)
+    return _plants()
+
+
+@pytest.mark.parametrize(
+    ("sky", "views", "hill"),
+    [
+        pytest.param({}, [_view(0.0, 0.0), _view(1600.0, 170.0)], {}, id="two-sides"),
+        pytest.param(
+            {"sun_elevation_deg": 5.0, "sun_bearing_deg": 270.0},
+            [_view(0.0, 25.0)],
+            {},
+            id="low-sun-abeam",
+        ),
+        pytest.param(
+            {"sun_elevation_deg": 3.0, "sun_bearing_deg": 270.0},
+            [_view(0.0, 25.0)],
+            {"range_m": 10_000.0, "width_m": 3000.0, "height_m": 10.0},
+            id="low-sun-on-a-coast-below-the-horizon",
+        ),
+        pytest.param({}, [_view(0.0, 0.0, fisheye=True)], {}, id="fisheye"),
+    ],
+)
+def test_no_plant_left_out_is_seen_or_shades_what_is(
+    sky: dict[str, float], views: list[View], hill: dict[str, float]
+) -> None:
+    every, kept = _grown(sky, None, **hill), _grown(sky, views, **hill)
+    island = bpy.data.objects["land_0"]
+    island.modifiers.clear()
+    ground = BVHTree.FromObject(island, bpy.context.evaluated_depsgraph_get())
+    sun = Vector(variant(sky=sky).sky.sun_vector)
+
+    def seen(plant: Plant) -> bool:
+        """Its top, or where the top's shadow falls on dry ground."""
+        points = [Vector(plant.foot) + Vector((0.0, 0.0, plant.size_m))]
+        fallen = ground.ray_cast(points[0], -sun)[0]
+        if fallen and fallen.z > earth.sea_z_m(fallen.x, fallen.y, RADIUS_M):
+            points.append(fallen + 0.1 * sun)
+        return any(_in_sight(point, view, ground) for point in points for view in views)
+
+    left_out = every - kept
+    assert kept < every
+    assert not [plant for plant in left_out if seen(plant)]
+    for kind in {plant.kind for plant in every}:
+        shown = [p.foot for p in kept if p.kind == kind and seen(p)]
+        near = KDTree(len(shown))
+        for i, foot in enumerate(shown):
+            near.insert(foot, i)
+        near.balance()
+        # Judgement: inside the two heights kept, by the ground's grid.
+        assert all(
+            near.find(p.foot)[2] > 1.5 * p.size_m for p in left_out if p.kind == kind
+        )
+
+
+def test_a_view_facing_away_plants_nothing() -> None:
+    assert not _grown({}, [_view(0.0, 180.0)])
+
+
+def test_a_culled_build_plants_less_and_moves_nothing() -> None:
+    scenario = variant(land=[_coast(width_m=900.0, tree_cover=0.3)], objects=[])
+    scene.build(scenario, "ir")
+    every = _plants()
+    scene.build(scenario, "ir", cull=True)
+    # Judgement: half of this coast is in the frame, and some hides behind its hill.
+    assert len(_plants()) < 0.75 * len(every)
+    assert _plants() < every
 
 
 def _wooded(name: str, found: list[tuple[bpy.types.Object, Matrix]]) -> np.ndarray:
