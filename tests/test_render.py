@@ -972,10 +972,18 @@ def test_a_lag_follows_the_pan_of_a_ptu(
     assert faced_x == pytest.approx([0.0, *(-np.sin(np.radians([3.0, 6.0])))], abs=1e-6)
 
 
-def test_a_row_readout_alone_takes_the_frame_before() -> None:
-    scenario = variant(
-        OPEN_SEA, cameras={"ir": {"microbolometer": {"row_readout_s": 1e-4}}}
-    )
+@pytest.mark.parametrize(
+    ("bolometer", "ages_s"),
+    [
+        ({"row_readout_s": 1e-4}, [0.0, 0.1]),
+        ({"lag_tau_s": 0.01, "filter_keep": 0.2, "filter_hz": 40.0}, [0.0, 0.1, 0.2]),
+    ],
+    ids=["row readout alone", "filter"],
+)
+def test_a_frame_takes_the_poses_its_camera_remembers(
+    bolometer: dict, ages_s: list[float]
+) -> None:
+    scenario = variant(OPEN_SEA, cameras={"ir": {"microbolometer": bolometer}})
     (mount,) = scenario.band_mounts("ir")
     built: Any = SimpleNamespace(
         head_poses={
@@ -986,7 +994,7 @@ def test_a_row_readout_alone_takes_the_frame_before() -> None:
 
     turned = render._turned(built, mount, [0.0, 0.1, 0.2])
 
-    assert [age_s for age_s, _ in turned] == pytest.approx([0.0, 0.1])
+    assert [age_s for age_s, _ in turned] == pytest.approx(ages_s)
     assert turned[1][1][0, 2] == pytest.approx(-math.sin(0.1), abs=1e-6)
 
 

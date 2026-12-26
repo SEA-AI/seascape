@@ -174,6 +174,18 @@ def test_a_smear_outlasts_the_turn() -> None:
     assert row[400] == pytest.approx(math.exp(-1), abs=0.01)
 
 
+def test_a_filter_repeats_the_smear_a_frame_later() -> None:
+    """A jump of view 1.5 filter frames ago, with a lag too short to matter: this
+    output and the last have the new view, and the older ones, keep^2, the old.
+    """
+    bolometer = Microbolometer(lag_tau_s=1e-4, filter_keep=0.4, filter_hz=50.0)
+    camera = lagging(0.0).model_copy(update={"microbolometer": bolometer})
+    turned = [(0.0, np.eye(3)), (0.03, np.eye(3)), (0.03 + 1e-6, faced(21.0))]
+    row = microbolometer.lag(port_half(), camera, turned)[32]
+    # Judgement: 1 %, for the outputs the window drops.
+    assert row[400] == pytest.approx(0.4**2, abs=0.01)
+
+
 def test_a_steady_camera_s_lag_leaves_its_frame_alone() -> None:
     radiance = np.random.default_rng(0).uniform(30.0, 40.0, (64, 640))
     steady = [(0.0, np.eye(3)), (0.1, np.eye(3))]
