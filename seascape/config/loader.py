@@ -14,8 +14,8 @@ Rules:
    Never try one form and fall back to the other.
 3. Tables merge, everything else replaces. A list, or a table naming a preset, is
    replaced whole.
-
-4. A `place` fills in what the rest of the scenario leaves out, and never replaces it.
+4. The scenario merges over its `place` once everything else is resolved, a preset of
+   its own included: a place fills in what the scenario leaves out.
 
 Any field can instead be a draw, a table named for one of `draws.DRAWS` such as
 `{ uniform = [lo, hi] }`, resolved after both forms of reuse and before validation.
@@ -166,19 +166,27 @@ def _per_rig(path: str) -> str:
     return path
 
 
+def _drawn(node: Any, seed: int, path: str) -> tuple[Any, int, str]:
+    """A draw's value, the seed and the path to go on drawing it from. A chosen draw
+    takes a substream of its own: the pick's would replay the pick's state.
+    """
+    name = kind(node)
+    assert name is not None
+    rng = substream(seed, _per_rig(path))
+    value = DRAWS[name].model_validate(node).draw(rng)
+    return value, seed, f"{path}/{name}" if _is_draw(value) else path
+
+
 def _draw(node: Any, seed: int, path: str) -> Any:
     """Replace every draw in the tree by a value from a substream named for where it
-    sits, `draw/sky/visibility_km`. A chosen draw takes one of its own: the pick's would
-    replay the pick's state.
+    sits, `draw/sky/visibility_km`.
     """
     if isinstance(node, list):
         return [_draw(item, seed, f"{path}/{i}") for i, item in enumerate(node)]
     if not isinstance(node, dict):
         return node
-    if (name := kind(node)) is not None:
-        rng = substream(seed, _per_rig(path))
-        value = DRAWS[name].model_validate(node).draw(rng)
-        return _draw(value, seed, f"{path}/{name}" if _is_draw(value) else path)
+    if _is_draw(node):
+        return _draw(*_drawn(node, seed, path))
     return {key: _draw(value, seed, f"{path}/{key}") for key, value in node.items()}
 
 
@@ -290,6 +298,14 @@ def _draughts_fit(spec: Any, where: str) -> None:
                 )
 
 
+def _objects_fit(objects: Any) -> None:
+    """`_draughts_fit` for every list of objects a choice can make."""
+    for option in _outcomes(objects):
+        if isinstance(option, list):
+            for i, spec in enumerate(option):
+                _draughts_fit(spec, f"objects[{i}]")
+
+
 def _range_m(
     copy: dict[str, Any], seed: int, path: str, sky: Any, i: int
 ) -> dict[str, Any]:
@@ -345,14 +361,8 @@ def resolve(
     return data
 
 
-def _placed(tree: dict[str, Any], seed: int) -> dict[str, Any]:
-    """The scenario over the world of the place it names or draws, which keeps only its
-    name.
-    """
-    place, path = tree.get("place"), "draw/place"
-    while (name := kind(place)) is not None:
-        place = DRAWS[name].model_validate(place).draw(substream(seed, path))
-        path = f"{path}/{name}"
+def _over(place: Any, tree: dict[str, Any]) -> dict[str, Any]:
+    """The scenario over the world of a place, which keeps only its name."""
     if not isinstance(place, dict):
         return tree
     world = {key: place[key] for key in _FILLED_BY_PLACE if key in place}
@@ -375,13 +385,14 @@ def instantiate(tree: dict[str, Any], seed: int | None = None) -> Scenario:
         raise ValueError("seed cannot be drawn: it seeds the draws")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError(f"seed must be a whole number from 0, not {seed!r}")
-    data = _placed(data, seed)
+    for place in _outcomes(data.get("place")):
+        _objects_fit(_over(place, data).get("objects"))
+    place, path = data.get("place"), "draw/place"
+    while _is_draw(place):
+        place, _, path = _drawn(place, seed, path)
+    data = _over(place, data)
     if "sky" in data:
         data["sky"] = _draw(data["sky"], seed, "draw/sky")
-    for option in _outcomes(data.get("objects")):
-        if isinstance(option, list):
-            for i, spec in enumerate(option):
-                _draughts_fit(spec, f"objects[{i}]")
     _draughts_fit(data.get("ownship"), "ownship")
     if isinstance(ownship := _draw(data.get("ownship"), seed, "draw/ownship"), dict):
         path = "draw/ownship/draught_m/loaded"

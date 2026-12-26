@@ -491,18 +491,39 @@ def test_the_seed_draws_the_place_and_the_place_its_sky(harbours: Path) -> None:
     assert seen == {("a", 5.0), ("b", 9.0)}
 
 
-def test_a_scenario_wins_over_its_place(harbours: Path) -> None:
-    sea = load(harbours, ["sea.fetch_km = 3.0"]).sea
+def test_a_place_fills_in_only_what_the_scenario_leaves_out(harbours: Path) -> None:
+    sea = load(harbours).sea
 
-    assert (sea.wind_speed_mps, sea.fetch_km) == (11.0, 3.0)
+    assert (sea.wind_speed_mps, sea.fetch_km) == (11.0, 7.0)
 
 
-def test_every_shipped_place_loads_and_goes_by_its_file_name() -> None:
-    for path in (PRESETS / "place").glob("*.toml"):
-        place = load(PLACES, [f'place = {{ preset = "{path.stem}" }}']).place
+def test_a_place_no_seed_drew_still_has_its_draughts_checked(harbours: Path) -> None:
+    sunk = {
+        "name": "sunk",
+        "objects": [
+            {
+                "asset": "cargo_ship",
+                "range_m": 900.0,
+                "bearing_deg": 0.0,
+                "draught_m": {"uniform": [1.0, 99.0]},
+            }
+        ],
+    }
+    drawn = {"choice": [{"name": "dry"}, sunk], "weights": [1, 1]}
 
-        assert place is not None
-        assert place.name == path.stem
+    for seed in range(4):
+        with pytest.raises(ValueError, match="draught_range_m"):
+            load(harbours, [{"place": drawn, "seed": seed}])
+
+
+@pytest.mark.parametrize(
+    "name", sorted(path.stem for path in (PRESETS / "place").glob("*.toml"))
+)
+def test_a_shipped_place_loads_and_goes_by_its_file_name(name: str) -> None:
+    place = load(PLACES, [f'place = {{ preset = "{name}" }}']).place
+
+    assert place is not None
+    assert place.name == name
 
 
 def test_every_shipped_preset_parses() -> None:

@@ -105,17 +105,17 @@ Each draw comes from a stream named for the field, so a new draw leaves the othe
 
 ## Places
 
-`place` says where the scene is, and its preset brings the sky, sea and traffic typical there. A choice lets the seed pick one:
+`place` says where the scene is, and its preset brings the sky, sea and traffic typical there. A `choice` of them lets the seed pick:
 
 ```toml
-place = { choice = [{ preset = "open_sea" }] }
+place.preset = "open_sea"
 
 [rigs.bow]
 preset = "watchkeeper"
 height_m = 5.0
 ```
 
-Whatever the scenario sets itself, or inherits by `extends`, wins over the place. [`scenarios/places.toml`](../scenarios/places.toml) renders one place per seed, and `labels.json` names it under `info.scenario.place`. The places are in `seascape/config/presets/place/`.
+Whatever the scenario sets itself, or inherits by `extends`, wins over the place, field by field; a list such as `objects` replaces the place's. So start a scenario of places afresh, not from `baseline.toml`. [`scenarios/places.toml`](../scenarios/places.toml) renders one place per seed, and `labels.json` names it under `info.scenario.place`. The places are in `seascape/config/presets/place/`.
 
 ## Skies
 
