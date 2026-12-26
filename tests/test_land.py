@@ -3,6 +3,7 @@ from collections import Counter
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import bpy
@@ -10,10 +11,11 @@ import numpy as np
 import pytest
 from mathutils import Matrix, Vector
 
-from seascape.blender import blend, faces, heat, houses, land, land_heat, scene, vessels
+from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
+from seascape.blender import houses as houses_look
 from seascape.config import Band, Land
 from seascape.outputs.labels import horizon_px
-from seascape.physics import earth, lwir, terrain, thermal, trees
+from seascape.physics import earth, houses, lwir, terrain, thermal, trees
 from tests.scenarios import variant
 
 RADIUS_M = earth.earth_radius_m(variant().sea.refraction_k)
@@ -444,11 +446,26 @@ def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
     assert house_up.mean() < 0.75 * up[up > terrain.SPRAY_M].mean()
     apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
     np.fill_diagonal(apart, np.inf)
-    assert apart.min() >= land.HOUSE_SPACING_M
-    roots = [m.translation[:2] for o, m in _instances() if o.name.startswith("trees")]
-    trunks = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
-    # Tolerance: a tree can stand up to a grid's cell inside the yard.
-    assert trunks.min() > 0.5 * land.YARD_M
+    assert apart.min() >= terrain.HOUSE_SPACING_M
+    planted = {"trees": [], "bushes": [], "boulders": []}
+    for thing, matrix in _instances():
+        planted[thing.name.split("_")[0]].append(matrix.translation[:2])
+    for roots in planted.values():
+        clear_m = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
+        # Tolerance: the yard ends somewhere within the grid's last cell.
+        assert clear_m.min() > terrain.YARD_M - terrain.CELL_M
+
+
+def test_a_house_lies_along_its_shore() -> None:
+    scene.build(variant(land=[_coast(bearing_deg=60.0, houses=40)]), "eo")
+    ridges = [
+        o.matrix_world.to_3x3().col[0]
+        for o in bpy.data.objects
+        if o.name.startswith("house_")
+    ]
+    along = _coast(bearing_deg=60.0).R_world_land[:, 0]
+    # Tolerance: the mean of 40 houses, each 0.4 rad off, one standard deviation.
+    assert np.mean(ridges, axis=0)[:2] @ along > 0.85
 
 
 def test_houses_past_the_dry_ground_are_left_out() -> None:
@@ -460,17 +477,41 @@ def test_houses_past_the_dry_ground_are_left_out() -> None:
 
 
 def test_a_house_faces_outwards_and_ends_under_its_top() -> None:
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    for mesh in houses.houses("house", None, np.random.default_rng(0)):
-        middle = Vector((0.0, 0.0, 1.0))
-        assert all((f.center - middle).dot(f.normal) > 0.0 for f in mesh.polygons)
-        assert 2.0 < max(v.co.z for v in mesh.vertices) <= houses.TALLEST_M
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        faces = [corners for _, corners in houses.shape(rng)]
+        for corners in faces:
+            normal = np.cross(corners[1] - corners[0], corners[2] - corners[1])
+            assert (corners.mean(axis=0) - (0.0, 0.0, 1.0)) @ normal > 0.0
+        assert 2.0 < np.concatenate(faces)[:, 2].max() <= houses.TALLEST_M
 
 
 def test_houses_shelter_each_other_from_the_wind() -> None:
-    # By hand: 8 m/s 10 m over the sea is 8 x 12.61 / 10.82 = 9.32 m/s at 60 m, and
-    # among houses 9.32 x 1.386 / 4.094 = 3.16 m/s at 4 m.
-    assert thermal.sheltered_wind_m_s(8.0) == pytest.approx(3.16, abs=0.01)
+    # By hand: 8 m/s 10 m over the sea is 8 x ln(60 / z0) / ln(10 / z0) = 9.3 m/s at
+    # 60 m for z0 near 0.2 mm, and among houses 9.3 x 1.386 / 4.094 = 3.15 at 4 m.
+    assert thermal.sheltered_wind_m_s(8.0) == pytest.approx(3.15, abs=0.03)
+
+
+def test_the_ground_does_not_jump_as_the_sun_rises() -> None:
+    below, above = (
+        thermal.lit_temperature_k(
+            thermal.ROCK,
+            replace(SUNNY.env, sun_elevation_rad=math.radians(e)),
+            0.0,
+            1.0,
+        )
+        for e in (-0.01, 0.01)
+    )
+    assert above == pytest.approx(below, abs=0.05)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_ground_takes_no_sun_from_a_house_s_wall(tmp_path: Path) -> None:
+    skin = houses_look._skin(houses_look.WALLS[0], SUNNY)
+    seen = partial(_seen, skin, tmp_path / "a.exr", sky=0.0, across_m=2.0)
+    open_sky, beside = seen(), seen(card=Vector((0.0, 6.0, 2.0)))
+    assert _kelvin(beside) == pytest.approx(_kelvin(open_sky), abs=0.5)
 
 
 def test_the_labelled_horizon_lies_behind_the_land() -> None:
@@ -520,9 +561,10 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     def kelvin(cover: float) -> float:
         scenario = variant(
             rig={"height_m": 12.0},
-            cameras={"ir": {"hfov_deg": 1.0, "width_px": 24, "height_px": 24}},
+            cameras={"ir": {"hfov_deg": 2.5, "width_px": 24, "height_px": 24}},
             land=[_coast(range_m=300.0, tree_cover=cover)],
             sky={"sun_bearing_deg": 180.0, "sun_elevation_deg": 40.0},
+            sea={"wind_speed_mps": 3.0},
         )
         built = scene.build(scenario, "ir")
         sc = bpy.context.scene
@@ -637,11 +679,11 @@ def test_turf_fills_some_of_the_rock_clear_of_the_waves(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_ledges_face_some_of_the_rock_away_from_the_sun(tmp_path: Path) -> None:
-    low = heat.surroundings(variant(sky={"sun_elevation_deg": 30.0}))
-    _seen(land._radiating(15.0, low).ground, tmp_path / "a.exr")
+    low = variant(sky={"sun_elevation_deg": 30.0}, sea={"wind_speed_mps": 3.0})
+    _seen(land._radiating(15.0, heat.surroundings(low)).ground, tmp_path / "a.exr")
     seen_k = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
     cold_k, warm_k = np.quantile(seen_k, (0.1, 0.9))
-    # Judgement: level rock's patches span a third of that.
+    # Judgement: clear of what level rock's patches span.
     assert warm_k > cold_k + 4.0
 
 

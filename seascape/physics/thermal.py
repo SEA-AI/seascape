@@ -47,7 +47,7 @@ import numpy.typing as npt
 from seascape.physics import solar
 from seascape.physics.atmosphere import ATMOSPHERE, Atmosphere
 from seascape.physics.lwir import cloud_window_deficit_w_m2
-from seascape.physics.waves.spectrum import VON_KARMAN
+from seascape.physics.waves.spectrum import VON_KARMAN, wind_at_m
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -177,19 +177,18 @@ def sheltered_wind_m_s(wind_m_s: float) -> float:
     """What the open sea's wind, 10 m up, is among houses or trees, 4 m up.
 
     The wind about 60 m up is the same over both, and falls from there by each surface's
-    log law (Stepek & Wijnant, KNMI, 2011, after Wieringa). Roughness lengths, by
-    Davenport's classes in the WMO's Guide to Instruments, WMO-No. 8: 0.2 mm for open
-    sea and 1 m for a suburb or a wood. Judgement: 4 m for the middle of the walls and
-    roof.
+    log law (Stepek & Wijnant, KNMI, 2011, after Wieringa). A suburb's or a wood's
+    roughness length is 1 m, by Davenport's classes in the WMO's Guide to Instruments,
+    WMO-No. 8. Judgement: 4 m, about a house's ridge, for all that stands there.
     """
-    sea = math.log(60.0 / 2e-4) / math.log(10.0 / 2e-4)
-    return wind_m_s * sea * math.log(4.0 / 1.0) / math.log(60.0 / 1.0)
+    return wind_at_m(wind_m_s, 60.0) * math.log(4.0 / 1.0) / math.log(60.0 / 1.0)
 
 
 # How far the air swings from a day's coldest to its warmest on a Baltic shore:
 # Stockholm, WMO 02485, means over 1991-2020 of the daily maximum, 11.3 C, and minimum,
-# 5.0 C.
-AIR_RANGE_K = 11.3 - 5.0
+# 5.0 C. The sun's noon height there averages the equinox's, 90 deg less the latitude.
+_AIR_RANGE_K = 11.3 - 5.0
+_AIR_RANGE_SUN_SIN = math.cos(math.radians(59.3))
 
 
 @dataclass(frozen=True)
@@ -402,14 +401,14 @@ class Environment:
                 raise ValueError(f"{name} {getattr(self, name)} outside [0, 1]")
 
     def interior_k(self, interior: Interior) -> float:
-        """The temperature behind a face backed by `interior`."""
+        """The temperature behind a face backed by `interior`; the ground's is
+        `_ground_k`'s.
+        """
         return {
             "none": self.t_air_k,
             "cabin": self.t_cabin_k,
             "engine_room": self.t_engine_room_k,
             "exhaust": self.t_exhaust_k,
-            # Judgement: a day's mean, about the air's.
-            "ground": self.t_air_k,
         }[interior]
 
     def stopped(self, off_s: float) -> "Environment":
@@ -555,10 +554,9 @@ def lit_temperature_k(
     """
     sun_cos = np.asarray(sun_cos, dtype=np.float64)
     up = np.asarray(normal_up, dtype=np.float64)
-    t_interior: npt.ArrayLike = env.interior_k(zone.interior)
     shape = np.broadcast_shapes(sun_cos.shape, up.shape)
     if math.isinf(zone.u_w_m2k):
-        return np.full(shape, t_interior)
+        return np.full(shape, env.interior_k(zone.interior))
 
     sky_view = 0.5 * (1.0 + up)
     beam = direct_beam_w_m2(env.sun_elevation_rad)
@@ -574,8 +572,11 @@ def lit_temperature_k(
 
     absorbed = zone.absorptance * solar + zone.emissivity * _longwave_w_m2(env, up)
     h = float(wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k))
-    if zone.interior == "ground":
-        t_interior = _ground_k(zone, env, solar, up)
+    t_interior = (
+        _ground_k(zone, env, solar, up)
+        if zone.interior == "ground"
+        else env.interior_k(zone.interior)
+    )
     g = h + zone.u_w_m2k
     t_ref = (h * env.t_air_k + zone.u_w_m2k * t_interior) / g
     return np.broadcast_to(
@@ -606,11 +607,14 @@ def _ground_k(
     so it lies at the balance of the day's mean, colder than the day where the sun never
     reaches.
 
-    Judgement: with the sun up, `env` and `solar_w_m2` are the day's peak: a half sine
-    of sun over 12 h averages 1 / pi of it, and the air half its range.
+    Judgement: `env` and `solar_w_m2` are the day's peak. A half sine of sun over 12 h
+    averages 1 / pi of it, and the air's mean lies half its range below, a range that
+    grows as the sine of the sun's elevation. With the sun down or unknown, `env` is the
+    mean.
     """
-    sun_up = env.sun_elevation_rad is not None and env.sun_elevation_rad > 0.0
-    day = replace(env, t_air_k=env.t_air_k - 0.5 * AIR_RANGE_K) if sun_up else env
+    up_sun = max(math.sin(env.sun_elevation_rad or 0.0), 0.0)
+    range_k = _AIR_RANGE_K * up_sun / _AIR_RANGE_SUN_SIN
+    day = replace(env, t_air_k=env.t_air_k - 0.5 * range_k)
     absorbed = zone.absorptance * solar_w_m2 / math.pi
     absorbed = absorbed + zone.emissivity * _longwave_w_m2(day, normal_up)
     h = wind_convection_w_m2k(env.wind_m_s, zone.wind_gain_j_m3k)

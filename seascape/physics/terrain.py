@@ -17,11 +17,21 @@ SPRAY_M = 0.8
 # Judgement: the longest clearing or stand.
 STAND_M = 150.0
 # Judgement: trees give up the lowest ground first, waves and ice having stripped its
-# soil: how high that reaches, how far it outweighs the stands, and the longest cove or
-# point, whose shelter or exposure moves that height by a factor e.
+# soil: how high that reaches, how far it outweighs the stands, in their standard
+# deviations, and the longest cove or point, whose shelter or exposure moves that height
+# by a factor e, one standard deviation.
 STRIPPED_M = 4.0
 STRIPPED = 3.0
 COVE_M = 300.0
+# Judgement: how high over the sea turf starts.
+TURF_M = 2.0
+# Judgement: how many houses make a village, how far one spreads, the closest two, how
+# high over the sea most stand and how far off each keeps what grows or lies about.
+VILLAGE = 15
+VILLAGE_M = 40.0
+HOUSE_SPACING_M = 12.0
+HOUSE_RISE_M = 8.0
+YARD_M = 9.0
 # Visible reflectance, linear RGB, darkest and lightest. Judgement: weathered granite,
 # and last year's grass and moss.
 ROCK_RGB = ((0.08, 0.083, 0.08, 1.0), (0.24, 0.24, 0.232, 1.0))
@@ -119,6 +129,45 @@ def wooded(up_m: np.ndarray, cover: float, rng: np.random.Generator) -> np.ndarr
     under = np.zeros(inland.size, dtype=bool)
     under[order[: round(cover * inland.sum())]] = True
     return under.reshape(inland.shape)
+
+
+def settled(
+    x_m: np.ndarray,
+    y_m: np.ndarray,
+    up_m: np.ndarray,
+    wooded: np.ndarray,
+    count: int,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where on an `island` houses stand, in villages by the shore: at most `count` flat
+    indices into its samples, fewer where its dry ground runs out, and which samples
+    (N, M) lie in a yard.
+    """
+    yard = np.zeros(up_m.shape, dtype=bool)
+    dry = np.flatnonzero(up_m > SPRAY_M)
+    if not count or not len(dry):
+        return np.empty(0, dtype=int), yard
+    p_m = np.column_stack([x_m[dry // len(y_m)], y_m[dry % len(y_m)]])
+    # Judgement: open ground draws a house ten times as often as the wood.
+    log_low = -up_m.flat[dry] / HOUSE_RISE_M - np.log(10.0) * wooded.flat[dry]
+    low = np.exp(log_low)
+    away_m = np.full(len(dry), np.inf)
+    for centre in rng.choice(p_m, -(-count // VILLAGE), p=low / low.sum()):
+        away_m = np.minimum(away_m, np.hypot(*(p_m - centre).T))
+    # Ordered as if drawn one by one, each by its weight (Efraimidis & Spirakis,
+    # Information Processing Letters 97, 2006).
+    log_weight = log_low - 0.5 * (away_m / VILLAGE_M) ** 2
+    sites = []
+    for i in np.argsort(-(log_weight + rng.gumbel(size=len(dry)))):
+        if len(sites) == count:
+            break
+        if sites and np.hypot(*(p_m[sites] - p_m[i]).T).min() < HOUSE_SPACING_M:
+            continue
+        sites.append(i)
+        dx_m, dy_m = x_m - p_m[i, 0], y_m - p_m[i, 1]
+        near = np.ix_(np.abs(dx_m) < YARD_M, np.abs(dy_m) < YARD_M)
+        yard[near] |= np.hypot(dx_m[near[0]], dy_m[near[1]]) < YARD_M
+    return dry[sites], yard
 
 
 def quads(n: int, m: int) -> np.ndarray:

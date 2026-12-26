@@ -54,7 +54,7 @@ def canopy_skin(
     sunward = combine(tree, *(heat.sun or (0.0, 0.0, 1.0)))
     lit = Num(tree, _open_sky(tree, sunward, shade_m)) / CANOPY_OPEN
     dark = 1.0 - tree_tone(tree)
-    glow = _ranged(tree, zone, heat, name, normal, lit, dark.socket)
+    glow = ranged(tree, zone, heat, name, normal, lit, dark.socket)
     return reflecting(tree, glow, zone.emissivity, None)
 
 
@@ -74,7 +74,7 @@ def ground_skin(
     `dark` runs from 0 on its lightest patches, which absorb least, to 1.
     """
     seen = _open_sky(tree, normal, shade_m)
-    glow = _ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
+    glow = ranged(tree, zone, heat, name, normal, seen, dark, sky=seen)
     return reflecting(tree, glow, zone.emissivity, None)
 
 
@@ -101,7 +101,7 @@ def _open_sky(
     return sky.outputs["AO"]
 
 
-def _ranged(
+def ranged(
     tree: bpy.types.NodeTree,
     zone: thermal.Zone,
     heat: Heat,
