@@ -103,7 +103,9 @@ def _expand(
     chain: tuple[Path, ...],
     keyed: bool = False,
 ) -> Any:
-    """Resolve every `preset` key in the tree, innermost first."""
+    """Resolve every `preset` key in the tree, outermost first: a block's own nested
+    presets must still name themselves to replace what its preset holds there.
+    """
     if isinstance(node, list):
         return [_expand(item, block, base, chain, keyed) for item in node]
     if not isinstance(node, dict):
@@ -118,13 +120,13 @@ def _expand(
         return {key: _expand(v, block, base, chain, keyed) for key, v in node.items()}
     if keyed:
         return {key: _expand(v, block, base, chain) for key, v in node.items()}
-    out = {
+    if (name := node.get("preset")) is not None:
+        own = {key: value for key, value in node.items() if key != "preset"}
+        node = _merge(_read(_include_path(name, base, block), chain), own)
+    return {
         key: _expand(value, key, base, chain, key in _KEYED)
         for key, value in node.items()
     }
-    if (name := out.pop("preset", None)) is None:
-        return out
-    return _merge(_read(_include_path(name, base, block), chain), out)
 
 
 def _read(path: Path, chain: tuple[Path, ...] = ()) -> dict[str, Any]:

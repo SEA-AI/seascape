@@ -202,6 +202,25 @@ def test_a_preset_replaces_what_it_lands_on(tmp_path, baseline) -> None:
     assert baseline.rigs["bow"].cameras["ir"].height_px != 24
 
 
+def test_a_preset_replaces_what_the_blocks_own_preset_holds(tmp_path) -> None:
+    """Both in one block: `night` leaves the gain to its default, so the rig's own
+    profile would show through a merge.
+    """
+    (tmp_path / "rig.toml").write_text(
+        "height_m = 2.0\n\n[cameras.t1]\n"
+        'preset = "boson_640_24deg"\nagc = { preset = "high_contrast" }\n'
+    )
+    scenario = load(
+        variant(
+            tmp_path,
+            '[rigs.bow]\npreset = "./rig.toml"\n'
+            'cameras.t1.agc = { preset = "night" }\n',
+        )
+    )
+    night = tomllib.loads((PRESETS / "agc" / "night.toml").read_text())
+    assert scenario.rigs["bow"].cameras["t1"].agc == Agc(**night)
+
+
 def test_a_partial_preset_inherits_nothing_from_what_it_replaces(tmp_path) -> None:
     (tmp_path / "optics.toml").write_text('band = "eo"\nhfov_deg = 12.0\n')
     with pytest.raises(ValidationError, match="width_px"):
