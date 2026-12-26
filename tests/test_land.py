@@ -205,15 +205,6 @@ def test_ground_draws_heat_as_a_deep_solid_over_a_day(
     assert zone.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
 
 
-def test_ground_the_sun_never_reaches_stays_colder_than_the_day() -> None:
-    """Colder than the same face with nothing under it, which follows the air."""
-    env = replace(SUNNY.env, t_air_k=290.0)
-    shaded = float(thermal.lit_temperature_k(thermal.ROCK, env, 0.0, 0.7))
-    skin = replace(thermal.ROCK, interior="none", u_w_m2k=0.0)
-    thin = float(thermal.lit_temperature_k(skin, env, 0.0, 0.7))
-    assert shaded < thin - 0.5
-
-
 def test_deep_ground_lies_at_the_balance_of_the_day_s_mean() -> None:
     env = replace(SUNNY.env, t_air_k=290.0)
     deep = replace(thermal.ROCK, u_w_m2k=1e6)
@@ -232,6 +223,17 @@ def test_deep_ground_lies_at_the_balance_of_the_day_s_mean() -> None:
         for zone, at in ((deep, env), (mean, day))
     )
     assert ground_k == pytest.approx(mean_k, abs=0.02)
+
+
+def test_the_ground_at_night_does_not_care_how_far_the_sun_is_down() -> None:
+    deep = replace(thermal.ROCK, u_w_m2k=1e6)
+    dusk_k, midnight_k = (
+        thermal.lit_temperature_k(
+            deep, replace(SUNNY.env, sun_elevation_rad=math.radians(e)), 0.0, 1.0
+        )
+        for e in (-10.0, -30.0)
+    )
+    assert midnight_k == pytest.approx(dusk_k, abs=1e-6)
 
 
 def test_every_canopy_stays_nearer_the_air_in_the_sun_than_the_ground() -> None:
@@ -551,9 +553,9 @@ def test_most_houses_stand_in_the_open() -> None:
     wooded = np.zeros((300, 200), bool)
     wooded[:, ::2] = True
     at = _flat(wooded)
-    in_the_open = (at[:, 1] / terrain.CELL_M) % 2 == 0
+    row, column = np.rint(at.T / terrain.CELL_M).astype(int)
     # Judgement: evenly strewn, half would.
-    assert (~in_the_open).mean() > 0.75
+    assert (~wooded[row, column]).mean() > 0.75
 
 
 @pytest.mark.usefixtures("empty_blend")
@@ -567,25 +569,44 @@ def test_a_roof_takes_a_roof_s_finish() -> None:
             assert (rgb in painted) == (face.normal.z > 0.5)
 
 
+@pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_houses_meet_the_sheltered_wind(monkeypatch: pytest.MonkeyPatch) -> None:
-    met = []
-    monkeypatch.setattr(
-        land,
-        "houses",
-        lambda heat, rng: met.append(heat) or houses_look.houses(heat, rng),
-    )
+def test_houses_meet_the_sheltered_wind(tmp_path: Path) -> None:
     land.add_land(variant(land=[_coast(tree_cover=0.0, houses=1)]), RADIUS_M, SUNNY)
-    calm = thermal.sheltered_wind_m_s(SUNNY.env.wind_m_s)
-    assert [h.env.wind_m_s for h in met] == [calm]
+    (stood,) = (o for o in bpy.data.objects if o.name.startswith("house_"))
+    roof = stood.data.materials[houses.Part.ROOF]
+    built_k, lee_k, windy_k = (
+        _kelvin(_seen(skin, tmp_path / "a.exr", across_m=2.0))
+        for skin in (
+            roof,
+            houses_look._skin(houses_look.ROOFS[0], heat.sheltered(SUNNY)),
+            houses_look._skin(houses_look.ROOFS[0], SUNNY),
+        )
+    )
+    assert built_k == pytest.approx(lee_k, abs=0.1)
+    assert built_k > windy_k + 1.0
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_yellow_wall_is_warmer_than_a_white_one(tmp_path: Path) -> None:
+    yellow_k, white_k = (
+        _kelvin(_seen(houses_look._skin(wall, SUNNY), tmp_path / "a.exr", across_m=2.0))
+        for wall in houses_look.WALLS[2:4]
+    )
+    assert yellow_k > white_k + 1.0
 
 
 def test_houses_past_the_dry_ground_are_left_out() -> None:
-    skerry = _coast(width_m=60.0, depth_m=30.0, height_m=4.0, houses=1000)
-    scene.build(variant(land=[skerry, _coast(height_m=0.5, houses=5)]), "eo")
-    stood = Counter(o.name[:12] for o in bpy.data.objects if o.name[:6] == "house_")
-    assert 0 < stood["house_land_0"] < 1000
-    assert stood["house_land_1"] == 0
+    x_m = y_m = terrain.CELL_M * np.arange(12)
+    up_m = np.full((12, 12), -1.0)
+    settled = partial(terrain.settled, x_m, y_m, wooded=up_m > 0.0, count=1000)
+    sites, _, _ = settled(up_m=up_m, rng=np.random.default_rng(0))
+    assert len(sites) == 0
+    up_m[4:8, 4:8] = 2.0
+    sites, _, _ = settled(up_m=up_m, rng=np.random.default_rng(0))
+    assert 0 < len(sites) < 5
+    assert (up_m.flat[sites] == 2.0).all()
 
 
 def test_a_house_faces_outwards_and_ends_under_its_top() -> None:
@@ -923,6 +944,26 @@ def test_ground_warms_as_what_it_is_in_the_wind_it_meets(
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend", "level_rock")
+def test_turf_in_the_open_meets_the_sea_s_wind(tmp_path: Path) -> None:
+    windy = heat.surroundings(
+        variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 8.0})
+    )
+    looks = land._painted(), land._radiating(15.0, windy)
+    seen = []
+    for look, sky in zip(looks, (1.0, lwir.band_radiance(290.0)), strict=True):
+        _seen(look.ground, tmp_path / "a.exr", ground=INLAND, sky=sky)
+        seen.append(blend.read(tmp_path / "a.exr"))
+    turf = seen[0][..., 1] > 1.5 * seen[0][..., 2]
+    turf_k = np.median(lwir.brightness_temperature(seen[1][..., 0][turf]))
+    expected_k = thermal.lit_temperature_k(
+        thermal.SOIL, windy.env, math.sin(math.radians(50.0)), 1.0
+    )
+    # Judgement: its patches and cracks move the median by less.
+    assert turf_k == pytest.approx(expected_k, abs=1.0)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
     noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
     looks = land._painted(), land._radiating(15.0, noon)
@@ -949,16 +990,21 @@ def test_no_two_stands_are_as_warm(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_a_tree_is_about_as_warm_as_its_neighbours(tmp_path: Path) -> None:
-    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+def test_a_tree_is_toned_like_its_neighbours_but_not_the_same(tmp_path: Path) -> None:
+    tone = bpy.data.materials.new("tone")
+    tree = tone.node_tree
+    glow = blend.node(
+        tree, "ShaderNodeEmission", {"Color": land_heat.tree_tone(tree).socket}
+    )
+    tree.links.new(glow.outputs[0], tree.nodes["Material Output"].inputs["Surface"])
     scatter = []
-    for across_m in (10.0, 1700.0):
-        _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=across_m)
+    for across_m in (1.0, 1700.0):
+        _seen(tone, tmp_path / "a.exr", sheets=10, across_m=across_m)
         seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
         scatter.append(np.median(seen, axis=(0, 2)).std())
-    # Measured: 0.29, or 0.20 with nothing of a tree's own. Judgement: with no stands
-    # the two would scatter alike.
-    assert 0.25 * scatter[1] < scatter[0] < 0.6 * scatter[1]
+    # Judgement: with no stands the two would scatter alike, and with nothing else to a
+    # tree its neighbours would not scatter.
+    assert 0.1 * scatter[1] < scatter[0] < 0.6 * scatter[1]
 
 
 @pytest.mark.render

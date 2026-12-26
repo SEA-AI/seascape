@@ -142,8 +142,8 @@ def settled(
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Where on an `island` houses stand, in villages by the shore: at most `count` flat
-    indices into its samples, fewer where its dry ground runs out, how far each one's
-    floor lies over its sample, and which samples (N, M) lie in a yard.
+    indices into its samples, fewer where its dry, level ground runs out, how far each
+    one's floor lies over its sample, and which samples (N, M) lie in a yard.
 
     A floor is as high as the ground gets a cell around it, and stands only where that
     ground falls no more than a footing.

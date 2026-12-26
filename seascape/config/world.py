@@ -393,7 +393,7 @@ class Land(Model):
         ge=0,
         le=1000,
         description="How many stand on it, in villages by the shore; fewer where its "
-        "dry ground runs out.",
+        "dry, level ground runs out.",
     )
 
     @property

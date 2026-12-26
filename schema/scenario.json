@@ -1441,7 +1441,7 @@
         },
         "houses": {
           "title": "Houses",
-          "description": "How many stand on it, in villages by the shore; fewer where its dry ground runs out.",
+          "description": "How many stand on it, in villages by the shore; fewer where its dry, level ground runs out.",
           "default": 0,
           "anyOf": [
             {
