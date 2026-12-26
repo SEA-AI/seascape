@@ -112,7 +112,7 @@
         },
         "max_gain": {
           "title": "Max Gain",
-          "description": "The steepest the transfer curve may be before ACE bends it, in grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame stays grain.",
+          "description": "The steepest the transfer curve may be before ACE bends it, in grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame stays faint.",
           "default": 1.38,
           "anyOf": [
             {

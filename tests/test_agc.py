@@ -29,7 +29,7 @@ def linear() -> agc.Agc:
 
 def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> None:
     """Catches a gamma encode, which puts 0.5 at 0.74."""
-    # Tolerance: half of a 14-bit count, under 0.1 grey, can round the middle down.
+    # Tolerance: half of a 14-bit count, 0.17 grey, can round the middle down.
     grey = linear()(column(270.0, 285.0, 300.0)).ravel().astype(int)
     assert grey == pytest.approx([0, 128, 255], abs=1)
 
@@ -38,7 +38,7 @@ def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> No
 def test_a_target_is_not_flattened_to_white(setting: Agc) -> None:
     """A percentile stretch would trim the few rows a distant hull occupies."""
     grey = agc.Agc(setting)(column(*[285.0] * 200, *[300.0] * 5)).ravel().astype(int)
-    # Information-based keeps what is flat inside its headroom.
+    # Judgement: information-based keeps what is flat inside its headroom.
     black = setting.detail_headroom if setting.information_based else 0
     assert (grey[0], grey[-1]) == pytest.approx((black, 255 - black), abs=1)
 
@@ -49,7 +49,9 @@ def test_a_frame_of_one_temperature_is_mid_grey_bent_by_ace(setting: Agc) -> Non
     if setting.information_based:
         mid = setting.detail_headroom + (255 - 2 * setting.detail_headroom) / 255 * mid
     mid = round(mid)
-    assert agc.Agc(setting)(column(290.0, 290.0)).ravel().tolist() == [mid, mid]
+    grey = agc.Agc(setting)(column(290.0, 290.0)).ravel().astype(int)
+    # Tolerance: half of a 14-bit count at the steepest gain, 1.2 greys, less rounding.
+    assert grey == pytest.approx([mid, mid], abs=1)
 
 
 def test_a_hot_exhaust_leaves_the_scene_its_contrast() -> None:
@@ -76,7 +78,7 @@ def test_detail_takes_greys_from_a_smooth_background() -> None:
     """
     t_k = textured()
     target, sea = np.s_[124:132, 124:132], np.s_[:100]
-    # No cap on the gain, which would hold both to one slope over 5 K.
+    # Judgement: no cap on the gain, which would hold both to one slope over 5 K.
     plateau = agc.Agc(Agc(information_based=False, max_gain=100.0))(t_k)
     boson = agc.Agc(Agc(detail_headroom=0, max_gain=100.0))(t_k)
     assert np.ptp(boson[target]) > np.ptp(plateau[target])
@@ -179,8 +181,15 @@ def test_noise_on_a_uniform_frame_gains_at_most_the_cap(setting: Agc) -> None:
     grey = agc.Agc(setting)(t_k)
     dde = max(setting.dde, 1.0) if setting.information_based else 1.0
     assert abs(grey.mean() - 128) < 5
-    # FLIR's cap is per 14-bit count, here 0.04 K.
+    # Judgement: a 14-bit count is 0.04 K, as in `Agc.max_gain`.
     assert grey.std() < 1.05 * dde * setting.max_gain * t_k.std() / 0.04
+
+
+def test_detail_shows_on_a_background_of_one_temperature() -> None:
+    """Such a background fills one bin, both ends of the curve."""
+    t_k = np.full((64, 64), 290.0)
+    t_k[::8, ::8] += 0.05
+    assert np.ptp(agc.Agc(Agc())(t_k)) > 0
 
 
 def test_one_noisy_pixel_leaves_a_smooth_frame_its_greys() -> None:

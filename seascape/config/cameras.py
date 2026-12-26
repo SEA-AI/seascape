@@ -161,7 +161,7 @@ class Agc(Model):
         gt=0.0,
         description="The steepest the transfer curve may be before ACE bends it, in "
         "grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame "
-        "stays grain.",
+        "stays faint.",
     )
     # §6.8.10 keeps 85 % of the curve each frame, and §5.1 runs at 60 Hz.
     tau_s: float = Field(
@@ -171,7 +171,7 @@ class Agc(Model):
     )
     # §6.8.8, Smoothing Factor; a higher value puts more in the detail. Judgement:
     # Camera Adjustments' parameter table names it SigmaR, read here as an
-    # edge-preserving filter's range sigma, in counts.
+    # edge-preserving filter's range sigma, in 16-bit counts, as FLIR gives no unit.
     smoothing: float = Field(
         default=1250.0,
         gt=0.0,
