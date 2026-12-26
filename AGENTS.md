@@ -151,16 +151,13 @@ The full guides are the `architecture`, `stack` and `tests` skills.
 These mirror CI, which runs them all. Locally, run the linters and only the tests the change touches, such as `uv run pytest tests/test_wear.py`; leave the whole suite to CI.
 
 ```bash
-uvx ruff check .
-uvx ruff format --check .
-uvx tombi format --check
-uvx ty check
-uvx --from import-linter lint-imports
-git ls-files -z '*.py' | xargs -0 uv run python tools/comments.py
+uvx pre-commit run --all-files
 uv run pytest
 ```
 
-The linters go through `uvx` deliberately: never add them to a dependency group and never pin them, `.pre-commit-config.yaml` included. `uvx pre-commit install` automates all but pytest.
+The linters go through `uvx` deliberately: never add them to a dependency group and never pin them, `.pre-commit-config.yaml` included.
+
+Run `uvx pre-commit install` before the first commit in a clone; its worktrees share the hooks. Claude Code does it as a session starts, except in a project's cloud thread, which [runs no repository hooks](https://code.claude.com/docs/en/claude-projects.md#what-threads-pick-up-from-your-repositories).
 
 The suite includes the render checks, marked `render`. Cycles takes a GPU where there is one and the CPU otherwise, as on CI. A test that probes only the sea or sky builds `scenarios/open-sea.toml`, which imports no hull.
 

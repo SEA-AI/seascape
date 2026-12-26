@@ -12,8 +12,8 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
 
-  # Local rather than astral-sh/ruff-pre-commit, whose `rev` would be a second
-  # ruff version drifting against the uvx one that CI runs.
+  # Local rather than astral-sh/ruff-pre-commit, whose `rev` would pin
+  # ruff.
   - repo: local
     hooks:
       - id: ruff-check
