@@ -1091,11 +1091,12 @@ def test_a_sentry_records_its_colour_cameras_1200_wide() -> None:
         assert width == 1200
 
 
-def test_the_watchkeeper_thermals_toe_out_symmetrically() -> None:
+def test_the_watchkeeper_thermals_are_one_camera_toed_out_symmetrically() -> None:
     line = 'rigs = { bow = { preset = "watchkeeper", height_m = 10.0 } }'
     rig = load(BASELINE, [line]).rigs["bow"]
     left, right = rig.cameras["t2"], rig.cameras["t1"]
-    assert left.yaw_deg == -right.yaw_deg < 0.0
+    assert left.yaw_deg < 0.0
+    assert left == right.model_copy(update={"yaw_deg": -right.yaw_deg})
 
 
 def test_an_undistortion_renders_the_pinhole_its_recorder_dewarps_to() -> None:
