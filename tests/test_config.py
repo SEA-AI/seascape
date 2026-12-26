@@ -52,6 +52,7 @@ INSHORE = SCENARIOS / "inshore-sentry.toml"
 COAST = SCENARIOS / "coast-detail.toml"
 DATASET = SCENARIOS / "dataset.toml"
 AUTONOMICS = SCENARIOS / "autonomics-dataset.toml"
+PLACES = SCENARIOS / "places.toml"
 SCHEMA = Path(__file__).parents[1] / "schema" / "scenario.json"
 
 
@@ -455,9 +456,53 @@ def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     assert (path.parent / line.removeprefix("#:schema ")).resolve() == SCHEMA
 
 
-@pytest.mark.parametrize("path", [ARCHIPELAGO, COAST, INSHORE, DATASET, AUTONOMICS])
+@pytest.mark.parametrize(
+    "path", [ARCHIPELAGO, COAST, INSHORE, DATASET, AUTONOMICS, PLACES]
+)
 def test_a_randomized_example_loads(path: Path) -> None:
     load(path)
+
+
+@pytest.fixture(scope="module")
+def harbours(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A scenario that draws one of two places and sets its own wind."""
+    into = tmp_path_factory.mktemp("places")
+    for name, visibility_km in (("a", 5.0), ("b", 9.0)):
+        (into / f"{name}.toml").write_text(
+            f'name = "{name}"\nsky.visibility_km = {visibility_km}\n'
+            "sea = { wind_speed_mps = 4.0, fetch_km = 7.0 }\n"
+        )
+    path = into / "drawn.toml"
+    path.write_text(
+        'place = { choice = [{ preset = "./a.toml" }, { preset = "./b.toml" }] }\n'
+        "sea.wind_speed_mps = 11.0\n"
+        '[rigs.bow]\npreset = "watchkeeper"\nheight_m = 5.0\n'
+    )
+    return path
+
+
+def test_the_seed_draws_the_place_and_the_place_its_sky(harbours: Path) -> None:
+    seen = {
+        (scenario.place.name, scenario.sky.visibility_km)
+        for scenario in (load(harbours, [f"seed = {seed}"]) for seed in range(20))
+        if scenario.place is not None
+    }
+
+    assert seen == {("a", 5.0), ("b", 9.0)}
+
+
+def test_a_scenario_wins_over_its_place(harbours: Path) -> None:
+    sea = load(harbours, ["sea.fetch_km = 3.0"]).sea
+
+    assert (sea.wind_speed_mps, sea.fetch_km) == (11.0, 3.0)
+
+
+def test_every_shipped_place_loads_and_goes_by_its_file_name() -> None:
+    for path in (PRESETS / "place").glob("*.toml"):
+        place = load(PLACES, [f'place = {{ preset = "{path.stem}" }}']).place
+
+        assert place is not None
+        assert place.name == path.stem
 
 
 def test_every_shipped_preset_parses() -> None:
@@ -468,6 +513,7 @@ def test_every_shipped_preset_parses() -> None:
         "cameras",
         "objects",
         "agc",
+        "place",
     }
     for preset in presets:
         tomllib.load(preset.open("rb"))

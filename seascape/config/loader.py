@@ -15,6 +15,8 @@ Rules:
 3. Tables merge, everything else replaces. A list, or a table naming a preset, is
    replaced whole.
 
+4. A `place` fills in what the rest of the scenario leaves out, and never replaces it.
+
 Any field can instead be a draw, a table named for one of `draws.DRAWS` such as
 `{ uniform = [lo, hi] }`, resolved after both forms of reuse and before validation.
 """
@@ -91,6 +93,7 @@ def _include_path(name: Any, base: Path | None, block: str | None = None) -> Pat
     return path
 
 
+_FILLED_BY_PLACE = ("sky", "sea", "objects")
 _KEYED = {"rigs", "cameras", "videos"}
 
 
@@ -342,6 +345,21 @@ def resolve(
     return data
 
 
+def _placed(tree: dict[str, Any], seed: int) -> dict[str, Any]:
+    """The scenario over the world of the place it names or draws, which keeps only its
+    name.
+    """
+    place, path = tree.get("place"), "draw/place"
+    while (name := kind(place)) is not None:
+        place = DRAWS[name].model_validate(place).draw(substream(seed, path))
+        path = f"{path}/{name}"
+    if not isinstance(place, dict):
+        return tree
+    world = {key: place[key] for key in _FILLED_BY_PLACE if key in place}
+    kept = {key: value for key, value in place.items() if key not in world}
+    return _merge(world, tree) | {"place": kept}
+
+
 def instantiate(tree: dict[str, Any], seed: int | None = None) -> Scenario:
     """Draw every random field of a `resolve`d scenario from `seed`, the tree's own
     when None, and validate it. The tree is left as it was, for the next seed.
@@ -357,6 +375,7 @@ def instantiate(tree: dict[str, Any], seed: int | None = None) -> Scenario:
         raise ValueError("seed cannot be drawn: it seeds the draws")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError(f"seed must be a whole number from 0, not {seed!r}")
+    data = _placed(data, seed)
     if "sky" in data:
         data["sky"] = _draw(data["sky"], seed, "draw/sky")
     for option in _outcomes(data.get("objects")):

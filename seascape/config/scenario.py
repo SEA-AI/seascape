@@ -13,7 +13,7 @@ from seascape.assets import manifest
 from seascape.config.cameras import Band, Mount, Name, Rig
 from seascape.config.draws import substream
 from seascape.config.objects import MAX_HULLS, Farm, Object, Ownship, Targets, Turn
-from seascape.config.world import Land, Sea, Sky
+from seascape.config.world import Land, Place, Sea, Sky
 from seascape.model import Model, ScenarioWarning
 from seascape.physics import waves
 from seascape.physics.atmosphere import SURFACE_SEA_K
@@ -125,6 +125,10 @@ class Scenario(Model):
     seed: int = Field(default=0, ge=0, description="Seeds every random draw.")
     rigs: dict[Name, Rig] = Field(
         min_length=1, description="The products on the ownship, by name."
+    )
+    place: Place | None = Field(
+        default=None,
+        description="Where the scene is, or a choice of places for the seed to draw.",
     )
     ownship: Ownship = Field(default_factory=Ownship)
     targets: Targets | None = Field(default=None, description="A ring of vessels.")

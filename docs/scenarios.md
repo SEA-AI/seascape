@@ -103,6 +103,20 @@ uv run seascape render scenarios/dataset.toml --variants 8 -o out/
 
 Each draw comes from a stream named for the field, so a new draw leaves the others as they were; a list item is named by its position. `labels.json` records the values drawn, under `info.scenario`.
 
+## Places
+
+`place` says where the scene is, and its preset brings the sky, sea and traffic typical there. A choice lets the seed pick one:
+
+```toml
+place = { choice = [{ preset = "open_sea" }] }
+
+[rigs.bow]
+preset = "watchkeeper"
+height_m = 5.0
+```
+
+Whatever the scenario sets itself, or inherits by `extends`, wins over the place. [`scenarios/places.toml`](../scenarios/places.toml) renders one place per seed, and `labels.json` names it under `info.scenario.place`. The places are in `seascape/config/presets/place/`.
+
 ## Skies
 
 By default the sky is Blender's Sky Texture: clear, at any sun elevation down to twilight. `sky.hdri` puts a photographed sky in its place, one of Poly Haven's pure skies listed in [`seascape/assets/skies.toml`](../seascape/assets/skies.toml), fetched into the asset cache on first use. The photo turns so its sun sits at `sun_bearing_deg`. Its elevation is the photographed one, or none where no disc shows, so a scenario with `hdri` leaves `sun_elevation_deg` out. Set `sky.sun_diffuse_fraction` to put a sun behind a photo's cloud; it then takes `sun_elevation_deg`. LWIR keeps its own clear sky and takes the photo's sun and clouds, each cloud a blackbody as warm as the air at `cloud_base_m`, seen through the air under it. Its haze is the open sea's; `sky.haze_type = "rural"`, for wind off the land, hides less at the same visibility, except in fog, under 1 km, which is the same for both. `seascape assets list` labels each sky by cloud cover and sun band, such as "clear low sun"; the server's `catalog` gives them as fields. Each photo's cloud genus sets `cloud_base_m` unless the scenario does; a cirrus sky is LOWTRAN's standard cirrus and ignores it. A photo's radiance is in its own exposure, so an exr build compares only with builds of the same sky.
