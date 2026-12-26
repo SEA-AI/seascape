@@ -1,0 +1,8 @@
+# Teledyne FLIR Boson+ 640 with its 18 mm, 24 deg lens.
+# https://oem.flir.com/products/boson-plus/
+extends = "boson_640_24deg.toml"
+
+[microbolometer]
+# Judgement: Professional grade. Its 30 mK at f/1.0 (Boson datasheet Rev 350, table 15)
+# scaled by (f/#)^2 / tau, as the Boson's is. An upper bound.
+netd_k = 0.036

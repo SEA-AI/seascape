@@ -1,7 +1,8 @@
 # Cameras are named as the recorder's sensors file names them.
 # The design geometry: two thermal cameras toed out by 11.4 deg, one colour camera
 # between them. The calibrated tilts of a unit (up to 0.5 deg) and the lens offsets
-# are left out.
+# are left out. Measured: the thermal cameras' AGC is the profile a unit
+# reported while recording in 2026.
 model = "Watchkeeper"
 # Watchkeeper 1280 Gen 1.
 hardware_version = "Oscar_V10_1280_Gen_1"
@@ -13,12 +14,14 @@ hfov_deg = 136.0
 lens = { fisheye = [0.0, 0.0, 0.0, 0.0] }
 
 [cameras.t2]
-preset = "boson_640_24deg"
+preset = "boson_plus_640_24deg"
 yaw_deg = -11.4
+agc = { preset = "high_contrast" }
 
 [cameras.t1]
-preset = "boson_640_24deg"
+preset = "boson_plus_640_24deg"
 yaw_deg = 11.4
+agc = { preset = "high_contrast" }
 
 [videos]
 RGB1 = { kind = "undistortion", camera = "rgb1", hfov_deg = 130.0, vfov_deg = 65.5, downscale = 2 }
