@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -86,6 +87,18 @@ def test_a_forest_gives_up_the_lowest_ground_first() -> None:
     assert under.mean() == pytest.approx(0.5, abs=0.001)
     # Judgement: with nothing stripped the two would hold about as many.
     assert under[up_m < 3.0].mean() < 0.5 * under[up_m > 12.0].mean()
+
+
+def test_the_bare_shore_is_wider_in_some_coves(monkeypatch: pytest.MonkeyPatch) -> None:
+    up_m = np.broadcast_to(np.linspace(1.0, 10.0, 60), (1200, 60))
+
+    def spread(cove_m: float) -> float:
+        monkeypatch.setattr(terrain, "COVE_M", cove_m)
+        under = terrain.wooded(up_m, 0.5, np.random.default_rng(0))
+        return under[:, :30].reshape(20, -1).mean(axis=1).std()
+
+    # Judgement: clear of what the stands alone give a 300 m stretch.
+    assert spread(300.0) > 1.3 * spread(terrain.CELL_M)
 
 
 def test_every_boulder_splits_its_own_way() -> None:
@@ -194,16 +207,31 @@ def test_ground_draws_heat_as_a_deep_solid_over_a_day(
 
 def test_ground_the_sun_never_reaches_stays_colder_than_the_day() -> None:
     """Colder than the same face with nothing under it, which follows the air."""
-    env = thermal.Environment(
-        t_air_k=290.0, t_sea_k=290.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
-    )
-    shaded, sunlit = (
-        float(thermal.lit_temperature_k(thermal.ROCK, env, cos, 0.7)) for cos in (0, 1)
-    )
+    env = replace(SUNNY.env, t_air_k=290.0)
+    shaded = float(thermal.lit_temperature_k(thermal.ROCK, env, 0.0, 0.7))
     skin = replace(thermal.ROCK, interior="none", u_w_m2k=0.0)
     thin = float(thermal.lit_temperature_k(skin, env, 0.0, 0.7))
     assert shaded < thin - 0.5
-    assert sunlit > 290.0 + 4.5
+
+
+def test_deep_ground_lies_at_the_balance_of_the_day_s_mean() -> None:
+    env = replace(SUNNY.env, t_air_k=290.0)
+    deep = replace(thermal.ROCK, u_w_m2k=1e6)
+    # By hand: a half sine of sun over half the day averages 1 / pi of its peak, and
+    # half of Stockholm's 6.3 K range, times sin 50 / cos 59.3, is 4.73 K.
+    mean = replace(
+        thermal.ROCK,
+        interior="none",
+        u_w_m2k=0.0,
+        absorptance=thermal.ROCK.absorptance / math.pi,
+        absorptance_range=(0.0, 1.0),
+    )
+    day = replace(env, t_air_k=290.0 - 4.73)
+    ground_k, mean_k = (
+        thermal.lit_temperature_k(zone, at, 0.7, 1.0)
+        for zone, at in ((deep, env), (mean, day))
+    )
+    assert ground_k == pytest.approx(mean_k, abs=0.02)
 
 
 def test_every_canopy_stays_nearer_the_air_in_the_sun_than_the_ground() -> None:
@@ -433,59 +461,123 @@ def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
     assert 0 < bushes < trees.BUSHES_MAX / 3
 
 
-def test_houses_stand_apart_on_low_dry_ground_clear_of_trees() -> None:
-    size = {"width_m": 1200.0, "depth_m": 500.0, "height_m": 60.0}
-    scene.build(variant(land=[_coast(**size, tree_cover=1.0, houses=40)]), "eo")
-    stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
-    assert len(stood) == 40
-    assert {o.pass_index for o in stood} == {0}
-    at = np.array([o.location for o in stood])
-    _, corners = _corners("land_0")
-    up = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
-    house_up = at[:, 2] - earth.sea_z_m(*at[:, :2].T, RADIUS_M)
-    assert house_up.min() > terrain.SPRAY_M
-    assert house_up.mean() < 0.75 * up[up > terrain.SPRAY_M].mean()
-    apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
-    np.fill_diagonal(apart, np.inf)
-    assert apart.min() >= terrain.HOUSE_SPACING_M
+@pytest.fixture(scope="module")
+def village() -> SimpleNamespace:
+    """A wooded coast with 200 houses, off axis, measured before a later build clears
+    it.
+    """
+    size = {"width_m": 2200.0, "depth_m": 500.0, "height_m": 46.0, "bearing_deg": 60.0}
+    scene.build(variant(land=[_coast(**size, tree_cover=1.0, houses=200)]), "eo")
     planted = {"trees": [], "bushes": [], "boulders": []}
     for thing, matrix in _instances():
         planted[thing.name.split("_")[0]].append(matrix.translation[:2])
-    for roots in planted.values():
-        clear_m = np.linalg.norm(at[:, None, :2] - np.array(roots)[None], axis=2)
-        # Tolerance: the yard ends somewhere within the grid's last cell.
-        assert clear_m.min() > terrain.YARD_M - terrain.CELL_M
-
-
-def test_a_house_on_a_slope_neither_floats_nor_sinks() -> None:
-    coast = _coast(width_m=2200.0, depth_m=500.0, height_m=46.0, houses=200)
-    scene.build(variant(land=[coast]), "eo")
     ground = bpy.data.objects["land_0"]
     ground.modifiers.clear()
     bpy.context.view_layer.update()
+    stood = [o for o in bpy.data.objects if o.name.startswith("house_")]
     over_m = []
-    for house in (o for o in bpy.data.objects if o.name.startswith("house_")):
+    for house in stood:
         for corner in {tuple(v.co) for v in house.data.vertices if v.co.z < 0.0}:
             at = house.matrix_world @ Vector(corner)
             hit, found, *_ = ground.ray_cast(Vector((*at[:2], 500.0)), (0, 0, -1))
             assert hit
             over_m.append((found.z - at.z, house.location.z - found.z))
-    foot_m, floor_m = np.array(over_m).T
+    return SimpleNamespace(
+        at=np.array([o.location for o in stood]),
+        ridges=np.array([o.matrix_world.to_3x3().col[0] for o in stood]),
+        labels={o.pass_index for o in stood},
+        corners=_corners("land_0")[1],
+        planted=planted,
+        over_m=np.array(over_m),
+        along=_coast(**size).R_world_land[:, 0],
+    )
+
+
+def test_houses_stand_apart_on_low_dry_ground(village: SimpleNamespace) -> None:
+    at = village.at
+    assert len(at) == 200
+    assert village.labels == {0}
+    up, house_up = (
+        p[:, 2] - earth.sea_z_m(*p[:, :2].T, RADIUS_M) for p in (village.corners, at)
+    )
+    assert house_up.min() > terrain.SPRAY_M
+    assert house_up.mean() < 0.75 * up[up > terrain.SPRAY_M].mean()
+    apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    # Tolerance: the mesh keeps 32-bit floats.
+    assert apart.min() >= terrain.HOUSE_SPACING_M - 1e-3
+
+
+@pytest.mark.parametrize("kind", ["trees", "bushes", "boulders"])
+def test_a_yard_stays_clear(village: SimpleNamespace, kind: str) -> None:
+    roots = np.array(village.planted[kind])
+    clear_m = [np.linalg.norm(roots - at, axis=1).min() for at in village.at[:, :2]]
+    # Tolerance: the yard ends somewhere within the grid's last cell.
+    assert min(clear_m) > terrain.YARD_M - terrain.CELL_M
+
+
+def test_a_house_on_a_slope_neither_floats_nor_sinks(village: SimpleNamespace) -> None:
+    foot_m, floor_m = village.over_m.T
     assert foot_m.min() > 0.0
     # Tolerance: a corner reaches just past the cell its floor is levelled on.
     assert floor_m.min() > -houses.SILL_M
 
 
-def test_a_house_lies_along_its_shore() -> None:
-    scene.build(variant(land=[_coast(bearing_deg=60.0, houses=40)]), "eo")
-    ridges = [
-        o.matrix_world.to_3x3().col[0]
-        for o in bpy.data.objects
-        if o.name.startswith("house_")
-    ]
-    along = _coast(bearing_deg=60.0).R_world_land[:, 0]
-    # Tolerance: the mean of 40 houses, each 0.4 rad off, one standard deviation.
-    assert np.mean(ridges, axis=0)[:2] @ along > 0.85
+def test_a_house_lies_along_its_shore(village: SimpleNamespace) -> None:
+    # Tolerance: the mean of 200 houses, each 0.4 rad off, one standard deviation.
+    assert village.ridges.mean(axis=0)[:2] @ village.along > 0.85
+
+
+def _flat(wooded: np.ndarray) -> np.ndarray:
+    """Where 60 houses settle on level ground 1500 m by 1000 m, (60, 2)."""
+    x_m, y_m = (terrain.CELL_M * np.arange(n) for n in wooded.shape)
+    up_m = np.full(wooded.shape, 3.0)
+    rng = np.random.default_rng(0)
+    sites, _, _ = terrain.settled(x_m, y_m, up_m, wooded, 60, rng)
+    i, j = np.unravel_index(sites, wooded.shape)
+    return np.column_stack([x_m[i], y_m[j]])
+
+
+def test_houses_gather_in_villages() -> None:
+    at = _flat(np.zeros((300, 200), bool))
+    apart = np.linalg.norm(at[:, None] - at[None], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    # Clark & Evans, Ecology 35, 1954: strewn at random, the nearest lies
+    # 0.5 / sqrt(density) off, 79 m here.
+    assert apart.min(axis=1).mean() < 0.5 * 79.0
+
+
+def test_most_houses_stand_in_the_open() -> None:
+    wooded = np.zeros((300, 200), bool)
+    wooded[:, ::2] = True
+    at = _flat(wooded)
+    in_the_open = (at[:, 1] / terrain.CELL_M) % 2 == 0
+    # Judgement: evenly strewn, half would.
+    assert (~in_the_open).mean() > 0.75
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_roof_takes_a_roof_s_finish() -> None:
+    painted = {finish.rgb for finish in houses_look.ROOFS}
+    for mesh in houses_look.houses(None, np.random.default_rng(0)):
+        for face in mesh.polygons:
+            matte = mesh.materials[face.material_index].node_tree.nodes["Diffuse BSDF"]
+            rgb = tuple(round(c, 3) for c in matte.inputs["Color"].default_value[:3])
+            # Judgement: a wall stands upright, a roof slopes 45 deg at most.
+            assert (rgb in painted) == (face.normal.z > 0.5)
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_houses_meet_the_sheltered_wind(monkeypatch: pytest.MonkeyPatch) -> None:
+    met = []
+    monkeypatch.setattr(
+        land,
+        "houses",
+        lambda heat, rng: met.append(heat) or houses_look.houses(heat, rng),
+    )
+    land.add_land(variant(land=[_coast(tree_cover=0.0, houses=1)]), RADIUS_M, SUNNY)
+    calm = thermal.sheltered_wind_m_s(SUNNY.env.wind_m_s)
+    assert [h.env.wind_m_s for h in met] == [calm]
 
 
 def test_houses_past_the_dry_ground_are_left_out() -> None:
@@ -581,6 +673,7 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     def kelvin(cover: float) -> float:
         scenario = variant(
             rig={"height_m": 12.0},
+            # Judgement: the frame spans several ledges and turf patches, not one.
             cameras={"ir": {"hfov_deg": 2.5, "width_px": 24, "height_px": 24}},
             land=[_coast(range_m=300.0, tree_cover=cover)],
             sky={"sun_bearing_deg": 180.0, "sun_elevation_deg": 40.0},
@@ -698,13 +791,23 @@ def test_turf_fills_some_of_the_rock_clear_of_the_waves(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_ledges_face_some_of_the_rock_away_from_the_sun(tmp_path: Path) -> None:
-    low = variant(sky={"sun_elevation_deg": 30.0}, sea={"wind_speed_mps": 3.0})
-    _seen(land._radiating(15.0, heat.surroundings(low)).ground, tmp_path / "a.exr")
-    seen_k = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
-    cold_k, warm_k = np.quantile(seen_k, (0.1, 0.9))
-    # Judgement: clear of what level rock's patches span.
-    assert warm_k > cold_k + 4.0
+def test_ledges_are_level_but_for_the_drops_between(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    low = heat.surroundings(
+        variant(sky={"sun_elevation_deg": 30.0}, sea={"wind_speed_mps": 3.0})
+    )
+
+    def seen_k() -> np.ndarray:
+        _seen(land._radiating(15.0, low).ground, tmp_path / "a.exr")
+        return lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
+
+    ledges_k = seen_k()
+    monkeypatch.setattr(land, "RELIEF_M", 0.0)
+    off_k = np.abs(ledges_k - seen_k())
+    # Measured: 0.20 of it; relief without steps, 0.12.
+    assert (off_k < 0.3).mean() > 0.16
+    assert (off_k > 2.0).mean() > 0.1
 
 
 @pytest.mark.render
@@ -794,22 +897,28 @@ def test_ground_a_forest_hides_from_the_night_sky_stays_warmer(tmp_path: Path) -
 
 
 @pytest.mark.render
-@pytest.mark.usefixtures("empty_blend")
-def test_the_forest_s_floor_warms_as_soil(tmp_path: Path) -> None:
-    """In little wind, where soil and leaves part most, under a sky about as bright, so
-    little hangs on how much of it each mirrors.
-    """
-    calm = heat.surroundings(
-        variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 1.0})
+@pytest.mark.usefixtures("empty_blend", "level_rock")
+@pytest.mark.parametrize(
+    ("ground", "zone", "lee"),
+    [
+        pytest.param(WOODED, thermal.SOIL, True, id="floor"),
+        pytest.param(BARE, thermal.ROCK, False, id="rock"),
+    ],
+)
+def test_ground_warms_as_what_it_is_in_the_wind_it_meets(
+    tmp_path: Path, ground: Mapping[str, float], zone: thermal.Zone, lee: bool
+) -> None:
+    """Under a sky about as bright, so little hangs on how much of it each mirrors."""
+    windy = heat.surroundings(
+        variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 8.0})
     )
-    ground = land._radiating(15.0, calm).ground
+    look = land._radiating(15.0, windy).ground
     warm = lwir.band_radiance(290.0)
-    floor = _seen(ground, tmp_path / "a.exr", ground=WOODED, sky=warm)
-    soil_k = thermal.lit_temperature_k(
-        thermal.SOIL, calm.env, math.sin(math.radians(50.0)), 1.0
-    )
-    # Judgement: its ledges tilt it from the sun, by a kelvin or so.
-    assert _kelvin(floor) == pytest.approx(soil_k, abs=1.5)
+    seen_k = _kelvin(_seen(look, tmp_path / "a.exr", ground=ground, sky=warm))
+    env = (heat.sheltered(windy) if lee else windy).env
+    expected_k = thermal.lit_temperature_k(zone, env, math.sin(math.radians(50.0)), 1.0)
+    # Judgement: its patches and cracks move the median by less.
+    assert seen_k == pytest.approx(expected_k, abs=1.0)
 
 
 @pytest.mark.render
@@ -827,7 +936,7 @@ def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
+def test_no_two_stands_are_as_warm(tmp_path: Path) -> None:
     """A row of flat crowns, each in a stand of its own."""
     leaf = land._radiating(15.0, SUNNY).leaf["pine"]
     _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=1700.0)
@@ -847,8 +956,9 @@ def test_a_tree_is_about_as_warm_as_its_neighbours(tmp_path: Path) -> None:
         _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=across_m)
         seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
         scatter.append(np.median(seen, axis=(0, 2)).std())
-    # Judgement: with no stands the two would scatter alike.
-    assert scatter[0] < 0.6 * scatter[1]
+    # Measured: 0.29, or 0.20 with nothing of a tree's own. Judgement: with no stands the
+    # two would scatter alike.
+    assert 0.25 * scatter[1] < scatter[0] < 0.6 * scatter[1]
 
 
 @pytest.mark.render

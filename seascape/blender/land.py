@@ -26,7 +26,6 @@ from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
 from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
-from seascape.physics.houses import TALLEST_M
 
 # Judgement: a ledge's height, how much of it is the drop to the next, and how far the
 # rock's relief bends it off the level.
@@ -92,8 +91,8 @@ class Look(NamedTuple):
 
 
 def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[float]:
-    """Add every island of `scenario`; return how high each can stand, trees and
-    houses included.
+    """Add every island of `scenario`; return how high each can stand, trees
+    included; no house stands taller.
 
     Args:
         scenario: Its land and seed.
@@ -159,15 +158,16 @@ def add_land(scenario: Scenario, radius_m: float, heat: Heat | None) -> list[flo
                 ),
             ]
         _plant(island, layers, substream(scenario.seed, f"land/{i}/planting"))
-        tree_m = trees.SPREAD[1] * tall_m
-        tops_m.append(land.height_m + max(tree_m, TALLEST_M if land.houses else 0.0))
+        tops_m.append(land.height_m + trees.SPREAD[1] * tall_m)
     return tops_m
 
 
 def _painted() -> Look:
     """What an EO camera sees; the same on every island."""
     return Look(
-        ground=_material("ground", partial(_floor, rock=_shore, forest=_moss)),
+        ground=_material(
+            "ground", partial(_floor, rock=_shore, turf=_moss, forest=_moss)
+        ),
         stone=_material("stone", partial(_boulder, stone=_stone)),
         leaf={
             name: _material(
@@ -200,14 +200,14 @@ def _radiating(tree_height_m: float, heat: Heat) -> Look:
         name="canopy",
         shade_m=CROWN_REACH * tree_height_m,
     )
-    # Limitation: turf in the open shares the floor's material, and so its calm air.
     under = partial(_patchy, shade_m=SHADE_REACH * tree_height_m)
     rock = partial(under, zone=thermal.ROCK, heat=heat, name="rock")
+    turf = partial(under, zone=thermal.SOIL, heat=heat, name="turf")
     floor = partial(under, zone=thermal.SOIL, heat=sheltered(heat), name="floor")
     leaf = _material("leaf", partial(_crown, foliage=crown))
     bark = _material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
     return Look(
-        ground=_material("ground", partial(_floor, rock=rock, forest=floor)),
+        ground=_material("ground", partial(_floor, rock=rock, turf=turf, forest=floor)),
         stone=_material("stone", partial(_boulder, stone=rock)),
         leaf=dict.fromkeys(trees.SPECIES, leaf),
         bark=dict.fromkeys(trees.SPECIES, bark),
@@ -238,9 +238,9 @@ def _material(
 
 
 def _floor(
-    tree: bpy.types.NodeTree, rock: Surface, forest: Surface
+    tree: bpy.types.NodeTree, rock: Surface, turf: Surface, forest: Surface
 ) -> bpy.types.NodeSocket:
-    """Bare rock, and the forest's floor under trees and as turf, ragged-edged."""
+    """Bare rock under patches of turf, and the forest's floor, their borders ragged."""
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
     # Judgement: the border strays by tufts and boulders, a metre or so across.
     tufts = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 1.0})
@@ -249,14 +249,16 @@ def _floor(
     patches = node(
         tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.15, "Detail": 4.0}
     )
-    turf = Num(tree, patches.outputs["Factor"]).op("GREATER_THAN", 0.5)
+    grown = Num(tree, patches.outputs["Factor"]).op("GREATER_THAN", 0.5)
     above = Num(tree, attribute(tree, HEIGHT).outputs["Factor"]).op(
         "GREATER_THAN", terrain.TURF_M
     )
     wooded = (share + tufts.outputs["Factor"]).op("GREATER_THAN", 1.0)
-    wooded = wooded.op("MAXIMUM", turf * above)
     normal = _ledges(tree)
-    return mix_shader(tree, wooded.socket, rock(tree, normal), forest(tree, normal))
+    bare = mix_shader(
+        tree, (grown * above).socket, rock(tree, normal), turf(tree, normal)
+    )
+    return mix_shader(tree, wooded.socket, bare, forest(tree, normal))
 
 
 def _boulder(tree: bpy.types.NodeTree, stone: Surface) -> bpy.types.NodeSocket:
