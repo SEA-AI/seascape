@@ -110,20 +110,21 @@ _FADE = (
     ("Half K Sq", "Vector"),
     ("Damped", "Vector"),
 )
-_EDGE = (("Edge", "Float"),)
-_MESH_FADE = (("Half K", "Vector"), ("Damped", "Vector"))
 _SLOPE = (("Slope X", "Vector"), ("Slope Y", "Vector"))
 _SUMS = (("Sum X", "Vector"), ("Sum Y", "Vector"), ("Sum Z", "Vector"))
 
 
-def _half_k_footprint(
-    group: bpy.types.NodeTree, given: bpy.types.NodeOutputs
+def _fade(
+    group: bpy.types.NodeTree, given: bpy.types.NodeOutputs, calm: bool
 ) -> bpy.types.NodeSocket:
-    """Footprint k / 2 of each lane, the pixel's footprint along the wave: footprint^2
-    = across^2 + (along^2 - across^2) cos^2.
+    """How much of each lane the pixel draws, `waves.visibility` at its footprint
+    along the wave, footprint^2 = across^2 + (along^2 - across^2) cos^2: sin(y) / y
+    at y = footprint k / 2, held at 0 past pi; scaled by `Calm` in a `Damped` lane.
 
     cos^2 is `fade_axis`'s. A judgement: the wave fades at the band's RMS footprint,
     not by the band's mean visibility.
+
+    Built alike in every group, so Cycles merges a triple's fade across them.
     """
     along_x, along_y, _ = separate(group, given["Along"])
     heading = vector(
@@ -140,25 +141,12 @@ def _half_k_footprint(
         given["Stretch"],
         given["Across Sq"],
     )
-    return vector(
+    y = vector(
         group,
         "POWER",
         vector(group, "MULTIPLY", footprint_sq, given["Half K Sq"]),
         (0.5, 0.5, 0.5),
     )
-
-
-def _fade(
-    group: bpy.types.NodeTree,
-    given: bpy.types.NodeOutputs,
-    y: bpy.types.NodeSocket,
-    calm: bool,
-) -> bpy.types.NodeSocket:
-    """How much of each lane is drawn, `waves.visibility` at y = footprint k / 2:
-    sin(y) / y, held at 0 past pi; scaled by `Calm` in a `Damped` lane.
-
-    Built alike in every group, so Cycles merges a triple's fade across them.
-    """
     seen = vector(
         group,
         "DIVIDE",
@@ -172,28 +160,26 @@ def _fade(
     return seen
 
 
-def _wave_group(calm: bool, on_mesh: bool) -> bpy.types.NodeTree:
-    """Three waves, each as far as `_fade` says the pixel resolves it, or the mesh,
-    whose edge is as long whichever way a wave runs. Each adds its
+def _wave_group(calm: bool) -> bpy.types.NodeTree:
+    """Three waves, each as far as `_fade` says the pixel resolves it. Each adds its
     slope sin(phase) to `Sum X` and `Sum Y` and `Lift` cos(phase) to `Sum Z`, per lane:
     a downward acceleration in g when `Lift` is a k, a height when it is a.
     """
-    name = ("mesh_waves" if on_mesh else "waves") + ("_calm" if calm else "")
-    footprint, fade = (_EDGE, _MESH_FADE) if on_mesh else (_FOOTPRINT, _FADE)
+    name = "waves_calm" if calm else "waves"
     if name in bpy.data.node_groups:
         return bpy.data.node_groups[name]
     group, given, out = node_group(
         name,
         (
             ("Position", "Vector"),
-            *footprint,
+            *_FOOTPRINT,
             ("Calm", "Float"),
             *_SUMS,
             ("Kx", "Vector"),
             ("Ky", "Vector"),
             ("W", "Vector"),
             ("Phase", "Vector"),
-            *fade,
+            *_FADE,
             *_SLOPE,
             ("Lift", "Vector"),
         ),
@@ -213,11 +199,7 @@ def _wave_group(calm: bool, on_mesh: bool) -> bpy.types.NodeTree:
             vector(group, "MULTIPLY_ADD", given["W"], time_s, given["Phase"]),
         ),
     )
-    if on_mesh:
-        y = vector(group, "SCALE", given["Half K"], given["Edge"])
-    else:
-        y = _half_k_footprint(group, given)
-    seen = _fade(group, given, y, calm)
+    seen = _fade(group, given, calm)
 
     def shown(trig: str) -> bpy.types.NodeSocket:
         return vector(group, "MULTIPLY", vector(group, trig, phase), seen)
@@ -262,7 +244,6 @@ def _set_triple(
         "Ty": _lanes(triple, lambda w: axes[w].ty),
         "Band": _lanes(triple, lambda w: axes[w].band),
         "Half K Sq": _lanes(triple, lambda w: (w.k_rad_m / 2) ** 2),
-        "Half K": _lanes(triple, lambda w: w.k_rad_m / 2),
         "Damped": _lanes(triple, lambda w: float(w in damped)),
         "Kx": _lanes(triple, lambda w: w.k_east_rad_m),
         "Ky": _lanes(triple, lambda w: w.k_north_rad_m),
@@ -272,8 +253,8 @@ def _set_triple(
         "Slope X": _lanes(triple, lambda w: lift(w) * math.sin(w.toward_rad)),
         "Slope Y": _lanes(triple, lambda w: lift(w) * math.cos(w.toward_rad)),
     }
-    for name in sets.keys() & inputs.keys():
-        inputs[name].default_value = sets[name]
+    for name, value in sets.items():
+        inputs[name].default_value = value
 
 
 def _sums(
@@ -289,8 +270,8 @@ def _sums(
     Args:
         tree: The tree the groups go in.
         triples: The waves, three a group.
-        given: The groups' Position, the pixel's footprint or the mesh's Edge, and the
-            Calm that scales the damped waves; without a Calm none is scaled.
+        given: The groups' Position and footprint, and the Calm that scales the
+            damped waves; without a Calm none is scaled.
         damped: The waves a slick calms.
         lift: As `_set_triple`'s.
         name: Names each group's node, with its place.
@@ -299,7 +280,7 @@ def _sums(
     for i, triple in enumerate(triples):
         calmed = "Calm" in given and not damped.isdisjoint(triple)
         waves = tree.nodes.new("ShaderNodeGroup")
-        waves.node_tree = _wave_group(calmed, on_mesh="Edge" in given)
+        waves.node_tree = _wave_group(calmed)
         waves.name = f"{name}_{i}"
         for of, socket in given.items():
             if of != "Calm" or calmed:
@@ -369,7 +350,11 @@ def _displacement(
         (Num(tree, _pixel_width(tree)) * mesh.edge_px).op("MAXIMUM", mesh.edge_m).socket
     )
     edge_m.node.name = "sea_mesh_edge"
-    given = {"Position": position, "Edge": edge_m}
+    given = {
+        "Position": position,
+        "Across Sq": scalar(tree, "MULTIPLY", edge_m, edge_m),
+        "Stretch": 0.0,
+    }
     if calm is not None:
         given["Calm"] = calm
     sums = _sums(
