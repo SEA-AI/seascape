@@ -449,7 +449,8 @@ def test_a_sun_s_strength_is_irradiance_in_the_world_s_radiance(
     assert blend.read(tmp_path / "frame.exr")[..., :3] == pytest.approx(1.0, rel=1e-3)
 
 
-UNSEEN = sea.Seen()
+MESH = sea.mesh([], 300.0)
+UNSEEN = sea.Seen(MESH)
 
 
 def _svm_errors(
@@ -485,7 +486,7 @@ def _svm_errors(
         sea_light(scenario.sky, band),
         seen,
     )
-    sea.water(scenario.sea, 300.0, material)
+    sea.water(scenario.sea, 300.0, material, MESH)
     add_haze(scenario.sky, band, 300.0)
     tree = material.node_tree
     output = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
@@ -601,7 +602,7 @@ def test_the_heaviest_drawn_whitecaps_fit_cycles_svm_stack(
     grids = tuple(
         waves.FoamGrid(-8 * cell_m, 0.0, cell_m, 16, 16) for cell_m in (0.25, 1.0, 4.0)
     )
-    seen = sea.Seen(foam_grids=grids)
+    seen = sea.Seen(MESH, foam_grids=grids)
     drawn = _heaviest_drawn_sea(strongest=True, sky=MISTED_PHOTO)
     with white_photo(tmp_path):
         errors = _svm_errors(capfd, drawn, _wakes(1), band, seen=seen)
@@ -635,9 +636,9 @@ def test_the_wakes_a_build_lays_fit_cycles_svm_stack(
 @pytest.mark.render
 def test_the_svm_check_sees_an_overflow(capfd: pytest.CaptureFixture[str]) -> None:
     """A build that keeps Cycles off its SVM, as OSL does, would pass the checks above
-    on any shader.
+    on any shader. The heaviest sea leaves room for about 65 of the pad's shaders.
     """
-    assert _svm_errors(capfd, _heaviest_drawn_sea(), _wakes(0), "eo", pad=64)
+    assert _svm_errors(capfd, _heaviest_drawn_sea(), _wakes(0), "eo", pad=128)
 
 
 @pytest.mark.render

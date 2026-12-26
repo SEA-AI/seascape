@@ -1,11 +1,13 @@
-"""The sea's grid, and the waves it draws: tall ones displaced, the rest as normals."""
+"""The sea's grid, and the waves it draws: long ones displaced, the rest as normals."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 import bpy
 
 from seascape.blender.blend import (
+    Num,
+    Operand,
     combine,
     feed,
     node,
@@ -15,25 +17,29 @@ from seascape.blender.blend import (
     separate,
     vector,
 )
-from seascape.blender.sea.pixel import _instance, _Pixel, _pixel
+from seascape.blender.rigs import View
+from seascape.blender.sea.pixel import _footprint, _Pixel, _pixel_width
 from seascape.config import Scenario, Sea
 from seascape.physics.earth import earth_radius_m, horizon_m, sea_z_m
-from seascape.physics.waves import Wave, fade_axis, tallest
+from seascape.physics.waves import Mesh, Wave, fade_axis
 
-# A judgement: the waves carrying this share of their own sea's height variance are
-# drawn as geometry, the rest as shading.
-DISPLACED_HEIGHT_SHARE = 0.999
-# Measured: the shortest wave drawn as geometry; 1 m overflows Cycles' SVM stack, which
-# surface and displacement share, at 7 m/s in eo, 2 m fits.
-DISPLACED_MIN_M = 4.0
-# A judgement: the micropolygon edge adaptive subdivision dices the sea to, in pixels.
-DICING_PX = 4.0
-# A judgement: the longest edge it dices to near the camera, an eighth of the shortest
+# A judgement: the shortest wave drawn as geometry. From a small boat's eye the ripples
+# a frame shows are 0.5 to 4 m long, and only geometry hides one behind another.
+DISPLACED_MIN_M = 0.5
+# Judgement: the edge adaptive subdivision dices the sea to, in pixels' width. Memory
+# grows as its inverse square: at 1 a narrow lens runs past 13 GB.
+DICING_PX = 2.0
+# Judgement: what a camera's `width_px^2 / fov / edge^2` may reach before its edges grow
+# past `DICING_PX`. Micropolygons, and so memory, go as that number: edges that are a
+# fixed angle put as many in each doubling of the range. This is just over the narrow
+# Sentry lens's.
+MESH_BUDGET = 2.7e6
+# Judgement: the longest edge it dices to near the camera, an eighth of the shortest
 # displaced wave, where a straight edge strays from a cosine by at most 1 - cos(pi / 8),
 # 8 % of its amplitude.
 DICED_EDGE_M = DISPLACED_MIN_M / 8
-# A judgement: off-screen sea, behind and beside the camera, diced this much coarser;
-# Blender's default of 4 dices it to 10 GB at a 6 m eye.
+# Judgement: off-screen sea, behind and beside the camera, is diced this much coarser,
+# as only reflections see it.
 OFFSCREEN_DICING = 128.0
 
 
@@ -52,6 +58,31 @@ def sea_reach_m(scenario: Scenario) -> float:
     height_m = max(map(scenario.head_height_m, scenario.rigs))
     run_m = scenario.ownship.speed_mps * scenario.outputs.duration_s
     return SEA_MARGIN * horizon_m(height_m, scenario.sea.refraction_k) + run_m
+
+
+def _diced_rad(view: View) -> float:
+    """How far round a camera the sea is diced finely. Cycles coarsens what a pinhole
+    leaves off-screen; a fisheye has no off-screen.
+    """
+    fisheye = view.mount.camera.lens.fisheye is not None
+    return 2 * math.pi if fisheye else view.angle_x_rad
+
+
+def mesh(views: Sequence[View], reach_m: float) -> Mesh:
+    """The mesh the sea's longer waves move: as fine as `MESH_BUDGET` lets every camera
+    have it.
+
+    Args:
+        views: The cameras' angles and pixels.
+        reach_m: Half the grid's width, whose cells are halved down to the edge.
+    """
+    heaviest = max((_diced_rad(v) / v.pixel_rad**2 for v in views), default=0.0)
+    cell_m = 2 * reach_m / SEA_CELLS
+    return Mesh(
+        shortest_m=DISPLACED_MIN_M,
+        edge_px=max(DICING_PX, math.sqrt(heaviest / MESH_BUDGET)),
+        edge_m=cell_m / 2 ** math.ceil(math.log2(cell_m / DICED_EDGE_M)),
+    )
 
 
 # Waves per lane-vector: a Vector Math node costs Cycles about what a Math node does.
@@ -233,6 +264,42 @@ def _set_triple(
         inputs[name].default_value = value
 
 
+def _sums(
+    tree: bpy.types.NodeTree,
+    triples: list[Triple],
+    given: Mapping[str, Operand],
+    damped: frozenset[Wave],
+    lift: Callable[[Wave], float],
+    name: str,
+) -> list[bpy.types.NodeOutputs]:
+    """A wave group per triple, each adding to the last's sums: the running `_SUMS`.
+
+    Args:
+        tree: The tree the groups go in.
+        triples: The waves, three a group.
+        given: The groups' Position and footprint, and the Calm that scales the
+            damped waves; without a Calm none is scaled.
+        damped: The waves a slick calms.
+        lift: As `_set_triple`'s.
+        name: Names each group's node, with its place.
+    """
+    sums = []
+    for i, triple in enumerate(triples):
+        calmed = "Calm" in given and not damped.isdisjoint(triple)
+        waves = tree.nodes.new("ShaderNodeGroup")
+        waves.node_tree = _wave_group(calmed)
+        waves.name = f"{name}_{i}"
+        for of, socket in given.items():
+            if of != "Calm" or calmed:
+                feed(tree, waves.inputs[of], socket)
+        if sums:
+            for of, _ in _SUMS:
+                feed(tree, waves.inputs[of], sums[-1][of])
+        _set_triple(waves.inputs, triple, damped, lift)
+        sums.append(waves.outputs)
+    return sums
+
+
 def _normal_group(
     triples: list[Triple], wind_triples: int, damped: frozenset[Wave]
 ) -> bpy.types.NodeTree:
@@ -249,69 +316,60 @@ def _normal_group(
         (("Position", "Vector"), *_FOOTPRINT, ("Calm", "Float")),
         (("Gradient", "Vector"), ("Acceleration", "Float")),
     )
-    sums = None
-    for i, triple in enumerate(triples):
-        calmed = not damped.isdisjoint(triple)
-        waves = group.nodes.new("ShaderNodeGroup")
-        waves.node_tree = _wave_group(calmed)
-        waves.name = f"waves_{i}"
-        feed(group, waves.inputs["Position"], given["Position"])
-        for name, _ in _FOOTPRINT:
-            feed(group, waves.inputs[name], given[name])
-        if calmed:
-            feed(group, waves.inputs["Calm"], given["Calm"])
-        if sums is not None:
-            for name, _ in _SUMS:
-                feed(group, waves.inputs[name], sums[name])
-        _set_triple(waves.inputs, triple, damped, lambda w: w.amplitude_m * w.k_rad_m)
-        sums = waves.outputs
-        if i == wind_triples - 1:
-            group.links.new(_total(group, sums["Sum Z"]), out["Acceleration"])
-    if sums is not None:
+    sockets = {name: given[name] for name in ("Position", *dict(_FOOTPRINT), "Calm")}
+    sums = _sums(
+        group, triples, sockets, damped, lambda w: w.amplitude_m * w.k_rad_m, "waves"
+    )
+    if wind_triples:
+        wind_up = sums[wind_triples - 1]["Sum Z"]
+        group.links.new(_total(group, wind_up), out["Acceleration"])
+    if sums:
         gradient = combine(
-            group, _total(group, sums["Sum X"]), _total(group, sums["Sum Y"])
+            group, _total(group, sums[-1]["Sum X"]), _total(group, sums[-1]["Sum Y"])
         )
         group.links.new(gradient, out["Gradient"])
     return group
 
 
 def _displacement(
-    tree: bpy.types.NodeTree, tall: tuple[Wave, ...], position: bpy.types.NodeSocket
+    tree: bpy.types.NodeTree,
+    tall: tuple[Wave, ...],
+    mesh: Mesh,
+    position: bpy.types.NodeSocket,
+    calm: bpy.types.NodeSocket | None,
+    damped: frozenset[Wave],
 ) -> bpy.types.NodeSocket:
-    """The offset of a Gerstner surface from the flat sea, each wave faded by the
-    footprint of the micropolygon there: up a cos(phase), and -k_hat a sin(phase)
-    along the sea (Gerstner 1802; Tessendorf 2001, eq. 29, with lambda = 1), by the
-    pixel's footprint, not the coarser micropolygon's: a crest finer than the dicing
-    still occludes.
+    """The offset of a Gerstner surface from the flat sea: up a cos(phase), and -k_hat
+    a sin(phase) along the sea (Gerstner 1802; Tessendorf 2001, eq. 29, with
+    lambda = 1). Each wave fades as `Mesh.faded` does, by the mesh's edge and not by
+    the length a footprint has along the view: at grazing views a pixel looks at the
+    front of one wave, which hides the ones its footprint spans.
 
     Args:
         tree: The sea material's shader tree.
         tall: The waves drawn as geometry.
+        mesh: Its edges set how short a wave they can carry.
         position: The flat sea's (east, north, time) the offset is taken at.
+        calm: Scales the damped waves; None for no slick.
+        damped: The waves a slick calms.
     """
-    camera = tree.nodes.new("ShaderNodeCameraData")
-    # From the camera, in world space: the Geometry node's Incoming is unset here.
-    toward = node(
-        tree,
-        "ShaderNodeVectorTransform",
-        {"Vector": camera.outputs["View Vector"]},
-        vector_type="VECTOR",
-        convert_from="CAMERA",
-        convert_to="WORLD",
+    edge_m = (
+        (Num(tree, _pixel_width(tree)) * mesh.edge_px).op("MAXIMUM", mesh.edge_m).socket
     )
-    pixel = _pixel(tree, toward.outputs["Vector"])
-    sums = None
-    for triple in _triples(tall):
-        group_node = _instance(tree, _wave_group(calm=False), pixel, None)
-        tree.links.new(position, group_node.inputs["Position"])
-        if sums is not None:
-            for name, _ in _SUMS:
-                tree.links.new(sums[name], group_node.inputs[name])
-        _set_triple(group_node.inputs, triple, frozenset(), lambda w: w.amplitude_m)
-        sums = group_node.outputs
-    if sums is None:
+    edge_m.node.name = "sea_mesh_edge"
+    given = {
+        "Position": position,
+        "Across Sq": scalar(tree, "MULTIPLY", edge_m, edge_m),
+        "Stretch": 0.0,
+    }
+    if calm is not None:
+        given["Calm"] = calm
+    sums = _sums(
+        tree, _triples(tall), given, damped, lambda w: w.amplitude_m, "displaced"
+    )
+    if not sums:
         return combine(tree)
-    x, y, z = (_total(tree, sums[name]) for name in ("Sum X", "Sum Y", "Sum Z"))
+    x, y, z = (_total(tree, sums[-1][name]) for name, _ in _SUMS)
     return combine(
         tree, scalar(tree, "MULTIPLY", x, -1.0), scalar(tree, "MULTIPLY", y, -1.0), z
     )
@@ -320,14 +378,11 @@ def _displacement(
 def displaced(
     drawn: tuple[tuple[Wave, ...], tuple[Wave, ...]],
 ) -> tuple[tuple[Wave, ...], tuple[tuple[Wave, ...], tuple[Wave, ...]]]:
-    """(the waves drawn as geometry, each sea's waves drawn as shading): the tallest
-    of each sea on its own, or a swell's height would decide which wind waves count,
-    down to `DISPLACED_MIN_M`.
-    """
+    """(the waves drawn as geometry, each sea's waves drawn as shading)."""
     tall = tuple(
         w
         for field in drawn
-        for w in tallest(field, DISPLACED_HEIGHT_SHARE)
+        for w in field
         if 2 * math.pi / w.k_rad_m >= DISPLACED_MIN_M
     )
     shaded = (
@@ -391,16 +446,25 @@ def _normal(
     geometry = tree.nodes.new("ShaderNodeNewGeometry")
     # Each sea in triples of its own, so the wind's acceleration ends with its last.
     triples = _triples(wind) + _triples(swell)
-    drawn = _instance(
-        tree, _normal_group(triples, len(_triples(wind)), damped), pixel, calm
+    given = {"Position": position, **_footprint(tree, pixel)}
+    if calm is not None:
+        given["Calm"] = calm
+    drawn = node(
+        tree,
+        "ShaderNodeGroup",
+        given,
+        node_tree=_normal_group(triples, len(_triples(wind)), damped),
     )
-    tree.links.new(position, drawn.inputs["Position"])
     tilted = vector(tree, "ADD", geometry.outputs["Normal"], drawn.outputs["Gradient"])
     return vector(tree, "NORMALIZE", tilted, name="wave_normal")
 
 
-def water(sea: Sea, reach_m: float, material: bpy.types.Material) -> bpy.types.Object:
-    """A grid curved to the earth, out to `reach_m`. The waves are in `material`."""
+def water(
+    sea: Sea, reach_m: float, material: bpy.types.Material, mesh: Mesh
+) -> bpy.types.Object:
+    """A grid curved to the earth, out to `reach_m`, diced as `mesh` says. The waves are
+    in `material`.
+    """
     bpy.ops.mesh.primitive_grid_add(
         x_subdivisions=SEA_CELLS, y_subdivisions=SEA_CELLS, size=2 * reach_m
     )
@@ -419,11 +483,11 @@ def water(sea: Sea, reach_m: float, material: bpy.types.Material) -> bpy.types.O
     dice.subdivision_type = "SIMPLE"
     dice.levels = dice.render_levels = 0
     dice.use_adaptive_subdivision = True
-    dice.adaptive_pixel_size = DICING_PX
+    dice.adaptive_pixel_size = mesh.edge_px
     # Near the camera a pixel is millimetres, and dicing to it is most of the render.
     # Cycles caps the dicing in halvings of a cell.
-    bpy.context.scene.cycles.max_subdivisions = math.ceil(
-        math.log2(2 * reach_m / SEA_CELLS / DICED_EDGE_M)
+    bpy.context.scene.cycles.max_subdivisions = round(
+        math.log2(2 * reach_m / SEA_CELLS / mesh.edge_m)
     )
     bpy.context.scene.cycles.offscreen_dicing_scale = OFFSCREEN_DICING
     # Flat faces would show their edges in the specular.

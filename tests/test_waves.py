@@ -399,8 +399,8 @@ def test_calm_air_builds_no_waves_and_nothing_they_drive() -> None:
 
 
 def _tall(wind_speed_mps: float) -> tuple[waves.Wave, ...]:
-    """A wind sea's waves 4 m and longer, which never fold."""
-    return tuple(w for w in field(wind_speed_mps) if 2 * math.pi / w.k_rad_m >= 4.0)
+    """The waves the sea draws as geometry, 0.5 m and longer, which never fold."""
+    return tuple(w for w in field(wind_speed_mps) if 2 * math.pi / w.k_rad_m >= 0.5)
 
 
 def test_the_water_over_a_point_moved_there_from_its_rest() -> None:
@@ -879,7 +879,14 @@ def test_thinning_foam_keeps_to_its_cell_walls() -> None:
     assert walls[kept].mean() < 0.5 * walls.mean()
 
 
-def test_the_footprint_s_slope_spread_is_a_gaussian_sea_s() -> None:
+@pytest.mark.parametrize(
+    "mesh",
+    [
+        pytest.param(waves.Mesh(), id="normals"),
+        pytest.param(waves.Mesh(shortest_m=0.05, edge_px=1.0), id="mesh"),
+    ],
+)
+def test_the_footprint_s_slope_spread_is_a_gaussian_sea_s(mesh: waves.Mesh) -> None:
     """Isserlis's spread against a Gaussian sea laid on a grid, whose footprints'
     mean |s|^2 is taken over its cells; the mean is the slope spectrum's integral,
     which reaches past the grid's cells.
@@ -890,7 +897,14 @@ def test_the_footprint_s_slope_spread_is_a_gaussian_sea_s() -> None:
 
     def kept(k: np.ndarray, off_view: np.ndarray) -> np.ndarray:
         seen_m = np.hypot(across, along * np.cos(off_view))
-        return 1 - waves.visibility(2 * math.pi / k, seen_m) ** 2
+        wavelength_m = 2 * math.pi / k
+        carried = mesh.sloped(wavelength_m, across)
+        shown = np.where(
+            wavelength_m < mesh.shortest_m,
+            waves.visibility(wavelength_m, seen_m),
+            carried,
+        )
+        return 1 - shown**2
 
     axis = np.fft.fftfreq(cells, cell_m) * 2 * math.pi
     k_across, k_along = np.meshgrid(axis, axis)
@@ -927,5 +941,5 @@ def test_the_footprint_s_slope_spread_is_a_gaussian_sea_s() -> None:
     )
 
     assert footprints.std() / mean == pytest.approx(
-        waves.mss_spread(speed, None, footprint_m), rel=0.05
+        waves.mss_spread(speed, None, footprint_m, mesh), rel=0.05
     )

@@ -175,8 +175,57 @@ def visibility(wavelength_m: np.ndarray, footprint_m: np.ndarray | float) -> np.
     return np.where(x < 1.0, np.sinc(x), 0.0)
 
 
+class Mesh(NamedTuple):
+    """The mesh that carries the sea's longer waves as geometry.
+
+    Args:
+        shortest_m: The shortest wave it carries; the default carries none.
+        edge_px: Its edge, in pixels' width on the sea.
+        edge_m: Its edge near the camera, where `edge_px` would be finer.
+    """
+
+    shortest_m: float = math.inf
+    edge_px: float = 1.0
+    edge_m: float = 0.0
+
+    def carries(self, wave: Wave) -> bool:
+        """Whether the mesh moves by `wave`, rather than the normals tilting."""
+        return 2 * math.pi / wave.k_rad_m >= self.shortest_m
+
+    def faded(
+        self, wavelength_m: np.ndarray, across_m: np.ndarray | float
+    ) -> np.ndarray:
+        """How much of a wave the vertices are moved by: `visibility` over one edge, so
+        none is shorter than an edge.
+        """
+        return visibility(wavelength_m, self._edge_m(across_m))
+
+    def sloped(
+        self, wavelength_m: np.ndarray, across_m: np.ndarray | float
+    ) -> np.ndarray:
+        """How much of a wave's slope the mesh shows. A vertex's normal averages the
+        faces round it, a box two edges wide, on top of `faded`.
+
+        Args:
+            wavelength_m: Crest to crest, 2 pi / k.
+            across_m: The pixel's width on the sea; its length along the view does not
+                matter, as the front of one wave hides the next.
+        """
+        edge_m = self._edge_m(across_m)
+        return visibility(wavelength_m, edge_m) * visibility(wavelength_m, 2 * edge_m)
+
+    def _edge_m(self, across_m: np.ndarray | float) -> np.ndarray:
+        return np.maximum(self.edge_px * np.asarray(across_m), self.edge_m)
+
+
+NO_MESH = Mesh()
+
+
 def mss_spread(
-    wind_speed_mps: float, fetch_m: float | None, footprint_m: float
+    wind_speed_mps: float,
+    fetch_m: float | None,
+    footprint_m: float,
+    mesh: Mesh = NO_MESH,
 ) -> float:
     """How much the mean square of the slope a pixel leaves unresolved varies from one
     of its footprints to the next, relative to its mean: the short waves come in
@@ -189,21 +238,27 @@ def mss_spread(
         fetch_m: The distance the wind has blown over; None for a fully developed sea.
         footprint_m: The footprint's geometric mean; it is `SPREAD_ASPECT` times as
             long as it is wide.
+        mesh: Shows the waves it carries, whose groups the frame then holds itself.
     """
-    spreads = _mss_spreads(wind_speed_mps, fetch_m)
+    spreads = _mss_spreads(wind_speed_mps, fetch_m, mesh)
     at = math.log(footprint_m)
     return float(np.interp(at, np.log(SPREAD_FOOTPRINTS_M), spreads))
 
 
 @cache
-def _mss_spreads(wind_speed_mps: float, fetch_m: float | None) -> np.ndarray:
+def _mss_spreads(
+    wind_speed_mps: float, fetch_m: float | None, mesh: Mesh
+) -> np.ndarray:
     return np.array(
-        [_mss_spread_at(wind_speed_mps, fetch_m, float(f)) for f in SPREAD_FOOTPRINTS_M]
+        [
+            _mss_spread_at(wind_speed_mps, fetch_m, float(f), mesh)
+            for f in SPREAD_FOOTPRINTS_M
+        ]
     )
 
 
 def _mss_spread_at(
-    wind_speed_mps: float, fetch_m: float | None, footprint_m: float
+    wind_speed_mps: float, fetch_m: float | None, footprint_m: float, mesh: Mesh
 ) -> float:
     """Isserlis's spread over a footprint, as `mss_spread`: the relative variance of
     its mean |s|^2 is 2 E[cos^2(theta_1 - theta_2) |H(k_1 - k_2)|^2], k_1 and k_2 drawn
@@ -223,7 +278,12 @@ def _mss_spread_at(
     heading = (np.arange(SPREAD_HEADINGS) + 0.5) * (2 * math.pi / SPREAD_HEADINGS)
     # The footprint across a wave running at `heading` off the view, as the shader's.
     seen_m = np.hypot(across, along * np.cos(heading))
-    shown = visibility(2 * math.pi / k[:, None], seen_m[None, :])
+    wavelength_m = 2 * math.pi / k[:, None]
+    shown = np.where(
+        wavelength_m >= mesh.shortest_m,
+        mesh.sloped(wavelength_m, across),
+        visibility(wavelength_m, seen_m[None, :]),
+    )
     # Slope variance per log wavenumber and radian is B(k) / 2 pi.
     left = curvature_spectrum(k, wind_speed_mps, fetch_m)[:, None] * (1 - shown**2)
     if left.sum() <= 0.0:
@@ -276,7 +336,10 @@ def resolvable(field: tuple[Wave, ...], footprint_m: float) -> tuple[Wave, ...]:
 
 
 def drawn_slope_variances(
-    field: tuple[Wave, ...], footprint_m: float, wind_axis_rad: float
+    field: tuple[Wave, ...],
+    footprint_m: float,
+    wind_axis_rad: float,
+    seen: Callable[[np.ndarray, float], np.ndarray] = visibility,
 ) -> tuple[float, float]:
     """The slope variance a pixel draws of a wave field, along and across the wind:
     the waves' own variance, each scaled by its visibility, without building them.
@@ -286,12 +349,14 @@ def drawn_slope_variances(
             footprint.
         footprint_m: The pixel's length on the sea; 0 draws every wave whole.
         wind_axis_rad: The wind's axis, a bearing; from or toward is the same axis.
+        seen: How much of a wave is drawn, by its wavelength and the footprint:
+            `Mesh.sloped` for the waves a mesh carries.
     """
     if not field:
         return 0.0, 0.0
     a, k, *_ = columns(field)
     along = np.cos(np.array([w.toward_rad for w in field]) - wind_axis_rad) ** 2
-    shown = (a * k * visibility(2 * math.pi / k, footprint_m)) ** 2 / 2
+    shown = (a * k * seen(2 * math.pi / k, footprint_m)) ** 2 / 2
     return float(np.sum(shown * along)), float(np.sum(shown * (1 - along)))
 
 
