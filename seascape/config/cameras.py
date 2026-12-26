@@ -102,6 +102,13 @@ class Microbolometer(Model):
         description="Time constant of the pixel's lag, which smears a turning camera's "
         "picture: exp(-t / tau) of what a pixel saw is left after t. A still has none.",
     )
+    row_readout_s: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Time from one row's readout to the next's, top to bottom, which "
+        "shears a turning camera's picture. The middle row is read at the frame's "
+        "time. A still has none.",
+    )
     netd_k: float = Field(
         default=0.0,
         ge=0.0,
@@ -317,8 +324,11 @@ class Camera(Model):
             Agc(),
         ):
             raise ValueError("an eo camera takes no microbolometer or agc")
-        if self.microbolometer.lag_tau_s and self.lens.fisheye is not None:
-            raise ValueError("lag_tau_s takes a pinhole lens, not a fisheye")
+        bolometer = self.microbolometer
+        if (
+            bolometer.lag_tau_s or bolometer.row_readout_s
+        ) and self.lens.fisheye is not None:
+            raise ValueError("lag_tau_s and row_readout_s take a pinhole, no fisheye")
         isp = self.processing.model_copy(update={"exposure_ev": 0.0, "tone": "none"})
         if self.sensor.width_px is not None and self.sensor.width_px < self.width_px:
             raise ValueError("sensor.width_px is narrower than the image")
