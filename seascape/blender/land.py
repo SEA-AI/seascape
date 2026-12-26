@@ -470,14 +470,18 @@ def _house(
 def _grown(
     mix: Mapping[trees.SpeciesName, int], rng: np.random.Generator
 ) -> list[tuple[trees.SpeciesName, bpy.types.Mesh]]:
-    """Trees 1 m tall, `mix` of each species, with a slot for bark, then for leaves."""
+    """Trees 1 m tall, `mix` of each species, with a slot for bark, then for leaves.
+    Blender reads lists several times as fast as it does arrays.
+    """
     grown = []
     for species, count in mix.items():
         for _ in range(count):
             tree = trees.grow(trees.SPECIES[species], rng)
             mesh = bpy.data.meshes.new(species)
-            mesh.from_pydata(tree.points, [], tree.faces, shade_flat=False)
-            mesh.normals_split_custom_set_from_vertices(tree.normals)
+            mesh.from_pydata(
+                tree.points.tolist(), [], tree.faces.tolist(), shade_flat=False
+            )
+            mesh.normals_split_custom_set_from_vertices(tree.normals.tolist())
             for _slot in ("bark", "leaf"):
                 mesh.materials.append(None)
             mesh.polygons.foreach_set("material_index", tree.leafy.astype(np.int32))

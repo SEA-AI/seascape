@@ -110,11 +110,23 @@ jobs:
       # GPU, and Mesa's llvmpipe draws it in software.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri
 
+      - id: bpy
+        run: echo "version=$(uv run python -c 'from importlib.metadata import version; print(version("bpy"))')" >> "$GITHUB_OUTPUT"
+
       # fetch downloads again any cached asset that misses its sha256.
       - uses: actions/cache@v6
+        id: assets
         with:
           path: ~/.cache/seascape
-          key: assets-${{ hashFiles('seascape/assets/assets.toml') }}
+          key: assets-${{ steps.bpy.outputs.version }}-${{ hashFiles('seascape/assets/*.toml', 'seascape/blender/meshes.py', 'seascape/blender/wear.py') }}
+          restore-keys: assets-
+
+      # The first shard to end saves the cache for all, so each fills it: with every
+      # sky, and every hull as this code parses it.
+      - if: steps.assets.outputs.cache-hit != 'true'
+        run: |
+          find ~/.cache/seascape -name '*.blend*' -delete || true
+          uv run pytest -k "the_library_labels or the_import_is_the_mesh"
 
       - run: uv run pytest --shard ${{ matrix.shard }} --durations=20 --cov=seascape
         env:

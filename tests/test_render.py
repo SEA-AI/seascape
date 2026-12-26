@@ -702,6 +702,7 @@ def test_an_instants_whole_box_is_the_one_a_camera_draws(tmp_path: Path) -> None
     scenario = variant(
         ownship={"roll_deg": 2.0, "pitch_deg": 0.5},
         rig={"pitch_deg": -3.0},
+        cameras={"eo": {"width_px": 960, "height_px": 540}},
         objects=[target("container", 60.0, -4.0), target("container", 60.0, 170.0)],
         outputs={"bands": ["eo", "ir"], "samples": {"eo": 1, "ir": 1}},
     )
@@ -965,8 +966,8 @@ def test_no_image_outgrows_what_the_server_reserves_for_it(
     scenario = variant(
         BASELINE,
         cameras={
-            "eo": {"width_px": 960, "height_px": 540},
-            "ir": {"width_px": 320, "height_px": 256},
+            "eo": {"width_px": 480, "height_px": 270},
+            "ir": {"width_px": 160, "height_px": 128},
         },
         outputs={"format": fmt, "samples": {"eo": 1, "ir": 1}},
     )

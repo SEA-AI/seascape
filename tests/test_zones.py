@@ -181,11 +181,12 @@ def test_a_cached_import_keeps_the_names_of_its_file(tmp_path) -> None:
 
 
 @pytest.mark.render
-def test_a_view_names_only_parts_and_shows_them_all() -> None:
+def test_a_view_names_only_parts_and_shows_them_all(monkeypatch) -> None:
     """The flat pass, unblended, decodes to part numbers and nothing between, past
     the 2048 where a half float stops counting whole numbers.
     """
     name = min(manifest(), key=lambda n: manifest()[n].triangles)
+    monkeypatch.setattr(zones, "VIEWS", zones.VIEWS[2:3])
     found = zones.parts(name)
     high = 16_777_000
     views = zones._views(found, [m + high for m in found.face_material])

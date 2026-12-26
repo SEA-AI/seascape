@@ -1,3 +1,5 @@
+from itertools import chain, groupby
+
 import bpy
 import pytest
 
@@ -6,7 +8,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--shard",
         metavar="I/N",
-        help="run every Nth test, from the Ith: CI's jobs split the suite this way",
+        help="run every Nth test or class, from the Ith: CI's jobs split the suite "
+        "this way, and a class builds its shared scene in one of them",
     )
 
 
@@ -31,9 +34,12 @@ def pytest_collection_modifyitems(
     if shard is None:
         return
     index, count = shard
-    dropped = [i for n, i in enumerate(items) if n % count != index - 1]
-    config.hook.pytest_deselected(items=dropped)
-    items[:] = items[index - 1 :: count]
+    whole = groupby(items, lambda item: item.getparent(pytest.Class) or item)
+    groups = [list(group) for _, group in whole]
+    kept = groups[index - 1 :: count]
+    del groups[index - 1 :: count]
+    config.hook.pytest_deselected(items=list(chain(*groups)))
+    items[:] = chain(*kept)
 
 
 @pytest.fixture
