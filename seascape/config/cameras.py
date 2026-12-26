@@ -20,7 +20,6 @@ type Band = Literal["eo", "ir"]
 BANDS: tuple[Band, ...] = get_args(Band.__value__)
 
 
-# Path text would write outside the output directory.
 type Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 
 
@@ -121,14 +120,12 @@ class Agc(Model):
     `clahe`, are FLIR's for its Boson-based M364C LR.
     """
 
-    # §6.8.1, AGC Mode.
     information_based: bool = Field(
         default=True,
         description="Weight detail up in the histogram and add it back on top, so a "
         "hull's edges take greys a smooth sea or sky would; off, plain plateau "
         "equalisation.",
     )
-    # §6.8.2. Judgement: a bin is one 14-bit count, as the datasheet gives no bin width.
     plateau: float = Field(
         default=0.07,
         gt=0.0,
@@ -136,7 +133,7 @@ class Agc(Model):
         description="The most one histogram bin counts, as a fraction of the frame's "
         "pixels, or of its detail when information-based.",
     )
-    # Rev 114 §6.8.6. Judgement: Figure 28's curves read as a power 1 / ace.
+    # Judgement: a power 1 / ace, read off the curves of datasheet Rev 114, Figure 28.
     ace: float = Field(
         default=0.97,
         ge=0.5,
@@ -144,7 +141,6 @@ class Agc(Model):
         description="Below 1 darkens the frame for more contrast in hot content, "
         "above 1 brightens it for the cold.",
     )
-    # §6.8.5, Linear Percent.
     linear_fraction: float = Field(
         default=0.20,
         ge=0.0,
@@ -152,10 +148,6 @@ class Agc(Model):
         description="The share of the grey range spread evenly over the frame's "
         "temperatures; the rest follows its histogram. 1 is a linear stretch.",
     )
-    # §6.8.4; FLIR Camera Adjustments 102-2013-100-01 §2.2 gives the unit: 200 14-bit
-    # counts need a gain of about 1.25 to fill 255. Judgement: a 16-bit count is a
-    # centikelvin, the unit `agc.counts` writes; a Boson's counts per kelvin are not
-    # published.
     max_gain: float = Field(
         default=1.38,
         gt=0.0,
@@ -163,15 +155,13 @@ class Agc(Model):
         "grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame "
         "stays faint.",
     )
-    # §6.8.10 keeps 85 % of the curve each frame, and §5.1 runs at 60 Hz.
+    # Datasheet §6.8.10 keeps 85 % of the curve each frame, and §5.1 runs at 60 Hz.
     tau_s: float = Field(
         default=-1 / 60 / math.log(0.85),
         gt=0.0,
         description="How fast the curve follows the frame.",
     )
-    # §6.8.8, Smoothing Factor; a higher value puts more in the detail. Judgement:
-    # Camera Adjustments' parameter table names it SigmaR, read here as an
-    # edge-preserving filter's range sigma, in 16-bit counts, as FLIR gives no unit.
+    # Judgement: FLIR's SigmaR, which it gives no unit, in centikelvin.
     smoothing: float = Field(
         default=1250.0,
         gt=0.0,
@@ -179,8 +169,7 @@ class Agc(Model):
         "sigma, in centikelvin; a step well past it stays background rather than "
         "detail.",
     )
-    # FLIR Camera Adjustments 102-2013-100-01 §2.5 defines it; the datasheet gives no
-    # default, so this is the M364C LR's Day preset, the one nearest the factory.
+    # Judgement: the M364C LR's Day preset, as the datasheet gives no default.
     detail_headroom: int = Field(
         default=25,
         ge=0,
@@ -188,7 +177,6 @@ class Agc(Model):
         description="Information-based only: grey levels kept free at each end for "
         "the detail, so a sharpened edge does not clip.",
     )
-    # §6.8.7.
     dde: float = Field(
         default=0.95,
         ge=0.0,
@@ -320,7 +308,6 @@ class Camera(Model):
                 "processing but exposure_ev and tone need a sensor.full_well_e"
             )
         if (k := self.lens.fisheye) is not None:
-            # Limitation: the falloff is the pinhole's cos^4 of tan(theta) = r / f.
             if self.lens.vignetting:
                 raise ValueError("lens.vignetting needs a pinhole camera")
             fisheye.polynomial(
@@ -466,7 +453,7 @@ def sources(video: Video) -> tuple[Name, ...]:
     return video.cameras if isinstance(video, Stitch) else (video.camera,)
 
 
-# The elevation Oceanus accepts for a ptu to hold.
+# Judgement: what Oceanus accepts for a ptu to hold.
 PTU_ELEVATION_DEG = (-20.0, 20.0)
 
 
@@ -554,16 +541,13 @@ class Rig(Model):
 
     @model_validator(mode="after")
     def _each_video_records_a_camera(self) -> "Rig":
-        # A frame is written under its video's name, beside its camera's own.
         if clash := sorted(self.videos.keys() & self.cameras.keys()):
             raise ValueError(f"videos {clash} are named as cameras")
         recorded = [c for video in self.videos.values() for c in sources(video)]
         if missing := sorted(set(recorded) - self.cameras.keys()):
             raise ValueError(f"videos record no camera {missing}")
-        # One render per camera, so it takes the one crop.
         if twice := sorted({c for c in recorded if recorded.count(c) > 1}):
             raise ValueError(f"cameras {twice} are in more than one video")
-        # A recording holds the videos alone.
         if self.videos and (idle := sorted(self.cameras.keys() - set(recorded))):
             raise ValueError(f"cameras {idle} are in no video, so are not recorded")
         for name, video in self.videos.items():
@@ -574,7 +558,6 @@ class Rig(Model):
                     raise ValueError(f"video {name} stitches unlike or fisheye cameras")
                 continue
             camera = self.cameras[video.camera]
-            # Its focal plane's vignetting and noise are the whole sensor's.
             if isinstance(video, Crop) and camera.band == "ir":
                 raise ValueError(f"video {name} crops ir camera {video.camera}")
             if isinstance(video, Crop) and (

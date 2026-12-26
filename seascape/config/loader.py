@@ -66,7 +66,6 @@ def _merge_value(base: Any, over: Any) -> Any:
         return _merge(base, over)
     options = base.get("choice") if _is_draw(base) else None
     if isinstance(options, list) and all(_is_table(option) for option in options):
-        # The choice's own fields, its weights, stay with the choice.
         own = {k: v for k, v in over.items() if k in Choice.model_fields}
         rest = {k: v for k, v in over.items() if k not in own}
         return base | own | {"choice": [_merge(option, rest) for option in options]}
@@ -75,7 +74,8 @@ def _merge_value(base: Any, over: Any) -> Any:
 
 def _include_path(name: Any, base: Path | None, block: str | None = None) -> Path:
     """Resolve rule 2. `block` is the preset directory; None allows only a path, and a
-    `base` of None allows none.
+    `base` of None allows none. A table named `../..` would lift the preset out of
+    PRESETS, so it is refused.
     """
     if not isinstance(name, str):
         raise ValueError(f"include must be a string, got {name!r}")
@@ -86,13 +86,11 @@ def _include_path(name: Any, base: Path | None, block: str | None = None) -> Pat
     if block is None:
         raise ValueError(f"{name!r} must be a path: it needs a '/' or a '.toml' suffix")
     path = PRESETS / block / f"{name}.toml"
-    # A table named `../..` would lift the preset out of PRESETS.
     if not path.resolve().is_relative_to(PRESETS.resolve()):
         raise ValueError(f"{block!r} is not a preset directory")
     return path
 
 
-# Tables of named entries: an entry's preset is one of its table's, never of its name.
 _KEYED = {"rigs", "cameras", "videos"}
 
 
@@ -105,17 +103,18 @@ def _expand(
 ) -> Any:
     """Resolve every `preset` key in the tree, outermost first: a block's own nested
     presets must still name themselves to replace what its preset holds there.
+
+    `keyed` is a table of named entries: an entry's preset is one of its table's, never
+    of its name. A draw's options are presets of the field it sits on.
     """
     if isinstance(node, list):
         return [_expand(item, block, base, chain, keyed) for item in node]
     if not isinstance(node, dict):
         return node
-    # A draw holds a list of options; an entry by a draw's name would read as one.
     if keyed and (
         named := [k for k in node if k in DRAWS and not isinstance(node[k], list)]
     ):
         raise ValueError(f"{named[0]!r} is a draw, not a name: rename it")
-    # A draw's options are presets of the field it sits on, never of `choice`.
     if _is_draw(node):
         return {key: _expand(v, block, base, chain, keyed) for key, v in node.items()}
     if keyed:
@@ -136,7 +135,7 @@ def _read(path: Path, chain: tuple[Path, ...] = ()) -> dict[str, Any]:
         raise ValueError(f"circular include: {cycle}")
     chain = (*chain, path)
 
-    with path.open("rb") as handle:  # TOML is UTF-8 by spec, so never read_text
+    with path.open("rb") as handle:
         data = tomllib.load(handle)
 
     if (parent := data.pop("extends", None)) is not None:
@@ -166,7 +165,8 @@ def _per_rig(path: str) -> str:
 
 def _draw(node: Any, seed: int, path: str) -> Any:
     """Replace every draw in the tree by a value from a substream named for where it
-    sits, `draw/sky/visibility_km`.
+    sits, `draw/sky/visibility_km`. A chosen draw takes one of its own: the pick's would
+    replay the pick's state.
     """
     if isinstance(node, list):
         return [_draw(item, seed, f"{path}/{i}") for i, item in enumerate(node)]
@@ -175,7 +175,6 @@ def _draw(node: Any, seed: int, path: str) -> Any:
     if (name := kind(node)) is not None:
         rng = substream(seed, _per_rig(path))
         value = DRAWS[name].model_validate(node).draw(rng)
-        # A chosen draw on the pick's own substream would replay the pick's state.
         return _draw(value, seed, f"{path}/{name}" if _is_draw(value) else path)
     return {key: _draw(value, seed, f"{path}/{key}") for key, value in node.items()}
 
@@ -198,7 +197,7 @@ def _copies(objects: list[Any], seed: int, sky: Any) -> list[Any]:
     hulls = 0
     for i, spec in enumerate(objects):
         if not isinstance(spec, dict):
-            out.append(spec)  # validation names what it should have been
+            out.append(spec)
             continue
         path = f"draw/objects/{i}"
         count = _draw(spec.get("count", 1), seed, f"{path}/count")
@@ -211,8 +210,6 @@ def _copies(objects: list[Any], seed: int, sky: Any) -> list[Any]:
             raise ValueError(f"objects: at most {MAX_HULLS} hulls in all")
         if count > 1 and "orbit" in spec:
             raise ValueError(f"objects[{i}]: an orbit spaces its hulls by orbit.count")
-        # A drawn step would differ per copy, and one with no bearing has nothing
-        # to step from.
         step = spec.get("spacing_deg")
         if step and (_is_draw(step) or "bearing_deg" not in spec):
             raise ValueError(
@@ -221,15 +218,13 @@ def _copies(objects: list[Any], seed: int, sky: Any) -> list[Any]:
         for k in range(count):
             copy = _draw(spec, seed, f"{path}/{k}")
             if not isinstance(copy, dict):
-                out.append(copy)  # pydantic reports a copy that is not a table
+                out.append(copy)
                 continue
-            # A pick's count would come after the copies were made.
             if _is_draw(spec) and copy.get("count", 1) != 1:
                 raise ValueError(f"objects[{i}]: a drawn object cannot carry a count")
             out.append(
                 _spaced(copy, k)
                 | _range_m(copy, seed, f"{path}/{k}/range_m", sky, i)
-                # Past the substream a drawn `draught_m` picked its value on.
                 | _draught_m(copy, seed, f"{path}/{k}/draught_m/loaded")
             )
     return out
@@ -254,7 +249,7 @@ def _draught_span_m(draught: Any) -> tuple[float, float] | None:
     for value in _outcomes(draught):
         if (name := kind(value)) is not None:
             drawn = DRAWS[name].model_validate(value)
-            assert not isinstance(drawn, Choice)  # `_outcomes` opened every choice
+            assert not isinstance(drawn, Choice)
             spans.append(drawn.bounds())
         elif isinstance(value, int | float) and not isinstance(value, bool):
             spans.append((value, value))
@@ -278,11 +273,11 @@ def _draughts_fit(spec: Any, where: str) -> None:
         for named in _outcomes(entry.get("asset")):
             asset = assets.manifest().get(named) if isinstance(named, str) else None
             if asset is None:
-                continue  # validation names the asset
+                continue
             if asset.draught_range_m is None:
                 raise ValueError(f"{where}: {named} has no draught_range_m")
             if span_m is None:
-                continue  # a load fits any range
+                continue
             low_m, high_m = span_m
             lightest_m, deepest_m = asset.draught_range_m
             if low_m < lightest_m or high_m > deepest_m:
@@ -319,7 +314,7 @@ def _draught_m(copy: dict[str, Any], seed: int, path: str) -> dict[str, Any]:
     named = copy.get("asset")
     asset = assets.manifest().get(named) if isinstance(named, str) else None
     if asset is None or asset.draught_range_m is None:
-        return {}  # validation names the asset; `_draughts_fit` refused no range
+        return {}
     lightest_m, deepest_m = asset.draught_range_m
     fraction = substream(seed, path).uniform(*Loaded.model_validate(draught).loaded)
     return {"draught_m": lightest_m + fraction * (deepest_m - lightest_m)}
@@ -350,6 +345,9 @@ def resolve(
 def instantiate(tree: dict[str, Any], seed: int | None = None) -> Scenario:
     """Draw every random field of a `resolve`d scenario from `seed`, the tree's own
     when None, and validate it. The tree is left as it was, for the next seed.
+
+    The sky goes first, as a range by optical depth needs its haze. It and the ownship
+    are drawn on the paths the whole tree's draw gives them, so their values stay.
     """
     data = dict(tree)
     if seed is not None:
@@ -357,20 +355,15 @@ def instantiate(tree: dict[str, Any], seed: int | None = None) -> Scenario:
     seed = data.get("seed", Scenario.model_fields["seed"].default)
     if isinstance(seed, dict):
         raise ValueError("seed cannot be drawn: it seeds the draws")
-    # numpy would raise TypeError, which escapes the CLI as a traceback.
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError(f"seed must be a whole number from 0, not {seed!r}")
-    # The sky first: a range by optical depth needs its haze. `draw/sky` is the path
-    # the whole tree's draw gives it, so its values do not change.
     if "sky" in data:
         data["sky"] = _draw(data["sky"], seed, "draw/sky")
-    # Every list a drawn `objects` can be, so no seed decides what is checked.
     for option in _outcomes(data.get("objects")):
         if isinstance(option, list):
             for i, spec in enumerate(option):
                 _draughts_fit(spec, f"objects[{i}]")
     _draughts_fit(data.get("ownship"), "ownship")
-    # `draw/ownship` is the path the whole tree's draw gives it, as for the sky.
     if isinstance(ownship := _draw(data.get("ownship"), seed, "draw/ownship"), dict):
         path = "draw/ownship/draught_m/loaded"
         data["ownship"] = ownship | _draught_m(ownship, seed, path)
@@ -383,7 +376,7 @@ def dump(tree: Mapping[str, Any], path: Path) -> None:
     """Write a `resolve`d tree as TOML that loads to the same scenario, free of the
     files it came from.
     """
-    with path.open("wb") as toml:  # TOML is UTF-8 whatever the locale
+    with path.open("wb") as toml:
         tomli_w.dump(tree, toml)
 
 
@@ -397,8 +390,7 @@ def load(
     return instantiate(resolve(path, overrides, files=files))
 
 
-# Judgement: enough redraws that a variant rarely runs out of seeds.
-# Seeds `render --variants` tries per variant before it gives up.
+# Judgement: enough seeds that a variant of `render --variants` rarely runs out.
 TRIES_PER_VARIANT = 10
 
 
@@ -425,7 +417,6 @@ def schema_sections() -> dict[str, str]:
     schema = json_schema()
     described = {}
     for name, spec in schema["properties"].items():
-        # A model-typed field has no description of its own; its model's is the doc.
         first = next(_refs(spec), "").removeprefix("#/$defs/")
         described[name] = spec.get("description") or schema["$defs"].get(first, {}).get(
             "description", ""
@@ -459,8 +450,7 @@ def json_schema() -> dict[str, Any]:
     for model in (schema, *schema["$defs"].values()):
         for name, spec in model.get("properties", {}).items():
             if model is schema and name == "seed":
-                continue  # `load` refuses a drawn seed
-            # Outside the anyOf, where an editor finds the hover doc.
+                continue
             outer = {
                 k: spec.pop(k) for k in ("title", "description", "default") if k in spec
             }

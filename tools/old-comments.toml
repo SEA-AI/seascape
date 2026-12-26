@@ -40,9 +40,7 @@
 "seascape/buoyage.py" = 20
 "seascape/catalog.py" = 8
 "seascape/cli.py" = 23
-"seascape/config/cameras.py" = 11
 "seascape/config/draws.py" = 1
-"seascape/config/loader.py" = 24
 "seascape/config/objects.py" = 7
 "seascape/config/scenario.py" = 10
 "seascape/config/world.py" = 6
@@ -50,7 +48,6 @@
 "seascape/model.py" = 1
 "seascape/motion.py" = 9
 "seascape/outputs/__init__.py" = 1
-"seascape/outputs/agc.py" = 4
 "seascape/outputs/brand/__init__.py" = 1
 "seascape/outputs/calibration.py" = 3
 "seascape/outputs/canvas.py" = 1
@@ -103,13 +100,11 @@
 "tests/gerstner.py" = 7
 "tests/jobs.py" = 1
 "tests/test_aerosol.py" = 2
-"tests/test_agc.py" = 3
 "tests/test_assets.py" = 1
 "tests/test_blend.py" = 1
 "tests/test_brand.py" = 1
 "tests/test_buoyage.py" = 5
 "tests/test_cli.py" = 9
-"tests/test_config.py" = 11
 "tests/test_coverage.py" = 8
 "tests/test_journal.py" = 2
 "tests/test_labels.py" = 7

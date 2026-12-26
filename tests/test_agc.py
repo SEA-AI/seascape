@@ -30,7 +30,6 @@ def linear() -> agc.Agc:
 def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> None:
     """Catches a gamma encode, which puts 0.5 at 0.74."""
     grey = linear()(column(270.0, 285.0, 300.0)).ravel().astype(int)
-    # Judgement: one grey, as half of a 14-bit count, 0.17, can round the middle down.
     assert grey == pytest.approx([0, 128, 255], abs=1)
 
 
@@ -49,7 +48,6 @@ def test_a_frame_of_one_temperature_is_mid_grey_bent_by_ace(setting: Agc) -> Non
         mid = setting.detail_headroom + (255 - 2 * setting.detail_headroom) / 255 * mid
     mid = round(mid)
     grey = agc.Agc(setting)(column(290.0, 290.0)).ravel().astype(int)
-    # Judgement: one grey, as half of a 14-bit count at the steepest gain is 1.2.
     assert grey == pytest.approx([mid, mid], abs=1)
 
 
@@ -77,7 +75,6 @@ def test_detail_takes_greys_from_a_smooth_background() -> None:
     """
     t_k = textured()
     target, sea = np.s_[124:132, 124:132], np.s_[:100]
-    # Judgement: no cap on the gain, which would hold both to one slope over 5 K.
     plateau = agc.Agc(Agc(information_based=False, max_gain=100.0))(t_k)
     boson = agc.Agc(Agc(detail_headroom=0, max_gain=100.0))(t_k)
     assert np.ptp(boson[target]) > np.ptp(plateau[target])
@@ -105,8 +102,6 @@ def spans(grey: np.ndarray) -> np.ndarray:
     return np.ptp(rows, axis=1)
 
 
-# Judgement: no linear share, which gives every band the same, no headroom and no cap on
-# the gain, so the weighting alone shares out the greys.
 WEIGHTED = {
     "linear_fraction": 0.0,
     "max_gain": 100.0,
@@ -119,7 +114,6 @@ WEIGHTED = {
 def test_a_smooth_sky_leaves_most_greys_to_a_rippled_sea() -> None:
     t_k = rippled([(260.0, 262.0), (270.0, 272.0)], [0.0, 0.05])
     sky, sea = spans(agc.Agc(Agc(**WEIGHTED))(t_k))
-    # Judgement: the sky has no detail. Counting each pixel once more gives it a third.
     assert sky < 0.1 * sea
 
 
@@ -127,7 +121,6 @@ def test_greys_go_in_proportion_to_detail() -> None:
     """Of two seas alike but for their ripple, twice as strong on one."""
     t_k = rippled([(260.0, 264.0), (280.0, 284.0)], [0.2, 0.4])
     faint, strong = spans(agc.Agc(Agc(**WEIGHTED))(t_k))
-    # Tolerance: greys are whole.
     assert strong == pytest.approx(2.0 * faint, rel=0.1)
 
 
@@ -149,7 +142,7 @@ def test_rounding_is_no_detail() -> None:
         spans(agc.Agc(Agc(**WEIGHTED | {"information_based": on}))(t_k))
         for on in (True, False)
     )
-    # Tolerance: one count, which spans 5 greys on the first ramp.
+    # Judgement: one count spans 5 greys on the first ramp.
     assert boson == pytest.approx(plateau, abs=5)
 
 
@@ -233,7 +226,7 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     for _ in range(9):
         tone(after)
     moved = 1 - math.exp(-1)
-    # Tolerance: each of the two greys is rounded.
+    # Judgement: half a grey of rounding on each of the two.
     assert tone(after)[30, 0] == pytest.approx(was + moved * (becomes - was), abs=1.01)
     for _ in range(200):
         tone(after)

@@ -169,7 +169,7 @@ def test_a_resolved_scenario_is_drawn_per_seed_as_if_loaded_with_it() -> None:
     drawn = instantiate(tree, 7)
     assert drawn == load(RANDOMIZED, ["seed = 7"])
     assert instantiate(tree, 8) != drawn
-    assert instantiate(tree, 7) == drawn  # the draws of 8 left the tree as it was
+    assert instantiate(tree, 7) == drawn
 
 
 def test_an_override_may_be_barred_from_naming_a_file() -> None:
@@ -187,7 +187,7 @@ def test_a_block_overrides_its_own_preset(tmp_path) -> None:
     )
     camera = scenario.rigs["bow"].cameras["eo"]
     assert camera.hfov_deg == 10.0
-    assert camera.width_px == 64  # untouched by the block
+    assert camera.width_px == 64
 
 
 def test_a_preset_replaces_what_it_lands_on(tmp_path, baseline) -> None:
@@ -310,7 +310,6 @@ def test_every_model_and_field_describes_itself() -> None:
         name: model for name, model in schema["$defs"].items() if "properties" in model
     }
     missing = [name for name, model in models.items() if not model.get("description")]
-    # A bare reference to a model hovers as that model's own description.
     missing += [
         f"{name}.{field}"
         for name, model in models.items()
@@ -402,7 +401,7 @@ def test_a_preset_in_a_choice_is_a_preset_of_the_field() -> None:
         try:
             direct = load(BASELINE, [f'rigs.bow = {{ preset = "{path.stem}" }}'])
         except ValidationError:
-            continue  # a base for others to extend, incomplete alone
+            continue
         line = f'rigs.bow = {{ choice = [{{ preset = "{path.stem}" }}] }}'
         assert load(BASELINE, [line]).rigs == direct.rigs, path.stem
         compared += 1
@@ -875,7 +874,7 @@ def test_a_triangular_draw_leans_to_its_mode_and_stays_in_bounds() -> None:
     drawn = [Triangular(triangular=(10.0, 40.0, 40.0)).draw(rng) for _ in range(300)]
 
     assert min(drawn) >= 10.0 and max(drawn) <= 40.0
-    # P(v < 25) = ((25 - 10) / 30) ** 2
+    # By hand: P(v < 25) = ((25 - 10) / 30) ** 2.
     assert 0.15 < sum(v < 25.0 for v in drawn) / len(drawn) < 0.35
 
 
@@ -1105,10 +1104,10 @@ def test_an_undistortion_renders_the_pinhole_its_recorder_dewarps_to() -> None:
     lines = ['rigs = { bow = { preset = "watchkeeper", height_m = 10.0 } }']
     scenario = load(BASELINE, lines)
     (eo,) = (m.camera for m in scenario.mounts if m.camera_name == "rgb1")
-    # A recorded Watchkeeper's RGB1.
     fx = eo.width_px / 2 / math.tan(math.radians(eo.hfov_deg) / 2)
     assert (eo.width_px, eo.height_px, eo.lens.fisheye) == (3600, 1080, None)
-    assert fx == pytest.approx(839.3537846789975)
+    recorded_fx = 839.3537846789975
+    assert fx == pytest.approx(recorded_fx)
     exr = load(BASELINE, [*lines, 'outputs.format = "exr"'])
     (raw,) = (m.camera for m in exr.mounts if m.camera_name == "rgb1")
     assert raw == scenario.rigs["bow"].cameras["rgb1"]
@@ -1380,15 +1379,11 @@ ON_BULK = 'asset = "bulk_carrier", range_m = 900.0, bearing_deg = 0.0'
 @pytest.mark.parametrize(
     "objects",
     [
-        # A drawn object hides the draught.
         f"[{{ choice = [{{ {ON_BULK} }}, {{ {ON_BULK}, draught_m = 4.0 }}] }}]",
-        # A drawn asset, one of them without a range.
         '[{ asset = { choice = ["bulk_carrier", "lateral_mark"] }, range_m = 900.0, '
         "bearing_deg = 0.0, draught_m = 7.0 }]",
-        # A drawn list, one of them with a draught that can leave the range.
         f"{{ choice = [[{{ {ON_BULK} }}], "
         f"[{{ {ON_BULK}, draught_m = {{ uniform = [5.0, 11.0] }} }}]] }}",
-        # A drawn draught, one of whose options can leave the range.
         f"[{{ {ON_BULK}, "
         "draught_m = { choice = [7.0, { uniform = [9.0, 12.0] }] } }]",
     ],
@@ -1448,7 +1443,6 @@ def test_a_load_draws_each_copy_within_its_own_asset_s_range() -> None:
 
 @pytest.mark.parametrize(
     "draught",
-    # None is the asset's own draught; TOML has no null, so these are tables.
     [{"loaded": [0.0, 1.0]}, {"choice": [None, {"loaded": [0.0, 1.0]}]}],
 )
 def test_a_load_on_an_asset_without_a_range_is_refused_on_every_seed(
