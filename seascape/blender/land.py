@@ -526,7 +526,8 @@ def _hide(
             tops[:, 2] += tallest_m
             ends = tops.copy()
             if sun is not None:
-                ends -= np.maximum(tops[:, 2:], 0.0) / sun[2] * np.array(sun)
+                over_sea_m = np.maximum(up_m, 0.0) + tallest_m
+                ends -= np.outer(over_sea_m / sun[2], sun)
             waiting = seen
             for view in views:
                 waiting = waiting[~_framed(view, tops[waiting], ends[waiting])]

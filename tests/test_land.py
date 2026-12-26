@@ -303,41 +303,51 @@ def _in_sight(point: Vector, view: View, ground: BVHTree) -> bool:
     )
 
 
-def _grown(sky: dict[str, float], views: list[View] | None) -> set[Plant]:
-    """What stands in EO on a hill 600 m wide, 800 m north."""
+def _grown(
+    sky: dict[str, float], views: list[View] | None, **hill: float
+) -> set[Plant]:
+    """What stands in EO on a hill, 600 m wide and 800 m north unless `hill` says."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    hill = _coast(height_m=40.0, tree_cover=0.3)
-    land.add_land(variant(land=[hill], sky=sky), RADIUS_M, None, views)
+    coast = _coast(**{"height_m": 40.0, "tree_cover": 0.3} | hill)
+    land.add_land(variant(land=[coast], sky=sky), RADIUS_M, None, views)
     return _plants()
 
 
 @pytest.mark.parametrize(
-    ("sky", "views"),
+    ("sky", "views", "hill"),
     [
-        pytest.param({}, [_view(0.0, 0.0), _view(1600.0, 170.0)], id="two-sides"),
+        pytest.param({}, [_view(0.0, 0.0), _view(1600.0, 170.0)], {}, id="two-sides"),
         pytest.param(
             {"sun_elevation_deg": 5.0, "sun_bearing_deg": 270.0},
             [_view(0.0, 25.0)],
+            {},
             id="low-sun-abeam",
         ),
-        pytest.param({}, [_view(0.0, 0.0, fisheye=True)], id="fisheye"),
+        pytest.param(
+            {"sun_elevation_deg": 3.0, "sun_bearing_deg": 270.0},
+            [_view(0.0, 25.0)],
+            {"range_m": 10_000.0, "width_m": 3000.0, "height_m": 10.0},
+            id="low-sun-on-a-coast-below-the-horizon",
+        ),
+        pytest.param({}, [_view(0.0, 0.0, fisheye=True)], {}, id="fisheye"),
     ],
 )
 def test_no_plant_left_out_is_seen_or_shades_what_is(
-    sky: dict[str, float], views: list[View]
+    sky: dict[str, float], views: list[View], hill: dict[str, float]
 ) -> None:
-    every, kept = _grown(sky, None), _grown(sky, views)
-    hill = bpy.data.objects["land_0"]
-    hill.modifiers.clear()
-    ground = BVHTree.FromObject(hill, bpy.context.evaluated_depsgraph_get())
+    every, kept = _grown(sky, None, **hill), _grown(sky, views, **hill)
+    island = bpy.data.objects["land_0"]
+    island.modifiers.clear()
+    ground = BVHTree.FromObject(island, bpy.context.evaluated_depsgraph_get())
     sun = Vector(variant(sky=sky).sky.sun_vector)
 
     def seen(plant: Plant) -> bool:
-        """Its top, or where the top's shadow falls."""
-        top = Vector(plant.foot) + Vector((0.0, 0.0, plant.size_m))
-        fallen = ground.ray_cast(top, -sun)[0]
-        lit = [top] if fallen is None else [top, fallen + 0.1 * sun]
-        return any(_in_sight(point, view, ground) for point in lit for view in views)
+        """Its top, or where the top's shadow falls on dry ground."""
+        points = [Vector(plant.foot) + Vector((0.0, 0.0, plant.size_m))]
+        fallen = ground.ray_cast(points[0], -sun)[0]
+        if fallen and fallen.z > earth.sea_z_m(fallen.x, fallen.y, RADIUS_M):
+            points.append(fallen + 0.1 * sun)
+        return any(_in_sight(point, view, ground) for point in points for view in views)
 
     left_out = every - kept
     assert kept < every
