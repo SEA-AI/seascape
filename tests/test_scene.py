@@ -52,7 +52,13 @@ from seascape.blender.sea.wind import (
     GUST_TILE_M,
     _looked_up_sigma,
 )
-from seascape.blender.sky import _haze_ranges_m, _sky_round, haze, sea_light
+from seascape.blender.sky import (
+    LIGHT_MAP_PX,
+    _haze_ranges_m,
+    _sky_round,
+    haze,
+    sea_light,
+)
 from seascape.blender.vessels import (
     Condition,
     Hulls,
@@ -2127,6 +2133,12 @@ class TestPhotographedSky:
         (world,) = self._photos(bpy.data.worlds["sky"].node_tree)
         (haze,) = self._photos(bpy.data.node_groups["haze"])
         assert haze.image == world.image
+
+    def test_cycles_maps_the_photo_s_light_at_our_size(self) -> None:
+        """Cycles ignores the size unless the method is manual."""
+        cycles = bpy.data.worlds["sky"].cycles
+        assert cycles.sampling_method == "MANUAL"
+        assert cycles.sample_map_resolution == LIGHT_MAP_PX
 
 
 HIDDEN_SUN = {

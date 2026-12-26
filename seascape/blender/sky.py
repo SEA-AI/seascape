@@ -37,6 +37,10 @@ HAZE_NEAR_M = 0.1
 
 THERMAL_SKY_PX = 2048
 
+# Judgement: a texel of 0.09 degrees, a sixth of the sun's disc. At 2048 land renders
+# about 10 % grainier; at a photo's own 8K Cycles spends a second an image on the map.
+LIGHT_MAP_PX = 4096
+
 # IAU 2015 Resolution B3's solar radius, 6.957e8 m, at 1 au: a semi-diameter of 16
 # arcminutes.
 SUN_DIAMETER_DEG = 32.0 / 60.0
@@ -56,6 +60,8 @@ def add_world(sky: Sky, band: Band) -> bpy.types.World:
     background = tree.nodes["Background"].inputs["Color"]
     ray = tree.nodes.new("ShaderNodeTexCoord").outputs["Generated"]
     if sky.hdri is not None:
+        world.cycles.sampling_method = "MANUAL"
+        world.cycles.sample_map_resolution = LIGHT_MAP_PX
         if sky.fog_weight:
             colour = _fogged_photo(tree, sky, ray, sky.sun_transmittance)
         else:
