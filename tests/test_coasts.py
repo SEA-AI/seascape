@@ -139,6 +139,23 @@ def test_no_hull_reaches_land_past_the_square(radius_m: float) -> None:
     assert near
 
 
+def test_no_hull_past_the_square_reaches_land_inside_it() -> None:
+    """A spit along the square's west edge, which the satellite took for water."""
+    chart = _chart()
+    chart.land[MIDDLES_M > -400.0] = False
+    chart.land[:5] = True
+    past = 0
+    for seed in range(100):
+        beside = np.array([[-450.0 - 2.0 * seed, -150.0]])
+        spot = coasts.spot(chart, 300.0, 0.0, [(60.0, beside)], substream(seed, "spot"))
+        assert spot is not None
+        gap_m = -HALF_M - _chart_point(spot, beside[0])[0]
+        past += 0.0 < gap_m < 150.0
+        # By hand: past the square, or east of a spit 20 m wide.
+        assert gap_m > 60.0 or gap_m < -20.0 - 60.0
+    assert past
+
+
 def test_a_pier_may_cross_the_view() -> None:
     pier = Structure(_square(0.0, -100.0, 2000.0, 10.0), "pier", None)
     assert coasts.spot(_chart([pier]), 300.0, 0.0, [], substream(0, "spot"))
