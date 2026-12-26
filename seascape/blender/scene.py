@@ -192,8 +192,9 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
         band: `eo` for visible light, `ir` for 8-14 um thermal; only that band's
             cameras are built, and some rig must carry one.
         cull: Draw only the waves the scenario's own cameras resolve, at their own
-            resolution, and plant only what they see: a camera zoomed, enlarged, moved
-            or added later loses its finest ripples, and finds bare ground.
+            resolution, and plant only what they see or what shades it: a camera zoomed,
+            enlarged, moved or added later can lose its finest ripples or find bare
+            ground.
     """
     mounts = scenario.band_mounts(band)
     if not mounts:
