@@ -128,7 +128,7 @@ class Agc(Model):
         "hull's edges take greys a smooth sea or sky would; off, plain plateau "
         "equalisation.",
     )
-    # §6.8.2. Judgement: a bin is one count, as the datasheet gives no bin width.
+    # §6.8.2. Judgement: a bin is one 14-bit count, as the datasheet gives no bin width.
     plateau: float = Field(
         default=0.07,
         gt=0.0,
@@ -152,14 +152,16 @@ class Agc(Model):
         description="The share of the grey range spread evenly over the frame's "
         "temperatures; the rest follows its histogram. 1 is a linear stretch.",
     )
-    # §6.8.4; FLIR Camera Adjustments 102-2013-100-01 §2.2 gives the unit: 200 counts
-    # need a gain of about 1.25 to fill 255. Judgement: a count is a centikelvin, the
-    # unit `agc.counts` writes; a Boson's counts per kelvin are not published.
+    # §6.8.4; FLIR Camera Adjustments 102-2013-100-01 §2.2 gives the unit: 200 14-bit
+    # counts need a gain of about 1.25 to fill 255. Judgement: a 16-bit count is a
+    # centikelvin, the unit `agc.counts` writes; a Boson's counts per kelvin are not
+    # published.
     max_gain: float = Field(
         default=1.38,
         gt=0.0,
         description="The steepest the transfer curve may be before ACE bends it, in "
-        "grey levels per centikelvin, so noise on a bland frame stays grain.",
+        "grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame "
+        "stays grain.",
     )
     # §6.8.10 keeps 85 % of the curve each frame, and §5.1 runs at 60 Hz.
     tau_s: float = Field(

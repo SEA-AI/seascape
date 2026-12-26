@@ -29,16 +29,18 @@ def linear() -> agc.Agc:
 
 def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> None:
     """Catches a gamma encode, which puts 0.5 at 0.74."""
-    assert linear()(column(270.0, 285.0, 300.0)).ravel().tolist() == [0, 128, 255]
+    # Tolerance: half of a 14-bit count, under 0.1 grey, can round the middle down.
+    grey = linear()(column(270.0, 285.0, 300.0)).ravel().astype(int)
+    assert grey == pytest.approx([0, 128, 255], abs=1)
 
 
 @shipped
 def test_a_target_is_not_flattened_to_white(setting: Agc) -> None:
     """A percentile stretch would trim the few rows a distant hull occupies."""
-    grey = agc.Agc(setting)(column(*[285.0] * 40, 300.0)).ravel().astype(int)
-    # Information-based keeps the flat background above its headroom.
+    grey = agc.Agc(setting)(column(*[285.0] * 200, *[300.0] * 5)).ravel().astype(int)
+    # Information-based keeps what is flat inside its headroom.
     black = setting.detail_headroom if setting.information_based else 0
-    assert (grey[0], grey[-1]) == pytest.approx((black, 255), abs=1)
+    assert (grey[0], grey[-1]) == pytest.approx((black, 255 - black), abs=1)
 
 
 @shipped
@@ -74,8 +76,9 @@ def test_detail_takes_greys_from_a_smooth_background() -> None:
     """
     t_k = textured()
     target, sea = np.s_[124:132, 124:132], np.s_[:100]
-    plateau = agc.Agc(Agc(information_based=False))(t_k)
-    boson = agc.Agc(Agc(detail_headroom=0))(t_k)
+    # No cap on the gain, which would hold both to one slope over 5 K.
+    plateau = agc.Agc(Agc(information_based=False, max_gain=100.0))(t_k)
+    boson = agc.Agc(Agc(detail_headroom=0, max_gain=100.0))(t_k)
     assert np.ptp(boson[target]) > np.ptp(plateau[target])
     assert np.ptp(boson[sea]) < np.ptp(plateau[sea])
 
@@ -176,7 +179,8 @@ def test_noise_on_a_uniform_frame_gains_at_most_the_cap(setting: Agc) -> None:
     grey = agc.Agc(setting)(t_k)
     dde = max(setting.dde, 1.0) if setting.information_based else 1.0
     assert abs(grey.mean() - 128) < 5
-    assert grey.std() < 1.05 * dde * setting.max_gain * t_k.std() * agc.CENTIKELVIN
+    # FLIR's cap is per 14-bit count, here 0.04 K.
+    assert grey.std() < 1.05 * dde * setting.max_gain * t_k.std() / 0.04
 
 
 def test_one_noisy_pixel_leaves_a_smooth_frame_its_greys() -> None:

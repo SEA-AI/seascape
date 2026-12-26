@@ -44,6 +44,10 @@ ROUNDING_COUNTS = 1.0
 # grey from a frame that is smooth but for them.
 SMOOTH_COUNTS = 0.01
 
+# FLIR's AGC counts in 14 bits: the last two of the 16 are a fraction (Camera
+# Adjustments 102-2013-100-01 §2.0, 2018).
+BIN_COUNTS = 4
+
 type Layers = tuple[np.ndarray, np.ndarray | None]
 
 
@@ -80,21 +84,22 @@ def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
 
 
 def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
-    """Each count's slope is the blend of its clipped histogram share and the linear
+    """Each bin's slope is the blend of its clipped histogram share and the linear
     ramp, scaled up until the curve fills 0-255 but never steeper than the max gain.
     A curve that cannot fill the range, as a bland frame's cannot, is centred on it.
     ACE bends the result.
     """
-    low = int(c.min())
-    hist = np.bincount(c - low, weights=weights)
+    bins = c // BIN_COUNTS
+    low = int(bins.min())
+    hist = np.bincount(bins - low, weights=weights)
     hist = np.minimum(hist, setting.plateau * weights.sum())
     slope = (
         setting.linear_fraction / hist.size
         + (1 - setting.linear_fraction) * hist / hist.sum()
     )
-    # The gain that fills 255 once the steepest counts sit at the cap: at each
+    # The gain that fills 255 once the steepest bins sit at the cap: at each
     # breakpoint the m steepest are clipped, and the fill is linear in between. A
-    # count the frame lacks has no slope to clip, and would make the fill 0 * inf.
+    # bin the frame lacks has no slope to clip, and would make the fill 0 * inf.
     steepest = np.sort(slope[slope > 0])[::-1]
     gains = setting.max_gain / steepest
     filled = setting.max_gain * np.arange(1, steepest.size + 1) + gains * (
@@ -102,10 +107,11 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     )
     gain = np.interp(255, np.r_[0, filled], np.r_[0, gains])
     slope = np.minimum(gain * slope, setting.max_gain)
-    # Each count at the middle of its step, the curve centred on 127.5.
+    # Each bin at the middle of its step, the curve centred on 127.5.
     level = 127.5 + np.cumsum(slope) - slope / 2 - slope.sum() / 2
     level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
-    return np.interp(np.arange(COUNTS), low + np.arange(level.size), level)
+    centres = (low + np.arange(level.size) + 0.5) * BIN_COUNTS - 0.5
+    return np.interp(np.arange(COUNTS), centres, level)
 
 
 def _grey(frame: Layers, curve: np.ndarray, setting: Flir) -> np.ndarray:
