@@ -174,7 +174,8 @@ def test_a_map_s_careless_outline_grows_the_same_walls(mapped: np.ndarray) -> No
         np.array(_of(_grown(outline, "block", 30.0, 0), Part.WALL))
         for outline in (mapped, HOUSE)
     )
-    assert _sorted(walls[:, 0]) == pytest.approx(_sorted(clean[:, 0]))
+    edges, wanted = (w[:, :2, :2].reshape(-1, 4) for w in (walls, clean))
+    assert _sorted(edges) == pytest.approx(_sorted(wanted))
 
 
 def test_an_outline_without_area_grows_nothing() -> None:
@@ -307,4 +308,6 @@ def test_a_rolled_view_keeps_what_its_leaning_side_takes_in() -> None:
     feet = np.array([[-aside - 5.0, 200.0, 0.0], [aside + 5.0, 200.0, 0.0]])
     tops = feet + np.array([0.0, 0.0, 90.0])
     assert rigs.boxes_framed(level, feet, tops).sum() == 0
+    beside = np.array([20.0, 0.0, 0.0])
+    assert rigs.boxes_framed(level, feet - beside, tops + beside).all()
     assert rigs.boxes_framed(rolled, feet, tops).sum() == 1
