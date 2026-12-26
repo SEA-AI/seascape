@@ -13,7 +13,7 @@ from seascape.assets import manifest
 from seascape.config.cameras import Band, Mount, Name, Rig
 from seascape.config.draws import substream
 from seascape.config.objects import MAX_HULLS, Farm, Object, Ownship, Targets, Turn
-from seascape.config.world import Sea, Sky
+from seascape.config.world import Land, Sea, Sky
 from seascape.model import Model, ScenarioWarning
 from seascape.physics import waves
 from seascape.physics.atmosphere import SURFACE_SEA_K
@@ -25,6 +25,9 @@ type Quality = Literal[
 ]
 # What a recording's videos are encoded at unless told otherwise.
 RECORDED: Quality = "PERC_LOSSLESS"
+# Judgement: the places for trees over a scenario's land, were none of it eroded. About
+# one in four holds one, and Cycles takes 1.9 GB per million.
+TREE_PLACES_MAX = 6e6
 
 
 class Samples(Model):
@@ -134,6 +137,7 @@ class Scenario(Model):
     objects: list[Object] = Field(
         default_factory=list, description="Vessels placed one by one."
     )
+    land: list[Land] = Field(default_factory=list, description="Islands and coasts.")
     farms: list[Farm] = Field(
         default_factory=list, description="Wind turbines, in rows or alone."
     )
@@ -217,6 +221,16 @@ class Scenario(Model):
         )
         if hulls > MAX_HULLS:
             raise ValueError(f"{hulls} hulls; a scenario holds at most {MAX_HULLS}")
+        return self
+
+    @model_validator(mode="after")
+    def _forests_fit_in_memory(self) -> "Scenario":
+        places = sum(land.tree_places for land in self.land)
+        if places > TREE_PLACES_MAX:
+            raise ValueError(
+                f"the land has room for {places:.1e} trees, over {TREE_PLACES_MAX:.0e}:"
+                " take less width_m, depth_m or tree_cover, taller trees or fewer lands"
+            )
         return self
 
     @model_validator(mode="after")

@@ -10,7 +10,7 @@ import bpy
 import cv2
 import PIL.Image
 
-from seascape.config import RECORDED, Agc, Quality, Scenario
+from seascape.config import RECORDED, Quality, Scenario, Toning
 from seascape.outputs import agc, montage
 from seascape.outputs.labels import Image, agcs, cameras
 
@@ -39,7 +39,7 @@ def encode(
     return written
 
 
-def _toned(paths: list[Path], setting: Agc, step_s: float, into: Path) -> list[Path]:
+def _toned(paths: list[Path], setting: Toning, step_s: float, into: Path) -> list[Path]:
     """8-bit copies of 16-bit thermal frames, which the sequencer shows as flat grey;
     any other frame as it is.
     """
@@ -57,7 +57,7 @@ def _toned(paths: list[Path], setting: Agc, step_s: float, into: Path) -> list[P
 
 
 def _encode(
-    run: Path, camera: str, frames: list[Image], quality: Quality, setting: Agc
+    run: Path, camera: str, frames: list[Image], quality: Quality, setting: Toning
 ) -> Path:
     if len(frames) < 2:
         raise ValueError(f"{camera}: one frame is a still, not a video")

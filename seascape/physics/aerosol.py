@@ -1,6 +1,6 @@
-"""The aerosol overhead that the sky and the sun shine through: maritime haze, and
-in fog a layer of drops at the surface. In LWIR from LOWTRAN's tables,
-in the visible by Koschmieder.
+"""The aerosol overhead that the sky and the sun shine through: haze, and in fog a
+layer of drops at the surface. In LWIR from LOWTRAN's tables, in the visible by
+Koschmieder.
 """
 
 import math
@@ -15,7 +15,7 @@ FloatArray = npt.NDArray[np.float64]
 
 FOG_KM = lwir.FOG_KM
 
-# LOWTRAN 7's shortest maritime haze, HZ2K's 2 km VIS (lowtran7.f, AERPRF), as MOR.
+# LOWTRAN 7's thickest haze, HZ2K's 2 km VIS (lowtran7.f, AERPRF), as MOR.
 HAZE_KM = 2.0 * lwir.MOR_PER_VIS
 
 # Typical of water clouds (Kokhanovsky, Earth-Sci. Rev. 64 189, 2004, 3.1.4).
@@ -70,6 +70,7 @@ def depth(
     elev_rad: npt.ArrayLike,
     visibility_km: float | None,
     atmosphere: Atmosphere = ATMOSPHERE,
+    haze: lwir.Haze = lwir.HAZE,
 ) -> FloatArray:
     """The aerosol's LWIR optical depth looking up: haze and fog blended by
     `fog_weight`.
@@ -78,12 +79,13 @@ def depth(
         elev_rad: Elevation of the line of sight.
         visibility_km: Meteorological optical range; None is no aerosol.
         atmosphere: The model atmosphere whose tables are read.
+        haze: The haze's aerosol; fog's drops do not depend on it.
     """
     weight = fog_weight(visibility_km)
     if weight == 1.0:
         assert visibility_km is not None
         return _fog_depth(elev_rad, visibility_km, atmosphere)
-    hazy = lwir.haze_depth(elev_rad, visibility_km, atmosphere)
+    hazy = lwir.haze_depth(elev_rad, visibility_km, atmosphere, haze)
     if weight == 0.0:
         return hazy
     fog = _fog_depth(elev_rad, FOG_KM, atmosphere)
@@ -94,9 +96,10 @@ def transmittance(
     elev_rad: npt.ArrayLike,
     visibility_km: float | None,
     atmosphere: Atmosphere = ATMOSPHERE,
+    haze: lwir.Haze = lwir.HAZE,
 ) -> FloatArray:
     """What the aerosol passes in LWIR of the sky behind, looking up at `elev_rad`."""
-    return np.exp(-depth(elev_rad, visibility_km, atmosphere))
+    return np.exp(-depth(elev_rad, visibility_km, atmosphere, haze))
 
 
 def sky_radiance(
@@ -105,6 +108,7 @@ def sky_radiance(
     visibility_km: float | None,
     t_air_k: float,
     atmosphere: Atmosphere = ATMOSPHERE,
+    haze: lwir.Haze = lwir.HAZE,
 ) -> FloatArray:
     """An LWIR sky seen up through the aerosol: it passes `transmittance` of the sky
     and emits the rest as a blackbody at air temperature (Kirchhoff).
@@ -115,8 +119,9 @@ def sky_radiance(
         visibility_km: Meteorological optical range; None is no aerosol.
         t_air_k: Air temperature, at which the aerosol emits.
         atmosphere: The model atmosphere whose tables are read.
+        haze: As `depth` takes it.
     """
-    passed = transmittance(elev_rad, visibility_km, atmosphere)
+    passed = transmittance(elev_rad, visibility_km, atmosphere, haze)
     return passed * np.asarray(radiance) + (1.0 - passed) * lwir.band_radiance(t_air_k)
 
 

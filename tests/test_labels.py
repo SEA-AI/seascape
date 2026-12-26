@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from seascape.config import Agc, Camera, Crop, Lens, Sensor
+from seascape.config import Agc, Camera, Clahe, Crop, Lens, Sensor, Toning
 from seascape.outputs import labels
 from seascape.outputs.calibration import CameraCalibration
 from seascape.physics import earth, fisheye
@@ -658,14 +658,15 @@ def test_a_target_faint_in_one_camera_is_kept_when_another_sees_it(
     assert found == expected
 
 
-def test_a_camera_takes_the_agc_its_thermal_frames_recorded(tmp_path: Path) -> None:
-    settings = Camera(
-        band="ir", hfov_deg=24.0, width_px=64, height_px=48, agc=Agc(dde=1.2)
-    )
+@pytest.mark.parametrize("agc", [Agc(dde=1.2), Clahe(kind="clahe")], ids=type)
+def test_a_camera_takes_the_agc_its_thermal_frames_recorded(
+    tmp_path: Path, agc: Toning
+) -> None:
+    settings = Camera(band="ir", hfov_deg=24.0, width_px=64, height_px=48, agc=agc)
     ir = camera().model_copy(update={"band": "ir"})
     added(cam=ir, frame=FLAT.astype(np.uint16), settings=settings).write(tmp_path)
     found = labels.agcs(tmp_path)
-    assert found[ir.name] == Agc(dde=1.2)
+    assert found[ir.name] == agc
     assert found["elsewhere"] == Agc()
 
 

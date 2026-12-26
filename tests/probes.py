@@ -2,6 +2,9 @@ import math
 
 import bpy
 
+from seascape.blender.sea.geometry import DISPLACED_MIN_M, SEA_CELLS
+from seascape.physics.waves import Mesh
+
 
 def probe(
     lens: bpy.types.Camera | None = None,
@@ -28,3 +31,13 @@ def show_sea(socket: bpy.types.NodeSocket) -> bpy.types.Node:
     output = tree.nodes["Material Output"]
     tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
     return emission
+
+
+def diced_mesh() -> Mesh:
+    """The mesh the sea in the scene is diced to."""
+    water, halvings = bpy.data.objects["sea"], bpy.context.scene.cycles.max_subdivisions
+    return Mesh(
+        DISPLACED_MIN_M,
+        water.modifiers["dice"].adaptive_pixel_size,
+        water.dimensions.x / SEA_CELLS / 2**halvings,
+    )

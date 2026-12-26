@@ -95,7 +95,7 @@ A table set over a choice of tables goes into every option, so `--set sky.visibi
 
 An object's `count` makes that many (0 makes none), each drawn anew, and `heading_from = "line_of_sight"` turns its `heading_deg` from the line from the ownship to it, so 0 points away and 180 towards. [`scenarios/dataset.toml`](../scenarios/dataset.toml) draws its hulls that way.
 
-`seed` decides every draw, and `--variants` renders consecutive seeds, each into a folder named for its seed when there are several. A seed whose hulls meet is skipped for the next:
+`seed` decides every draw, and `--variants` renders consecutive seeds, each into a folder named for its seed when there are several. A seed whose hulls meet or run aground is skipped for the next:
 
 ```bash
 uv run seascape render scenarios/dataset.toml --variants 8 -o out/
@@ -105,7 +105,7 @@ Each draw comes from a stream named for the field, so a new draw leaves the othe
 
 ## Skies
 
-By default the sky is Blender's Sky Texture: clear, at any sun elevation down to twilight. `sky.hdri` puts a photographed sky in its place, one of Poly Haven's pure skies listed in [`seascape/assets/skies.toml`](../seascape/assets/skies.toml), fetched into the asset cache on first use. The photo turns so its sun sits at `sun_bearing_deg`. Its elevation is the photographed one, or none where no disc shows, so a scenario with `hdri` leaves `sun_elevation_deg` out. Set `sky.sun_diffuse_fraction` to put a sun behind a photo's cloud; it then takes `sun_elevation_deg`. LWIR keeps its own clear sky and takes the photo's sun and clouds, each cloud a blackbody as warm as the air at `cloud_base_m`, seen through the air under it. `seascape assets list` labels each sky by cloud cover and sun band, such as "clear low sun"; the server's `catalog` gives them as fields. Each photo's cloud genus sets `cloud_base_m` unless the scenario does; a cirrus sky is LOWTRAN's standard cirrus and ignores it. A photo's radiance is in its own exposure, so an exr build compares only with builds of the same sky.
+By default the sky is Blender's Sky Texture: clear, at any sun elevation down to twilight. `sky.hdri` puts a photographed sky in its place, one of Poly Haven's pure skies listed in [`seascape/assets/skies.toml`](../seascape/assets/skies.toml), fetched into the asset cache on first use. The photo turns so its sun sits at `sun_bearing_deg`. Its elevation is the photographed one, or none where no disc shows, so a scenario with `hdri` leaves `sun_elevation_deg` out. Set `sky.sun_diffuse_fraction` to put a sun behind a photo's cloud; it then takes `sun_elevation_deg`. LWIR keeps its own clear sky and takes the photo's sun and clouds, each cloud a blackbody as warm as the air at `cloud_base_m`, seen through the air under it. Its haze is the open sea's; `sky.haze_type = "rural"`, for wind off the land, hides less at the same visibility, except in fog, under 1 km, which is the same for both. `seascape assets list` labels each sky by cloud cover and sun band, such as "clear low sun"; the server's `catalog` gives them as fields. Each photo's cloud genus sets `cloud_base_m` unless the scenario does; a cirrus sky is LOWTRAN's standard cirrus and ignores it. A photo's radiance is in its own exposure, so an exr build compares only with builds of the same sky.
 
 ```bash
 uv run seascape render scenarios/baseline.toml --set 'sky.hdri = "table_mountain_1"' --set 'sky.sun_bearing_deg = 20'
@@ -172,6 +172,25 @@ staggered = false      # true shifts every other row half a spacing
 ```
 
 `scenarios/turbine.toml`, `scenarios/wind-farm.toml` and `scenarios/floating-farm.toml` show one turbine, a grid and a staggered floating farm. A floating turbine stands as still as one on a monopile.
+
+## Land
+
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest of pine, spruce and birch, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+
+```toml
+[[land]]
+range_m = 900.0     # to the nearest its shore can be
+bearing_deg = 0.0   # of its middle
+width_m = 5000.0    # across the line of sight
+depth_m = 500.0
+height_m = 25.0     # of its summit, trees aside
+tree_height_m = 15.0
+tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+```
+
+In LWIR the forest stays close to the air's temperature, bare rock follows the sun, and the ground under the trees stays cool. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry, and [`scenarios/inshore-sentry.toml`](../scenarios/inshore-sentry.toml) sets one wooded coast before a Sentry.
+
+Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings, snow or seasons, so it is always spring; `previs` does not draw it.
 
 ## Sequences
 

@@ -16,7 +16,9 @@ from seascape.assets import manifest, skies
 from seascape.config import (
     BANDS,
     PRESETS,
+    Agc,
     Camera,
+    Clahe,
     Crop,
     Farm,
     Microbolometer,
@@ -45,6 +47,8 @@ SCENARIOS = Path(__file__).parents[1] / "scenarios"
 BASELINE = SCENARIOS / "baseline.toml"
 HERO = SCENARIOS.parent / "docs" / "hero.toml"
 RANDOMIZED = SCENARIOS / "randomized.toml"
+ARCHIPELAGO = SCENARIOS / "archipelago.toml"
+INSHORE = SCENARIOS / "inshore-sentry.toml"
 DATASET = SCENARIOS / "dataset.toml"
 AUTONOMICS = SCENARIOS / "autonomics-dataset.toml"
 SCHEMA = Path(__file__).parents[1] / "schema" / "scenario.json"
@@ -414,7 +418,15 @@ def test_a_draw_is_validated_as_the_field_it_lands_in() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [BASELINE, HERO, RANDOMIZED, DATASET, AUTONOMICS, SCENARIOS / "showcase.toml"],
+    [
+        BASELINE,
+        HERO,
+        RANDOMIZED,
+        DATASET,
+        AUTONOMICS,
+        SCENARIOS / "showcase.toml",
+        INSHORE,
+    ],
 )
 def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     """The `#:schema` line is a comment, so nothing else would ever notice it rot."""
@@ -423,7 +435,7 @@ def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     assert (path.parent / line.removeprefix("#:schema ")).resolve() == SCHEMA
 
 
-@pytest.mark.parametrize("path", [DATASET, AUTONOMICS])
+@pytest.mark.parametrize("path", [ARCHIPELAGO, INSHORE, DATASET, AUTONOMICS])
 def test_a_randomized_example_loads(path: Path) -> None:
     load(path)
 
@@ -446,7 +458,14 @@ def test_an_agc_preset_takes_overrides() -> None:
         BASELINE, ['rigs.bow.cameras.ir.agc = { preset = "night", max_gain = 2.0 }']
     )
     (setting,) = [m.camera.agc for m in scenario.mounts if m.name == "bow_ir"]
-    assert (setting.smoothing, setting.max_gain) == (5000.0, 2.0)
+    night = tomllib.loads((PRESETS / "agc" / "night.toml").read_text())
+    assert setting == Agc(**night | {"max_gain": 2.0})
+
+
+def test_a_camera_takes_clahe_in_place_of_flirs_agc() -> None:
+    scenario = load(BASELINE, ['rigs.bow.cameras.ir.agc = { preset = "clahe" }'])
+    (setting,) = [m.camera.agc for m in scenario.mounts if m.name == "bow_ir"]
+    assert setting == Clahe(kind="clahe")
 
 
 @pytest.mark.parametrize("stops", [-127.0, 127.0])
@@ -685,7 +704,7 @@ def test_the_sea_takes_its_atmosphere_s_temperature_unless_set() -> None:
     by_hand = {**tropical, "sea": {**sea, "t_sea_k": 290.0}}
     assert Scenario.model_validate(by_hand).sea.t_sea_k == 290.0
     passed = Sea(**sea)
-    models = {**tropical, "sea": passed, "sky": Sky(**tropical["sky"])}
+    models = {**tropical, "sea": passed, "sky": Sky.model_validate(tropical["sky"])}
     assert (
         Scenario.model_validate(models).sea.t_sea_k
         == atmosphere.SURFACE_SEA_K["tropical"]

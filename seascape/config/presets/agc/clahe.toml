@@ -1,0 +1,2 @@
+# As a preset it replaces the AGC a scenario extends; `kind` alone would merge into it.
+kind = "clahe"

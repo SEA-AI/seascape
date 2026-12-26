@@ -1,9 +1,10 @@
-"""The sea and the sky."""
+"""The sea, the sky and the land."""
 
 import math
 import warnings
 from typing import Annotated, Any
 
+import numpy as np
 from pydantic import (
     Field,
     WithJsonSchema,
@@ -13,7 +14,7 @@ from pydantic import (
 from seascape import angles
 from seascape.assets import skies
 from seascape.model import Model, ScenarioWarning
-from seascape.physics import aerosol, lwir, skin
+from seascape.physics import aerosol, lwir, skin, terrain, trees
 from seascape.physics.atmosphere import ATMOSPHERE, SURFACE_AIR_K, T_SEA_K, Atmosphere
 
 
@@ -186,6 +187,13 @@ class Sky(Model):
         description="Meteorological optical range at 550 nm; None is no aerosol. "
         f"Under {aerosol.FOG_KM:g} km it is fog, in both bands.",
     )
+    haze_type: lwir.Haze = Field(
+        default=lwir.HAZE,
+        description="What the haze is made of: maritime, the open sea's salt droplets, "
+        "or rural, air off the land's finer particles, which hide and glow less in "
+        "LWIR at the same visibility. EO, and fog under "
+        f"{aerosol.FOG_KM:g} km, ignore it.",
+    )
     atmosphere: Atmosphere = Field(
         default=ATMOSPHERE,
         description="LOWTRAN 7's model atmosphere, or the North Sea's, for the LWIR "
@@ -341,3 +349,68 @@ class Sky(Model):
             raise ValueError("a photographed sun without a disc has no direction")
         east, north, up = angles.direction(self.sun_bearing_deg, self.sun_elevation_deg)
         return float(east), float(north), float(up)
+
+
+class Land(Model):
+    """An island, or a coast when it is wider than the view.
+
+    Its own frame, `land`: +X right and +Y ahead along `bearing_deg`, +Z up, about
+    `centre_m` on the sea.
+    """
+
+    # Limitation: the wind, the waves and `previs` ignore it:
+    # https://github.com/SEA-AI/seascape/issues/628.
+
+    range_m: float = Field(
+        gt=0.0,
+        description="From the ownship at the start to the nearest its shore can be.",
+    )
+    bearing_deg: float = Field(
+        description="Of its middle, clockwise from world +Y, the ownship's bow at the "
+        "start."
+    )
+    width_m: float = Field(gt=0.0, le=20e3, description="Across the line of sight.")
+    depth_m: float = Field(gt=0.0, le=5e3, description="Along the line of sight.")
+    height_m: float = Field(
+        gt=0.0, le=500.0, description="Of its summit over the sea, trees aside."
+    )
+    tree_height_m: float = Field(
+        default=15.0,
+        # FAO, Global Forest Resources Assessment 2020: a forest's trees pass 5 m.
+        ge=5.0,
+        le=60.0,
+        description="Mean height of its trees.",
+    )
+    tree_cover: float = Field(
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+        description="Share under forest of its ground clear of the sea's spray.",
+    )
+
+    @property
+    def tree_places(self) -> float:
+        """The places for trees in its forest, were none of it eroded."""
+        return self.forest_m2 / (trees.SPACING * self.tree_height_m) ** 2
+
+    @property
+    def forest_m2(self) -> float:
+        """The most its forest can cover, were none of it eroded."""
+        return self.tree_cover * math.pi / 4 * self.width_m * self.depth_m
+
+    @property
+    def centre_m(self) -> tuple[float, float]:
+        """World east and north."""
+        away = self.range_m + self.depth_m / 2
+        east, north, _ = away * angles.direction(self.bearing_deg, 0.0)
+        return float(east), float(north)
+
+    @property
+    def R_world_land(self) -> np.ndarray:
+        """(2, 2), in the horizontal plane."""
+        return angles.turned(self.bearing_deg, 0.0)[:2, :2]
+
+    def reaches(self, east_m: float, north_m: float, within_m: float) -> bool:
+        """Whether its shore can come `within_m` of a point in world; errs to yes."""
+        p_land = np.subtract((east_m, north_m), self.centre_m) @ self.R_world_land
+        return terrain.offshore_m(p_land, self.width_m, self.depth_m) < within_m

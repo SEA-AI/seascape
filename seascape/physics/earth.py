@@ -1,6 +1,9 @@
 """The earth under the sea: its pull and its horizon."""
 
 import math
+from typing import overload
+
+import numpy as np
 
 # Standard gravity is 9.80665 (3rd CGPM, 1901); the wave models quote 9.81.
 GRAVITY_MS2 = 9.81
@@ -17,7 +20,13 @@ def earth_radius_m(refraction_k: float) -> float:
     return EARTH_RADIUS_M / (1.0 - refraction_k)
 
 
-def sea_z_m(east_m: float, north_m: float, radius_m: float) -> float:
+@overload
+def sea_z_m(east_m: float, north_m: float, radius_m: float) -> float: ...
+@overload
+def sea_z_m(east_m: np.ndarray, north_m: np.ndarray, radius_m: float) -> np.ndarray: ...
+def sea_z_m(
+    east_m: float | np.ndarray, north_m: float | np.ndarray, radius_m: float
+) -> float | np.ndarray:
     """Height of the sea at a point, relative to the tangent plane at the origin.
 
     The parabola that osculates the sphere; one definition, so hull and mesh share it.
