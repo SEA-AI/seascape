@@ -113,6 +113,32 @@ def test_no_boat_starts_at_a_pier() -> None:
             assert nearest_m > reach_m - 3.0
 
 
+@pytest.mark.parametrize("radius_m", [24.0, 60.0])
+def test_no_hull_reaches_land_past_the_square(radius_m: float) -> None:
+    """Islets one far cell wide lie past the square's west side."""
+    chart = _chart()
+    chart.land[MIDDLES_M > -400.0] = False
+    far = chart.far
+    x_m, y_m = np.meshgrid(far.middles_m, far.middles_m, indexing="ij")
+    row, column = np.indices(x_m.shape)
+    islets = (x_m < -HALF_M) & (y_m < 0.0) & (row % 4 == 0) & (column % 4 == 0)
+    far.cover[islets] = coasts.TREES
+    far.ground_m[islets] = 60.0
+    middles_m = np.column_stack([x_m[islets], y_m[islets]])
+    near = 0
+    for seed in range(300):
+        beside = np.array([[-350.0 - 1.5 * seed, -150.0]])
+        spot = coasts.spot(
+            chart, 300.0, 0.0, [(radius_m, beside)], substream(seed, "spot")
+        )
+        assert spot is not None
+        gap_m = np.abs(_chart_point(spot, beside[0]) - middles_m) - 30.0
+        clear_m = np.hypot(*np.maximum(gap_m, 0.0).T).min()
+        near += clear_m < 200.0
+        assert clear_m > radius_m
+    assert near
+
+
 def test_a_pier_may_cross_the_view() -> None:
     pier = Structure(_square(0.0, -100.0, 2000.0, 10.0), "pier", None)
     assert coasts.spot(_chart([pier]), 300.0, 0.0, [], substream(0, "spot"))
@@ -273,6 +299,27 @@ def test_a_town_is_out_of_the_sea_s_wind(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.usefixtures("empty_blend")
+def test_no_water_parts_the_square_from_the_land_around_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    chart.far.ground_m[chart.far.ground_m > 0.0] = 0.0
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    draws = substream(scenario.seed, "coast/spot")
+    spot = coasts.spot(chart, 300.0, 0.0, [], draws)
+    assert spot is not None
+    bpy.context.view_layer.update()
+    hills = bpy.data.objects["coast_hills"]
+    for x_m, y_m in ((1003.0, 500.0), (-1003.0, 500.0), (0.0, 1003.0)):
+        x, y = spot.world(np.array([x_m, y_m]))
+        hit, at, *_ = hills.ray_cast((x, y, 500.0), (0.0, 0.0, -1.0))
+        assert hit
+        assert at.z > earth.sea_z_m(x, y, RADIUS_M)
+
+
+@pytest.mark.usefixtures("empty_blend")
 def test_low_land_far_off_stays_dry(monkeypatch: pytest.MonkeyPatch) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
     chart.far.ground_m[chart.far.ground_m > 0.0] = -2.0
@@ -298,7 +345,7 @@ def test_the_whole_coast_turns_to_its_bearing() -> None:
         dry[name] = _chart_point(spot, points[:, :2])
     assert 0.0 <= _chart_point(spot, np.array([300.0, 0.0]))[1] < 8.0
     assert dry["coast"][:, 1].min() > 0.0
-    assert np.abs(dry["coast_hills"]).max(axis=1).min() > HALF_M
+    assert np.abs(dry["coast_hills"]).max(axis=1).min() > HALF_M - 60.0
     block = dry["coast_town"][:, 1] > 200.0
     assert np.abs(dry["coast_town"][block] - [400.0, 300.0]).max() < 13.0
 

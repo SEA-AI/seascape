@@ -281,16 +281,24 @@ def spot(
     aims = at_m[rng.choice(len(shore), SPOTS, p=weight / weight.sum())]
     ways = rng.uniform(0.0, 2 * np.pi, SPOTS)
 
-    sea = chart.far.sea
+    dry = ~chart.far.sea
+    # A far cell is wider than a hull, so water counts from its cell's nearest corner:
+    # test_no_hull_reaches_land_past_the_square.
+    beyond = _inland_m(dry, chart.far.cell_m)
+    beyond[~dry] += np.sqrt(2) * chart.far.cell_m
 
     def off(inside: np.ndarray, p_chart: np.ndarray) -> np.ndarray:
-        """`inside` at (..., 2); past the square, as the far cover has it."""
+        """`inside` at (..., 2); past the square, as the far cover has it, and by
+        its edge whichever is nearer land.
+        """
         cell = np.floor((p_chart + chart.half_m) / cell_m).astype(int)
         on = np.all((cell >= 0) & (cell < len(inland)), axis=-1)
         far = np.floor((p_chart + chart.far.half_m) / chart.far.cell_m).astype(int)
-        far = np.clip(far, 0, len(sea) - 1)
-        out = np.where(sea[far[..., 0], far[..., 1]], -np.inf, np.inf)
-        out[on] = inside[tuple(cell[on].T)]
+        far = np.clip(far, 0, len(dry) - 1)
+        out = beyond[far[..., 0], far[..., 1]]
+        apart = np.abs(p_chart[on]).max(axis=-1) < chart.half_m - MARGIN_M
+        near = inside[tuple(cell[on].T)]
+        out[on] = np.where(apart, near, np.maximum(near, out[on]))
         return out
 
     along_m = np.arange(0.0, range_m - 3 * cell_m, cell_m)
@@ -299,7 +307,7 @@ def spot(
         eye = aim - range_m * ahead
         if np.abs(eye).max() > chart.half_m or off(blocked, eye[None])[0] > -OFFING_M:
             continue
-        if off(inland, eye + along_m[:, None] * ahead).max() >= 0.0:
+        if off(inland, eye + along_m[:, None] * ahead).max() > 0.0:
             continue
         R_chart_world = _facing(way - bearing_rad)
         if all(

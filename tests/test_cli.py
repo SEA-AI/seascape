@@ -102,6 +102,12 @@ def test_the_listing_names_every_mesh_sky_and_coast(run: Run) -> None:
         assert name in listing, name
 
 
+def test_show_credits_a_coast_s_sources(run: Run) -> None:
+    shown = run("assets", "show", "portsmouth")
+    for source in ("OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover"):
+        assert source in shown.stdout
+
+
 def test_show_gives_one_asset(run: Run) -> None:
     shown = run("assets", "show", "pallet")
     assert shown.exit_code == 0

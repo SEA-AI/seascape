@@ -37,7 +37,7 @@ class Coast(FrozenModel):
     terrain: File
 
     def cached(self, name: str) -> bool:
-        """Whether `load` would download nothing."""
+        """Whether both files have been downloaded; `load` checks them."""
         files = (("map", self.map), ("terrain", self.terrain))
         return all(cache_path(f"{name}_{part}", f.url).exists() for part, f in files)
 
