@@ -238,7 +238,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     for camera in rigs.cameras.values():
         camera.data.clip_end = far_m
     seen = views(scenario, band, rigs.cameras)
-    mesh = sea.mesh(seen, reach_m)
+    mesh = sea.mesh(seen, reach_m, band)
     material = sea.material(
         scenario.sea,
         wind,

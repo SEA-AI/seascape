@@ -1369,18 +1369,21 @@ def test_a_target_underway_runs_along_its_heading_on_the_curved_sea() -> None:
 
 
 @pytest.mark.parametrize(
-    ("width_px", "fisheye", "edge_px"),
+    ("band", "width_px", "fisheye", "edge_px"),
     [
-        pytest.param(1920, None, DICING_PX, id="fits"),
+        pytest.param("eo", 1920, None, DICING_PX["eo"], id="fits"),
+        pytest.param("ir", 1920, None, DICING_PX["ir"], id="thermal-fits"),
         pytest.param(
-            3840,
+            "eo",
+            7680,
             None,
-            3840 / math.sqrt(math.radians(45) * MESH_BUDGET),
+            7680 / math.sqrt(math.radians(45) * MESH_BUDGET),
             id="over-budget",
         ),
         # An equidistant lens, whose pixel at the centre is the frame's angle over its
         # width, as by hand.
         pytest.param(
+            "eo",
             3840,
             (0.0, 0.0, 0.0, 0.0),
             3840 / math.radians(45) * math.sqrt(2 * math.pi / MESH_BUDGET),
@@ -1389,15 +1392,20 @@ def test_a_target_underway_runs_along_its_heading_on_the_curved_sea() -> None:
     ],
 )
 def test_a_camera_too_heavy_for_the_mesh_s_budget_coarsens_it(
-    width_px: int, fisheye: tuple[float, ...] | None, edge_px: float
+    band: Band, width_px: int, fisheye: tuple[float, ...] | None, edge_px: float
 ) -> None:
     """Memory goes as the width squared over the angle and the edge squared, and a
     fisheye's mesh runs all round it. The lighter camera beside it changes nothing. The
     waves fade by the edge the mesh is diced to, or they alias.
     """
-    light = {"band": "eo", "width_px": 640, "height_px": 512, "hfov_deg": 45.0}
-    heavy = {"width_px": width_px, "hfov_deg": 45.0, "lens": {"fisheye": fisheye}}
-    scene.build(variant(OPEN_SEA, cameras={"light": light, "eo": heavy}))
+    light = {"band": band, "width_px": 640, "height_px": 512, "hfov_deg": 45.0}
+    heavy = {
+        "band": band,
+        "width_px": width_px,
+        "hfov_deg": 45.0,
+        "lens": {"fisheye": fisheye},
+    }
+    scene.build(variant(OPEN_SEA, cameras={"light": light, "eo": heavy}), band)
 
     assert diced_mesh().edge_px == pytest.approx(edge_px)
     pixels = _sea_node("sea_mesh_edge").inputs[0].links[0].from_node

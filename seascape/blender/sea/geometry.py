@@ -19,7 +19,7 @@ from seascape.blender.blend import (
 )
 from seascape.blender.rigs import View
 from seascape.blender.sea.pixel import _footprint, _Pixel, _pixel_width
-from seascape.config import Scenario, Sea
+from seascape.config import Band, Scenario, Sea
 from seascape.physics.earth import earth_radius_m, horizon_m, sea_z_m
 from seascape.physics.waves import Mesh, Wave, fade_axis
 
@@ -27,12 +27,13 @@ from seascape.physics.waves import Mesh, Wave, fade_axis
 # a frame shows are 0.5 to 4 m long, and only geometry hides one behind another.
 DISPLACED_MIN_M = 0.5
 # Judgement: the edge adaptive subdivision dices the sea to, in pixels' width. Memory
-# grows as its inverse square: at 1 a narrow lens runs past 13 GB.
-DICING_PX = 2.0
+# grows as its inverse square: at 1 a narrow lens runs past 13 GB. At 3 the
+# fine waves lose up to 0.2 grey levels of contrast in colour, but 0.8 in thermal.
+DICING_PX: Mapping[Band, float] = {"eo": 3.0, "ir": 2.0}
 # Judgement: what a camera's `width_px^2 / fov / edge^2` may reach before its edges grow
 # past `DICING_PX`. Micropolygons, and so memory, go as that number: edges that are a
 # fixed angle put as many in each doubling of the range. This is just over the narrow
-# Sentry lens's.
+# Sentry lens's at 2 px.
 MESH_BUDGET = 2.7e6
 # Judgement: the longest edge it dices to near the camera, an eighth of the shortest
 # displaced wave, where a straight edge strays from a cosine by at most 1 - cos(pi / 8),
@@ -66,19 +67,20 @@ def _diced_rad(view: View) -> float:
     return 2 * math.pi if fisheye else view.angle_x_rad
 
 
-def mesh(views: Sequence[View], reach_m: float) -> Mesh:
+def mesh(views: Sequence[View], reach_m: float, band: Band) -> Mesh:
     """The mesh the sea's longer waves move: as fine as `MESH_BUDGET` lets every camera
     have it.
 
     Args:
         views: The cameras' angles and pixels.
         reach_m: Half the grid's width, whose cells are halved down to the edge.
+        band: Picks the edge from `DICING_PX`.
     """
     heaviest = max((_diced_rad(v) / v.pixel_rad**2 for v in views), default=0.0)
     cell_m = 2 * reach_m / SEA_CELLS
     return Mesh(
         shortest_m=DISPLACED_MIN_M,
-        edge_px=max(DICING_PX, math.sqrt(heaviest / MESH_BUDGET)),
+        edge_px=max(DICING_PX[band], math.sqrt(heaviest / MESH_BUDGET)),
         edge_m=cell_m / 2 ** math.ceil(math.log2(cell_m / DICED_EDGE_M)),
     )
 
