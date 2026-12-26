@@ -107,8 +107,8 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
 
 
 def _level(curve: np.ndarray) -> float:
-    """The count a curve maps to mid-grey."""
-    return float(np.searchsorted(curve, 127.5))
+    """The count at the middle of a curve's greys: a bland frame's never reach 127.5."""
+    return float(np.searchsorted(curve, (curve[0] + curve[-1]) / 2))
 
 
 def _slide(curve: np.ndarray, by: float) -> np.ndarray:
@@ -148,10 +148,8 @@ class _Flir:
         if self._curve is None:
             self._level = level
         else:
-            off = level - self._level
-            self._level += min(max(off, -self._reach), self._reach)
-            if self._level != level:
-                curve = _slide(curve, self._level - level)
+            self._level += np.clip(level - self._level, -self._reach, self._reach)
+            curve = _slide(curve, self._level - level)
             curve = self._keep * self._curve + (1 - self._keep) * curve
         self._curve = curve
         return [_grey(frame, curve, self._setting) for frame in split]

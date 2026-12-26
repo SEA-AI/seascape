@@ -247,12 +247,40 @@ def test_the_curve_slides_no_faster_than_its_level_rate(step_k: float) -> None:
     scene = np.linspace(280.0, 300.0, 200)[:, None] * np.ones((1, 4))
     tone = agc.Agc(setting, 0.1)
     start = tone(scene)[100, 0]
-    greys = [int(tone(scene + step_k)[100, 0]) for _ in range(40)]
-    off = np.abs(np.array(greys, dtype=float) - start)
+    greys = [tone(scene + step_k)[100, 0] for _ in range(40)]
+    off = np.sign(step_k) * (np.array(greys, dtype=float) - start)
     assert off[0] > 50
-    # By hand: a third of the way is left after 2 s, none after 3 s.
+    # By hand: at 0.2 K a frame, 5.8 of the 6 K are left after the first, 2 after the
+    # twentieth and none after the thirtieth. Three greys are the curve's bends.
     assert off[19] == pytest.approx(off[0] * 2.0 / 5.8, abs=3.0)
-    assert off[30:].max() <= 1
+    assert np.abs(off[30:]).max() <= 1
+
+
+def test_a_bland_frame_does_not_throw_the_level() -> None:
+    """A uniform view, as fog gives, then a scene around the same temperature."""
+    setting = Agc(level_rate_k_s=0.6)
+    scene = np.linspace(280.0, 300.0, 200)[:, None] * np.ones((1, 4))
+    tone = agc.Agc(setting, 1.0)
+    tone(np.full_like(scene, 290.0))
+    assert tone(scene).mean() == pytest.approx(agc.Agc(setting)(scene).mean(), abs=5)
+
+
+def test_a_held_level_leaves_the_curve_its_new_shape() -> None:
+    """A narrower scene, a little warmer: its middle rows take the contrast of its own
+    curve at once.
+    """
+    setting = Agc(level_rate_k_s=0.1, tau_s=1e-3, information_based=False)
+    wide, narrow = (
+        290.0 + np.linspace(-half_k, half_k, 200)[:, None] for half_k in (10.0, 2.0)
+    )
+    tone = agc.Agc(setting, 0.1)
+    tone(wide)
+    held, own = (
+        int(np.ptp(grey[80:120]))
+        for grey in (tone(narrow + 0.5), agc.Agc(setting)(narrow))
+    )
+    # By hand: half a grey of rounding at each end of each.
+    assert held == pytest.approx(own, abs=2)
 
 
 def test_clahe_gives_each_tile_its_own_curve() -> None:
