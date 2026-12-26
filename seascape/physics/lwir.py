@@ -181,7 +181,8 @@ def fresnel_emissivity(
 
 
 CURVE_ANGLES = 91
-# Judgement: a square number, as `_facets` lays it on a grid.
+# Judgement: the square of an even number, as `_facets` lays it on a grid and
+# `Sky.reflected` sums one half.
 FACET_SAMPLES = 4096
 
 
@@ -329,6 +330,9 @@ class Sky:
             return np.stack(flat, axis=-1).reshape(mirror.shape + trailing)
         local = mirror if view_rad is None else np.asarray(view_rad, dtype=np.float64)
         normal = _facets(slope_sigma)
+        # The other half mirrors these across the view's plane and reflects the same:
+        # test_the_shader_s_facet_means_are_the_facets_own_sum_at_any_wave_tilt
+        normal = normal[normal[:, 1] > 0.0]
         view = np.stack([np.cos(local), np.zeros_like(local), np.sin(local)], axis=-1)
         cos_i = view @ normal.T
         theta, flat = _flat_curve(t_sea_k)

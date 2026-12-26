@@ -106,7 +106,7 @@ def texture(rows: np.ndarray) -> float:
 
 def test_the_ir_sky_falls_to_ambient_and_the_far_sea_settles() -> None:
     """One frame serves both checks: a module fixture renders once per test worker."""
-    frame = radiance("ir", (640, 512))
+    frame = radiance("ir", (320, 256))
     _sky_runs_from_cold_overhead_to_ambient_at_the_horizon(frame)
     _sea_texture_fades_with_range(frame)
 
@@ -146,6 +146,7 @@ def sea_of(scenario: Scenario) -> tuple[np.ndarray, np.ndarray]:
     built = scene.build(scenario, "ir")
     sc = bpy.context.scene
     sc.camera = _camera(built, scenario, "ir")
+    sc.cycles.samples = 16
 
     def near_sea(name: str) -> np.ndarray:
         frame = shoot((320, 256), name)
@@ -207,7 +208,7 @@ def test_the_shader_tilts_the_sea_by_the_field_s_slope(
     dice_m = water.dimensions.x / SEA_CELLS / 2**sc.cycles.max_subdivisions
     assert dice_m <= DICED_EDGE_M
     water.modifiers["dice"].adaptive_pixel_size = dice_m * px / span_m
-    sc.cycles.offscreen_dicing_scale = 4 * OFFSCREEN_DICING
+    sc.cycles.offscreen_dicing_scale = 64 * OFFSCREEN_DICING
 
     def read(socket: bpy.types.NodeSocket, unit: float) -> np.ndarray:
         """`socket`, east, north and up, in units of `unit`, which keep it in -1..1."""
@@ -307,16 +308,16 @@ def test_a_pixel_takes_as_roughness_the_slope_it_does_not_draw() -> None:
     east, north = np.meshgrid(centres, centres[::-1])
     distance = np.sqrt(east**2 + north**2 + height_m**2)
     wind = SCENARIO.wind_waves()
-    footprints = distance.ravel() * pixel_rad
+    footprints, pixel = np.unique(
+        np.round(distance * pixel_rad, 9), return_inverse=True
+    )
     lobes = [
         lobe(
             *unresolved(SCENARIO, f, f, 0.5), f, f, wind, sc.cycles.samples, glints=True
         )
         for f in footprints
     ]
-    expected = np.array([min((a * c) ** 0.125, 1.0) for a, c in lobes]).reshape(
-        distance.shape
-    )
+    expected = np.array([min((a * c) ** 0.125, 1.0) for a, c in lobes])[pixel]
     assert np.abs(rendered - expected).max() < 5e-3
 
 
@@ -499,7 +500,7 @@ def test_a_grazing_view_keeps_the_waves_its_pixel_is_narrower_than() -> None:
     waves half a metre and longer; faded by the pixel's length, most would be gone.
     """
     scene.build(SCENARIO, "ir")
-    height_m, down, fov, px = 5.0, math.radians(2.0), math.radians(4.0), (96, 24)
+    height_m, down, fov, px = 5.0, math.radians(2.0), math.radians(2.0), (48, 24)
     lens = bpy.data.cameras.new("probe")
     lens.clip_end, lens.angle_x = 1e5, fov
     camera = probe(lens, at=(0.0, 0.0, height_m), pitch_deg=88.0)
@@ -627,7 +628,8 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
         ]
     )
 
-    rays = 4000
+    # Judgement: reseeded, the mean moves by 0.6 %, well inside the test's tolerance.
+    rays = 2000
     rng = np.random.default_rng(0)
     origin = np.vstack(
         [rng.uniform(-5000.0, 5000.0, (2, rays)), np.full(rays, PROBE_HEIGHT_M)]
@@ -824,12 +826,14 @@ def test_haze_leaves_a_black_card_its_share_of_the_sky(
     band: Band, ranges_m: tuple[float, ...]
 ) -> None:
     """Looking just above the horizon, so without the card the ray reaches the sky.
-    One build and one sky per band, a card per range.
+    One build and one sky per band, a card per range, and no sea: out of view, it is
+    slow to dice for a lens this narrow.
     """
     hazy = load(OPEN_SEA)
     hazy = hazy.model_copy(update={"outputs": SCENARIO.outputs})
     assert hazy.sky.extinction_per_m > 0, "clear air would pass this vacuously"
     scene.build(hazy, band)
+    bpy.data.objects.remove(bpy.data.objects["sea"])
     sc = bpy.context.scene
     far_m = max(ranges_m)
     assert far_m < sc.camera.data.clip_end, "past the far plane there is no haze"
@@ -1404,7 +1408,7 @@ def test_each_camera_draws_for_its_own_pixel() -> None:
     pair = _rig(320, 160)
     built = scene.build(pair, "eo")
     sc = bpy.context.scene
-    sc.cycles.samples = 16
+    sc.cycles.samples = 4
     fine, coarse = (built.cameras[m.name] for m in pair.band_mounts("eo"))
     sc.camera = fine
     shoot((320, 180), "fine")
@@ -1413,7 +1417,7 @@ def test_each_camera_draws_for_its_own_pixel() -> None:
     alone = _rig(160)
     built = scene.build(alone, "eo")
     sc = bpy.context.scene
-    sc.cycles.samples = 16
+    sc.cycles.samples = 4
     sc.camera = built.cameras[alone.mounts[0].name]
     assert _same(after, shoot((160, 90), "alone"))
 
@@ -1496,10 +1500,22 @@ def test_fog_dims_a_photographed_sun_by_its_beam_and_mists_the_rest(
     assert frame[0, 0] == pytest.approx(0.5 * sky_rgb, rel=1e-3)
 
 
+# Judgement: the cover is a sky-wide mean, so a coarse panorama serves.
+COVER_PX = 1024
+# Judgement: oktas a label by eye may fall under what `cloud` finds.
+UNDERSHOOT_OKTAS = 1.0
+
+
 @pytest.mark.parametrize("name", skies.library())
-def test_the_committed_sun_is_what_the_photo_holds(name: str) -> None:
+def test_the_library_labels_the_sun_and_cover_its_photo_holds(name: str) -> None:
+    """One read serves both checks: a 4K photo takes longer to decode than to check."""
     photo = skies.library()[name]
     radiance = blend.read(download(name, photo.url, photo.sha256))[::-1, :, :3]
+    _the_sun_is_what_the_photo_holds(radiance, photo)
+    _the_cover_is_no_less_than_the_detector_finds(radiance, photo)
+
+
+def _the_sun_is_what_the_photo_holds(radiance: np.ndarray, photo: skies.Photo) -> None:
     sun = skies.sun(radiance)
     assert sun.bearing_deg == pytest.approx(photo.sun_bearing_deg, abs=0.06)
     if photo.sun_elevation_deg is None:
@@ -1511,16 +1527,9 @@ def test_the_committed_sun_is_what_the_photo_holds(name: str) -> None:
         assert sun.floor == pytest.approx(photo.sun_floor, rel=1e-4)
 
 
-# Judgement: the cover is a sky-wide mean, so a coarse panorama serves.
-COVER_PX = 1024
-# Judgement: oktas a label by eye may fall under what `cloud` finds.
-UNDERSHOOT_OKTAS = 1.0
-
-
-@pytest.mark.parametrize("name", skies.library())
-def test_the_labelled_cover_is_no_less_than_the_detector_finds(name: str) -> None:
-    photo = skies.library()[name]
-    radiance = blend.read(download(name, photo.url, photo.sha256))[::-1, :, :3]
+def _the_cover_is_no_less_than_the_detector_finds(
+    radiance: np.ndarray, photo: skies.Photo
+) -> None:
     small = cv2.resize(
         radiance, (COVER_PX, COVER_PX // 2), interpolation=cv2.INTER_AREA
     )

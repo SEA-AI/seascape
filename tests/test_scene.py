@@ -1032,9 +1032,10 @@ def test_a_lighter_draught_raises_the_hull_and_its_waterline() -> None:
     """The keel rises by the asset's draught minus the object's, and the labels'
     height and waterline go with it.
     """
+    name = "ultramax_bulk_carrier"
     hulls = Hulls(SCENARIO.sky, None)
     level, raised = (
-        _vessel("bulk_carrier", condition=Condition(), hulls=hulls, rise_m=rise_m)[0]
+        _vessel(name, condition=Condition(), hulls=hulls, rise_m=rise_m)[0]
         for rise_m in (0.0, 5.0)
     )
     bpy.context.view_layer.update()
@@ -1044,7 +1045,7 @@ def test_a_lighter_draught_raises_the_hull_and_its_waterline() -> None:
         for part in mesh_objects([raised])
         for corner in part.bound_box
     )
-    assert keel_m == pytest.approx(5.0 - manifest()["bulk_carrier"].draught_m, abs=1e-3)
+    assert keel_m == pytest.approx(5.0 - manifest()[name].draught_m, abs=1e-3)
     assert raised["height_m"] == pytest.approx(level["height_m"] + 5.0)
     (beam_m, length_m), (raised_beam_m, raised_length_m) = (
         np.ptp(in_world(a, outline(a).waterline)[:, :2], axis=0)

@@ -432,9 +432,9 @@ def _ground(
     mesh = bpy.data.meshes.new(name)
     points = np.column_stack([p_world, up + earth.sea_z_m(*p_world.T, radius_m)])
     mesh.from_pydata(
-        points,
+        points.tolist(),
         [],
-        faces[(up[faces] > -terrain.SEABED_M).any(axis=1)],
+        faces[(up[faces] > -terrain.SEABED_M).any(axis=1)].tolist(),
         shade_flat=False,
     )
     wooded = terrain.wooded(height, land.tree_cover, rng)
@@ -476,8 +476,12 @@ def _grown(
         for _ in range(count):
             tree = trees.grow(trees.SPECIES[species], rng)
             mesh = bpy.data.meshes.new(species)
-            mesh.from_pydata(tree.points, [], tree.faces, shade_flat=False)
-            mesh.normals_split_custom_set_from_vertices(tree.normals)
+            # As lists: from_pydata walks its arguments in Python, slowly over arrays.
+            # https://docs.blender.org/api/current/bpy.types.Mesh.html
+            mesh.from_pydata(
+                tree.points.tolist(), [], tree.faces.tolist(), shade_flat=False
+            )
+            mesh.normals_split_custom_set_from_vertices(tree.normals.tolist())
             for _slot in ("bark", "leaf"):
                 mesh.materials.append(None)
             mesh.polygons.foreach_set("material_index", tree.leafy.astype(np.int32))
