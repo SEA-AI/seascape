@@ -11,8 +11,11 @@ texture's std, skew, lx (the lag across at which it correlates under 1/2) and gx
 sea's structure alone.
 Per target, in that stretched frame quantised to 8 bits: the histogram and GLCM
 entropy and the Sobel gradient variance inside its box, from a render folder's
-labels.json or, for footage, from `FOOTAGE_BOXES`. --references adds SEA.AI's
-thermal frames from the private SEA-AI/.github, fetched once into the asset cache.
+labels.json or, for footage, from `FOOTAGE_BOXES`: (x, y, w, h) picked by eye, tight to
+the hull and superstructure, masts and sails left out; sailing_tr_640 shows only the
+clipped edge of a sail. --references adds SEA.AI's thermal frames from the private
+SEA-AI/.github, fetched once into the asset cache. They hold raw counts: the sky's noise
+stands in for the sea's where both share one gain, which an AGC'd jpg breaks.
 """
 
 import argparse
@@ -28,20 +31,15 @@ from seascape import atomic
 from seascape.assets import CACHE
 from seascape.outputs import labels
 
-# Raw counts only: the sky's noise stands in for the sea's where both share one gain,
-# which an AGC'd jpg breaks.
 REFERENCES = (
     "sentry_twfov.png",
     "sentry_tnfov.png",
     "sailing_tl_640.png",
     "sailing_tr_640.png",
 )
-# The high-pass box, and the rows either side of the horizon its step is taken over.
-BOX_PX, STEP_ROWS = 9, 5
+HIGH_PASS_PX, STEP_ROWS = 9, 5
 THIRDS = ("far", "mid", "near")
 
-# Picked by eye: (x, y, w, h), tight to the hull and superstructure, masts and sails
-# left out. sailing_tr_640 shows only the clipped edge of a sail.
 FOOTAGE_BOXES = {
     "sentry_twfov.png": ((329, 250, 38, 9),),
     "sentry_tnfov.png": ((351, 236, 155, 37),),
@@ -54,11 +52,11 @@ FOOTAGE_BOXES = {
 # detection in thermal imagery", arXiv:2608.17799, appendix C.1: 8-bit grey, and no
 # histogram or GLCM statistic on a crop under 400 px.
 MIN_CROP_PX = 400
-# GLCM offsets as (dy, dx): 1 px at 0, 45, 90 and 135 degrees, their four
-# orientations, as scikit-image's graycomatrix takes them.
+# Their four orientations, 0, 45, 90 and 135 degrees at 1 px, as (dy, dx):
+# https://scikit-image.org/docs/stable/api/skimage.feature.html#skimage.feature.graycomatrix
 GLCM_OFFSETS = ((0, 1), (-1, 1), (-1, 0), (-1, -1))
-# Their noise floor on Sobel magnitudes, which they leave unstated: the response to a
-# step of one grey level, which a 3x3 Sobel weighs 1 + 2 + 1 across.
+# Judgement: their noise floor on Sobel magnitudes, which they leave unstated: the
+# response to a step of one grey level, which a 3x3 Sobel weighs 1 + 2 + 1 across.
 SOBEL_FLOOR = 4.0
 
 Box = tuple[float, float, float, float]
@@ -113,19 +111,18 @@ def structure(sea: np.ndarray, sky: np.ndarray) -> dict[str, float]:
     """The std, skew, lx and gx/gy of the high-passed `sea` less `sky`, nan where
     nothing is left. Noise independent of the scene adds its covariance at every lag
     and its third cumulant, so the sky's are subtracted; the sky is taken as smooth
-    under the high pass, and its noise as the sea's.
+    under the high pass, and its noise as the sea's. The sky's is its median row's, as a
+    cloud or a mast lifts only a few. gx/gy takes a step's mean square, 2 (C(0) - C(1)).
     """
     sea, sky = sea - sea.mean(), sky - sky.mean()
 
     def c(lag: int, axis: int) -> float:
-        # The sky's median row: a cloud or a mast lifts only a few.
         sky_c = np.median(products(sky, lag, axis))
         return float(products(sea, lag, axis).mean() - sky_c)
 
     var = c(0, 0)
     if var <= 0:
         return dict.fromkeys(("std", "skew", "lx", "gx/gy"), math.nan)
-    # A step's mean square is 2 (C(0) - C(1)).
     across, down = var - c(1, 1), var - c(1, 0)
     return {
         "std": math.sqrt(var),
@@ -139,19 +136,18 @@ def structure(sea: np.ndarray, sky: np.ndarray) -> dict[str, float]:
 
 def measure(frame: np.ndarray) -> dict[str, float]:
     """The module docstring's numbers for `frame`, leaving out rows whose high pass
-    reaches the horizon or the frame's edge.
+    reaches the horizon or the frame's edge. Clouds in the sky overstate the noise, so a
+    third under a cloudy one can read nan.
     """
     horizon = last_sky_row(frame)
-    reach = BOX_PX // 2
+    reach = HIGH_PASS_PX // 2
     bottom = frame.shape[0] - reach
-    # Two rows a third, for a step down.
-    if not 2 * reach < horizon < bottom - reach - 6:
+    rows_for_a_step_in_each_third = 6
+    if not 2 * reach < horizon < bottom - reach - rows_for_a_step_in_each_third:
         raise ValueError(f"a horizon at row {horizon} leaves no sky or no sea thirds")
     sky = frame[horizon + 1 - STEP_ROWS : horizon + 1]
     sea = frame[horizon + 1 : horizon + 1 + STEP_ROWS]
-    texture = frame - cv2.blur(frame, (BOX_PX, BOX_PX))
-    # Clouds in these rows overstate the noise, so a third under a cloudy sky can
-    # read nan.
+    texture = frame - cv2.blur(frame, (HIGH_PASS_PX, HIGH_PASS_PX))
     noise = texture[reach : horizon + 1 - reach]
     rows = np.array_split(np.arange(horizon + 1 + reach, bottom), 3)
     out = {
@@ -280,7 +276,6 @@ def main() -> None:
     args = parser.parse_args()
     if not args.paths and not args.references:
         parser.error("give an image, a render folder or --references")
-    # An image given by path keeps it, so a before and an after of one name differ.
     images = [(str(path), path) for path in args.paths if not path.is_dir()]
     targets = [t for path in args.paths if path.is_dir() for t in render_targets(path)]
     if args.references:

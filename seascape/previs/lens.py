@@ -38,8 +38,8 @@ class Lens(ABC):
         sc.collection.objects.link(self.camera)
         self.camera.data.sensor_fit = "HORIZONTAL"
         self.camera.data.clip_start = 1.0
-        # The far clip plane cuts in silence: past the sea's edge, from either camera.
-        self.camera.data.clip_end = 2.0 * scene.reach_m
+        past_the_sea_m = 2.0 * scene.reach_m
+        self.camera.data.clip_end = past_the_sea_m
         sc.frame_set(0)
         hulls_deg = [
             angles.bearing_deg(*r.matrix_world.translation.xy) for r in scene.roots[1:]

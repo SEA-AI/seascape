@@ -30,7 +30,6 @@ LWIR = ['outputs.bands = ["ir"]', "sky.t_air_k = 288.0"]
 FULL_HD = "rigs.bow.cameras.eo = { hfov_deg = 45.0, width_px = 1920, height_px = 1080 }"
 CROP_PX, CROP_SCALE = (192, 56), 4
 EYE_M = 30.0
-# In front of the horizon seen from EYE_M up, on it, and hull-down behind it.
 HORIZON_KM = round(earth.horizon_m(EYE_M, load(PRIMER).sea.refraction_k) / 1000)
 HULL_DOWN_KM = (12, HORIZON_KM, 35)
 TELE = "rigs.bow.cameras.eo = { hfov_deg = 1.15, width_px = 640, height_px = 360 }"
@@ -66,7 +65,7 @@ FIGURES: dict[str, tuple[list[str], list[tuple[str, list[str]]]]] = {
         ],
     ),
     "wear": (
-        # Beam-on and close, the sun behind the camera on the side it sees.
+        # Judgement: beam-on and close, the sun behind the camera on the side it sees.
         [
             "rigs.bow.cameras.eo.hfov_deg = 22.0",
             "rigs.bow.cameras.ir.hfov_deg = 22.0",
@@ -87,8 +86,8 @@ FIGURES: dict[str, tuple[list[str], list[tuple[str, list[str]]]]] = {
         [(f"visibility {v} km", [f"sky.visibility_km = {v}.0"]) for v in (42, 10, 3)],
     ),
     "horizon": (
-        # Clear air and a mast-top camera, so the sea hides most of the far hull.
-        # Tilted down a touch, so the ships stand over a strip of sea.
+        # Judgement: clear air and a mast-top camera, so the sea hides most of the far
+        # hull. Tilted down a touch, so the ships stand over a strip of sea.
         [
             TELE,
             f"rigs.bow.height_m = {EYE_M}",

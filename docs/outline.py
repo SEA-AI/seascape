@@ -31,11 +31,13 @@ def masks(
 
 
 def outlined(pic: np.ndarray, found: sv.Detections) -> np.ndarray:
-    """`pic` with each target haloed, boxed and outlined."""
+    """`pic` with each target haloed, boxed and outlined.
+
+    Colours are looked up by index: `found` carries no class ids, the default lookup.
+    """
     if not len(found):
         return pic
     red = sv.Color.from_hex(brand.FOCUS_RED)
-    # `found` carries no class ids, which the default lookup needs.
     by_index = sv.ColorLookup.INDEX
     grown = sv.Detections(
         xyxy=found.xyxy,

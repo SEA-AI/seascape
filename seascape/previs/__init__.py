@@ -40,15 +40,15 @@ LENSES: Mapping[View, type[Lens]] = {lens.view: lens for lens in (Top, Chase)}
 
 
 def _sizes(scene: Scene, lens: Lens) -> float | None:
-    """Size everything drawn on the water for `lens`: each line to its pixel width
-    where it lies, and each object. Returns the most an object in view is grown, if
-    any is.
+    """Size everything drawn on the water for `lens`: each line to its pixel width where
+    it lies, and each object. A ring lies where the camera looks across it, which a
+    chase view sees at its slantest. Returns the most an object in view is grown, if any
+    is.
     """
     bpy.context.view_layer.update()
     most = _grow(scene, lens)
     k, up = lens.k, lens.up()
     for radius_m, ring in scene.rings.items():
-        # Where the camera looks across it, which a chase view sees at its slantest.
         at = radius_m * up
         wide_m = LINE_PX * k * lens.m_per_px(at) / lens.slant(at)
         ring.data.shape_keys.key_blocks["wide"].value = wide_m / WIDTH_UNIT_M
@@ -114,13 +114,16 @@ def _frames(
     frames: np.ndarray,
     folder: Path,
 ) -> list[Path]:
-    """Render `lens` at `frames` into `folder`, with the HUD; the pictures in order."""
+    """Render `lens` at `frames` into `folder`, with the HUD; the pictures in order.
+
+    Where one scale holds, the HUD's compass stands round the outer ring, still over the
+    run.
+    """
     sc = bpy.context.scene
     m_per_px = lens.aim(scene, frames)
     sc.camera = lens.camera
     sc.render.resolution_x, sc.render.resolution_y = lens.size_px
     times = scenario.outputs.times_s
-    # Where one scale holds, the compass round the outer ring, still over the run.
     compass = None
     if scene.rings and m_per_px is not None:
         centre = lens.px((0.0, 0.0, 0.0))
@@ -168,13 +171,13 @@ def _view(
     work: Path,
 ) -> None:
     """Draw `view` at the start to `still` and, with `sampled`'s frames and the rate
-    they play at, its mp4 beside it, rendering in `work`.
+    they play at, its mp4 beside it, rendering in `work`, which may be on another
+    filesystem.
     """
     kind = LENSES[view]
     scene = build(scenario, framed=kind.framed)
     lens = kind(scene)
     [start] = _frames(scenario, scene, lens, np.array([0]), work / "still")
-    # The work folder can sit on another filesystem.
     shutil.move(start, still)
     if sampled is not None:
         frames, play_fps = sampled

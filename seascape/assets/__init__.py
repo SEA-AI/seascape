@@ -20,9 +20,16 @@ from seascape import atomic
 from seascape.model import FrozenModel
 from seascape.physics.thermal import ZoneName
 
-# XDG ignores a relative XDG_CACHE_HOME; honouring one puts meshes in the source tree.
-_XDG = os.environ.get("XDG_CACHE_HOME", "")
-CACHE = (Path(_XDG) if _XDG.startswith("/") else Path.home() / ".cache") / "seascape"
+
+def _cache_home() -> Path:
+    """XDG_CACHE_HOME, or ~/.cache where it is unset or relative, which the XDG spec
+    says to ignore: honouring one would put meshes in the source tree.
+    """
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    return Path(xdg) if xdg.startswith("/") else Path.home() / ".cache"
+
+
+CACHE = _cache_home() / "seascape"
 MANIFEST = resources.files("seascape.assets") / "assets.toml"
 
 
@@ -75,12 +82,11 @@ class Zones(FrozenModel):
 
     An island is the faces of one material in one object that touch at a vertex, and at
     a UV where the material is textured, numbered by object name, then first face, as
-    `zones.parts` imports them.
+    `zones.parts` imports them. An importer that adds, drops or reorders faces renumbers
+    the islands, and fails the check of their count and `Parts.island_digest`.
     """
 
     materials: dict[str, ZoneName] = Field(min_length=1)
-    # The import's island count and `Parts.island_digest`: an importer that adds,
-    # drops or reorders faces renumbers the islands, and fails the check.
     island_count: int | None = Field(default=None, ge=1)
     island_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
     islands: dict[int, ZoneName] = Field(default_factory=dict)
@@ -89,7 +95,7 @@ class Zones(FrozenModel):
     @field_validator("islands", mode="before")
     @classmethod
     def _canonical(cls, islands: object) -> object:
-        # "00" and "+1" would coerce to ids that read as another key.
+        """Rejects "00" and "+1", which would coerce to ids that read as another key."""
         if isinstance(islands, dict) and any(
             not isinstance(k, str) or not re.fullmatch(ISLAND_ID, k) for k in islands
         ):
@@ -112,43 +118,50 @@ class Zones(FrozenModel):
         return self
 
 
-# What its hull or body is made of.
 Material = Literal["steel", "grp", "rubber", "wood", "polyethylene"]
 
 
 class _Mesh(FrozenModel):
+    """What every asset records.
+
+    Attributes:
+        still: Never under way, so nothing polishes off its fouling.
+        material: What its hull or body is made of.
+        category_id: One per category, so labels.json files merge.
+        files: What the mesh reads, by path relative to it, as it names them.
+        draught_m: Required, as a hull floated at a default of zero looks almost right.
+        draught_range_m: Lightest and deepest, bounding an object's own `draught_m`;
+            None, only as built.
+        triangles: As `meshes.measure` counts them.
+        texture_px: As `meshes.measure` reads them.
+        weathered: Whether its textures already show wear: they are its wear in both
+            bands, and `wear` does nothing to it.
+        colours: Other colours its hull paint is sold in, by name, as sRGB hex.
+        colour: Its own hull paint's name, so an object can ask for it beside `colours`.
+    """
+
     kind: str
     supercategory: ClassVar[str]
-    # Never under way, so nothing polishes off its fouling.
     still: ClassVar[bool] = True
 
     description: str = Field(min_length=1)
     material: Material
     category: str = Field(min_length=1)
-    # One per category, so labels.json files merge.
     category_id: int = Field(ge=1)
     url: str
     sha256: str = Field(pattern=SHA256)
-    # By path relative to the mesh, as it names them.
     files: dict[str, File] = Field(default_factory=dict)
-    # Required: a default of zero floats the hull and looks almost right.
     draught_m: float = Field(ge=0.0)
-    # Lightest and deepest, bounding an object's own `draught_m`. None: only as built.
     draught_range_m: tuple[float, float] | None = None
-    # As `meshes.measure` reads them.
     triangles: int = Field(gt=0)
     texture_px: tuple[int, ...]
     licence: str = Field(min_length=1)
     attribution: str = Field(min_length=1)
     zones: Zones | None = None
-    # Textures already show wear: they are its wear in both bands, and `wear` does
-    # nothing to it.
     weathered: bool = False
-    # Other colours its hull paint is sold in, by name, as sRGB hex.
     colours: dict[str, Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]] = Field(
         default_factory=dict
     )
-    # Its own hull paint's name, so an object can ask for it beside `colours`.
     colour: str | None = None
 
     @model_validator(mode="after")
@@ -224,13 +237,17 @@ class _Mesh(FrozenModel):
 
 
 class Hull(_Mesh):
-    """A vessel, fitted bow to stern."""
+    """A vessel, fitted bow to stern.
+
+    Attributes:
+        length_m: What the mesh, in arbitrary units, is scaled to.
+        bow_deg: Bearing of the mesh's bow as authored. The build turns it to +Y.
+    """
 
     kind: Literal["hull"]
     supercategory: ClassVar[str] = "vessel"
     still: ClassVar[bool] = False
-    length_m: float = Field(gt=0.0)  # the mesh arrives in arbitrary units
-    # Bearing of the mesh's bow as authored. The build turns it to +Y.
+    length_m: float = Field(gt=0.0)
     bow_deg: float = 0.0
 
     @override
@@ -280,13 +297,17 @@ class Debris(_Mesh):
 
 
 class Rotor(FrozenModel):
-    """A turbine's hub and blades, and the speed its controller turns them at."""
+    """A turbine's hub and blades, and the speed its controller turns them at.
 
-    # An empty at the hub whose +Y is the shaft, pointing upwind; hub and blades under
-    # it. Unique across the manifest's files, so an import never renames it.
+    Attributes:
+        node: An empty at the hub whose +Y is the shaft, pointing upwind; hub and blades
+            under it. Unique across the manifest's files, so an import never renames it.
+        hub_height_m: Above the waterline.
+    """
+
     node: str = Field(min_length=1)
     diameter_m: float = Field(gt=0.0)
-    hub_height_m: float = Field(gt=0.0)  # above the waterline
+    hub_height_m: float = Field(gt=0.0)
     blades: int = Field(gt=0)
     tip_speed_ratio: float = Field(gt=0.0)
     min_rpm: float = Field(ge=0.0)
@@ -339,8 +360,9 @@ class Turbine(_Mesh):
     def centre(
         self, low: tuple[float, float, float], high: tuple[float, float, float]
     ) -> tuple[float, float]:
-        # The authored origin, on the tower's axis: the rotor's overhang would shift
-        # the box's centre.
+        """The authored origin, on the tower's axis: the rotor's overhang would shift
+        the box's centre.
+        """
         return 0.0, 0.0
 
     @property
@@ -381,10 +403,11 @@ def cached(name: str) -> bool:
 
 
 def local(name: str) -> Path:
-    """Where `fetch` keeps the mesh for `name`."""
+    """Where `fetch` keeps the mesh for `name`: in a folder of its own if it reads other
+    files, where it finds them by the paths it names.
+    """
     asset = manifest()[name]
     if asset.files:
-        # Its own folder, where the mesh finds the files by the paths it names.
         return CACHE / name / PurePosixPath(asset.url).name
     return cache_path(name, asset.url)
 
@@ -400,15 +423,15 @@ def download(name: str, url: str, sha256: str) -> Path:
 
 
 def _get(path: Path, url: str, sha256: str) -> Path:
-    # A cached file that misses the digest is stale or corrupt: fetch it again, and
-    # keep it until a verified copy replaces it.
+    """`path`, fetched again if it misses `sha256`, stale or corrupt, and kept until a
+    verified copy replaces it. Times out: a server that stops sending would otherwise
+    hang the build forever.
+    """
     if path.exists() and digest(path) == sha256:
         return path
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic.replacing(path) as part:
-        # The default socket timeout is None, so a server that stops sending hangs
-        # the build forever.
         with (
             urllib.request.urlopen(url, timeout=30) as response,
             part.open("wb") as out,

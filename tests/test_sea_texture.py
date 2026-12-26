@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from docs.sea_texture import (
-    BOX_PX,
+    HIGH_PASS_PX,
     MIN_CROP_PX,
     glcm_entropy,
     gradient_variance,
@@ -58,7 +58,7 @@ def test_the_sky_s_noise_leaves_the_sea_s_structure() -> None:
     sky, noise = rng.standard_normal((2, 256, 256))
 
     def texture(frame: np.ndarray) -> np.ndarray:
-        return frame - cv2.blur(frame, (BOX_PX, BOX_PX))
+        return frame - cv2.blur(frame, (HIGH_PASS_PX, HIGH_PASS_PX))
 
     clean = structure(texture(sea), np.zeros_like(sky))
     seen = structure(texture(sea + noise), texture(sky))

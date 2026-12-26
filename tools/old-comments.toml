@@ -1,17 +1,8 @@
 # Comments per file that give no reason, left from before tools/comments.py checked them.
 # Lower a number as you clean its file up, and delete the line at 0. Never raise one.
 
-".claude/skills/new-scenario/scripts/check.py" = 2
-"docs/hero.py" = 3
-"docs/outline.py" = 1
-"docs/primer/charts.py" = 2
-"docs/primer/figures.py" = 3
-"docs/sea_texture.py" = 10
-"docs/skies.py" = 1
-"docs/visibility.py" = 1
+"docs/hero.py" = 1
 "seascape/angles.py" = 3
-"seascape/assets/__init__.py" = 21
-"seascape/assets/skies.py" = 15
 "seascape/blender/blend.py" = 5
 "seascape/blender/compositor.py" = 23
 "seascape/blender/faces.py" = 14
@@ -84,14 +75,8 @@
 "seascape/physics/waves/spectrum.py" = 4
 "seascape/physics/waves/surface.py" = 7
 "seascape/physics/waves/wind.py" = 1
-"seascape/previs/__init__.py" = 3
-"seascape/previs/chase.py" = 1
-"seascape/previs/lens.py" = 1
-"seascape/previs/scene.py" = 19
-"seascape/previs/top.py" = 1
+"seascape/previs/scene.py" = 1
 "seascape/processes.py" = 3
-"seascape/render/__init__.py" = 22
-"seascape/render/video.py" = 4
 "seascape/rigview.py" = 8
 "seascape/server/guide.py" = 1
 "seascape/server/jobs.py" = 22

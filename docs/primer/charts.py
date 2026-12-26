@@ -25,10 +25,9 @@ from seascape.outputs import brand
 from seascape.physics import atmosphere, earth, lwir
 
 OUT = HERE / "charts"
-# The crops' scenario, so the rays chart describes the camera that took them.
-SCENARIO = load(PRIMER, [FULL_HD])
-CAMERA = SCENARIO.rigs["bow"].cameras["eo"]
-REFRACTION_K = SCENARIO.sea.refraction_k
+CROPS_SCENARIO = load(PRIMER, [FULL_HD])
+CAMERA = CROPS_SCENARIO.rigs["bow"].cameras["eo"]
+REFRACTION_K = CROPS_SCENARIO.sea.refraction_k
 # IAU 2015 Resolution B3: the sun's nominal effective temperature.
 SUN_K = 5772.0
 
@@ -79,7 +78,7 @@ def glow(ax: Axes, t: dict) -> None:
 def rays(ax: Axes, t: dict) -> None:
     """Not to scale: the angles are opened up so the rays can be seen at all."""
     radius_m = earth.earth_radius_m(REFRACTION_K)
-    height_m = SCENARIO.rigs["bow"].height_m
+    height_m = CROPS_SCENARIO.rigs["bow"].height_m
 
     def apart(d_m: float) -> str:
         grazing = math.atan(height_m / d_m) - d_m / (2 * radius_m)
@@ -129,9 +128,9 @@ def hidden(ax: Axes, t: dict) -> None:
     ax.set_ylabel("height hidden by the sea, m")
 
 
-# Beside crops.jpg at half width: drawn smaller to keep its text legible, and at the
-# crops' aspect so the two sit at one height.
 CROPS_ASPECT = CROP_PX[0] * CROP_SCALE / (2 * CROP_PX[1] * CROP_SCALE + GAP_PX)
+# Judgement: narrower than the rest, so its text stays legible at half width beside
+# crops.jpg, and at the crops' aspect, so the two sit at one height.
 FIGSIZE = {"rays": (4.2, 4.2 / CROPS_ASPECT)}
 CHARTS = {
     "glow": (
@@ -142,7 +141,7 @@ CHARTS = {
     "rays": (
         "Far out, one pixel covers a lot of sea",
         f"Side view, not to scale. {CAMERA.width_px} px, {CAMERA.hfov_deg:.0f}° "
-        f"camera, {SCENARIO.rigs['bow'].height_m:.0f} m up.",
+        f"camera, {CROPS_SCENARIO.rigs['bow'].height_m:.0f} m up.",
         rays,
     ),
     "hidden": (

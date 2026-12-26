@@ -1,5 +1,7 @@
 """What every previs view draws: the scenario's hulls on a flat sea under EEVEE, each
-camera's field as a fan and each object's range as a ring.
+camera's field as a fan and each object's range as a ring. After Tesla's driving view: a
+near-black blue-grey canvas, objects in their own materials' colours, and each camera's
+cone in its own.
 """
 
 import math
@@ -42,8 +44,6 @@ def _linear(srgb_hex: str) -> tuple[float, float, float, float]:
     return (*srgb_hex_decode(srgb_hex), 1.0)
 
 
-# Judgement, after Tesla's driving view: a near-black blue-grey canvas, objects in
-# their own materials' colours, and each camera's cone in its own.
 WATER = _linear("#141A22")
 SKY = _linear("#1B212B")
 RING = _linear("#3A4350")
@@ -56,7 +56,6 @@ FOOTPRINT_M = 0.1
 # Heights above the flat sea that stack the flat layers: fans, their edges, then
 # rings. Judgement: far enough apart for the chase camera's depth buffer.
 FAN_Z, EDGE_Z, RING_Z = 0.1, 0.15, 0.2
-# A line's shape key widens it by this much at value 1; `_widening` caps the value.
 WIDTH_UNIT_M = 10.0
 # Judgement: points round a circle, smooth at any size it is drawn.
 RING_STEPS = 256
@@ -89,7 +88,10 @@ def _flat(
 
 
 def _widening(obj: bpy.types.Object, name: str, verts: np.ndarray) -> None:
-    """Add a shape key `name` to `obj` with its vertices at `verts`, (n, 3)."""
+    """Add a shape key `name` to `obj` with its vertices at `verts`, (n, 3).
+
+    A line's is WIDTH_UNIT_M wider at value 1.
+    """
     if obj.data.shape_keys is None:
         obj.shape_key_add(name="basis")
     key = obj.shape_key_add(name=name, from_mix=False)
@@ -151,34 +153,38 @@ def _edge(
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Fan:
-    """A camera's horizontal field from its rig, and the lines along its sides."""
+    """A camera's horizontal field from its rig, and the lines along its sides, from
+    `near` to each `far` in the fan's frame.
+    """
 
     fan: bpy.types.Object
     edges: list[bpy.types.Object]
-    # Its sides' ends in the fan's frame.
     near: Vector
     far: tuple[Vector, Vector]
     reach_m: float
 
 
-# A rig's head's path, and its cameras' fans.
-type Rig = tuple[motion.Path, list[Fan]]
+type HeadPath = motion.Path
+type Rig = tuple[HeadPath, list[Fan]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Scene:
-    """What a view moves between frames."""
+    """What a view moves between frames.
 
-    # The ownship's root first, then each object's.
+    Attributes:
+        roots: The ownship's root first, then each object's.
+        fans: Each rig's fans, and where its head is at a time.
+        rings: Each ring by its range.
+        reach_m: How far the scene reaches: its objects, and its fans' far ends.
+    """
+
     roots: list[bpy.types.Object]
-    # Each rig's fans, and where its head is at a time.
     fans: dict[str, Rig]
-    # Each ring by its range.
     rings: dict[float, bpy.types.Object]
     path: motion.Path
     heading_rad: float
     length_m: float
-    # How far the scene reaches: its objects, and its fans' far ends.
     reach_m: float
 
     def look_rad(self, t_s: float) -> float:
@@ -191,7 +197,9 @@ class Scene:
 
 def _fans(scenario: Scenario) -> dict[str, Rig]:
     """Each camera's horizontal field as a fan from its rig, fading out where a pixel
-    spans `FOOTPRINT_M`, with a line along each side; by rig, with its head's path.
+    spans `FOOTPRINT_M`, with a line along each side; by rig, with its head's path. In
+    the cameras' rig-view colours, and apart in height: overlapping fans would fight for
+    depth in stripes.
     """
     # Judgement: a fan's fill's and edges' opacity at its rig.
     fill_alpha, edge_alpha = 0.22, 0.8
@@ -205,10 +213,8 @@ def _fans(scenario: Scenario) -> dict[str, Rig]:
         bearings_deg = _row_bearings_deg(scenario, mount)
         reach_m = mount.camera.focal_px * FOOTPRINT_M
         fan = empty(mount.name)
-        # Apart in height, or overlapping fans fight for depth in stripes.
         fan.location.z = gap_m * i
         verts = [(0.0, 0.0, FAN_Z), *on_water(bearings_deg, reach_m, FAN_Z)]
-        # As rig-view colours its frusta.
         fill = _flat(
             f"{mount.name}_fill",
             verts,
@@ -222,7 +228,6 @@ def _fans(scenario: Scenario) -> dict[str, Rig]:
             for side, end in zip(("left", "right"), far, strict=True)
         ]
         for part in (fill, *edges):
-            # `_fading` reads it.
             part.parent, part["fade"] = fan, 1.0 / reach_m
         name = mount.rig_name
         if name not in fans:
@@ -281,9 +286,9 @@ def _sea(t: bpy.types.NodeTree) -> Any:
     """The sea, see-through: its colour blended over what lies below, the more the
     flatter it is seen. No reflection, so no glint.
     """
-    # Judgement: the sea's opacity looking straight down and at grazing, so a hull's
-    # parts just under it show near the boat and the far sea reads solid.
     facing = node(t, "ShaderNodeLayerWeight").outputs["Facing"]
+    # Judgement: 0.55 straight down shows a hull's parts just under the sea near the
+    # boat, and 0.95 at grazing lets the far sea read solid.
     alpha = node(
         t, "ShaderNodeMapRange", {"Value": facing, "To Min": 0.55, "To Max": 0.95}
     )
@@ -313,9 +318,9 @@ def _drown(material: bpy.types.Material) -> None:
 
 def _eevee(heading_deg: float, *, framed: bool) -> None:
     """EEVEE without shadows, rays or motion blur. The camera sees `WATER` below the
-    horizon and `SKY` above; hulls are lit by Blender's studio light and a sun off a
-    bow heading `heading_deg`; drawn marks are unlit in their object colour, and a
-    fan fades over the frame's border when `framed`.
+    horizon and `SKY` above; hulls are lit by Blender's studio light and a sun off a bow
+    heading `heading_deg`, without shadows, which double a frame's time; drawn marks are
+    unlit in their object colour, and a fan fades over the frame's border when `framed`.
     """
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_EEVEE"
@@ -342,10 +347,6 @@ def _eevee(heading_deg: float, *, framed: bool) -> None:
         {"Factor": up.outputs["Result"], "A": WATER, "B": SKY},
         data_type="RGBA",
     )
-    # Judgement: the light a hull's materials see: Blender's studio HDRI all round, and
-    # a sun low on the ownship's port quarter at the start, so a hull's sides read
-    # apart and a camera astern sees their lit side. No shadows: they double a frame's
-    # time.
     world_dir = bpy.utils.system_resource("DATAFILES", path="studiolights/world")
     hdri = node(
         t,
@@ -360,8 +361,9 @@ def _eevee(heading_deg: float, *, framed: bool) -> None:
     node(t, "ShaderNodeOutputWorld", {"Surface": mix_shader(t, camera, lit, shown)})
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sun.data.energy, sun.data.use_shadow = 3.0, False
+    # Judgement: low on the port quarter, so a hull's sides read apart and a camera
+    # astern sees the lit one.
     toward = angles.direction(heading_deg + 210.0, 20.0)
-    # A sun shines along its -Z.
     sun.rotation_euler = Vector(toward).to_track_quat("Z", "Y").to_euler()
     sc.collection.objects.link(sun)
     # Judgement: every material at least this rough. A glossy glint is smaller than a
@@ -388,17 +390,19 @@ def build(scenario: Scenario, *, framed: bool) -> Scene:
     fan fades over the frame's border when `framed`.
 
     The sea is flat and Earth too: the top view is a map, and a curved sea would sink a
-    far hull below the flat plane.
+    far hull below the flat plane. It reaches the far clip plane, over what lies below
+    the waterline; past it the world's sea, the same colour, goes on to the horizon.
+
+    Colours are as drawn, without the factory AgX and dither.
     """
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    # Colours as drawn: the factory AgX and dither would shift them.
     sc.view_settings.view_transform = "Standard"
     sc.render.dither_intensity = 0.0
     sc.world = bpy.data.worlds.new("previs")
     times = scenario.outputs.times_s
     path = track(scenario.ownship, scenario.outputs, scenario.turn)
-    hulls = Hulls(scenario.sky, None)  # a previs draws no wear
+    hulls = Hulls(scenario.sky, heat=None)
     ownship = add_ownship(
         scenario.ownship,
         path,
@@ -411,7 +415,7 @@ def build(scenario: Scenario, *, framed: bool) -> Scene:
     vessels, turbines = add_vessels(scenario, math.inf, hulls, [], [])
     roots = [ownship, *chain(*vessels.values(), *turbines.values())]
 
-    sc.frame_set(0)  # runs the depsgraph: matrix_world is stale before
+    sc.frame_set(0)
     ranges_m = [r.matrix_world.translation.xy.length for r in roots[1:]]
     rings = {r: _ring(f"ring_{r:.0f}", r) for r in ring_ranges_m(ranges_m)}
 
@@ -423,10 +427,8 @@ def build(scenario: Scenario, *, framed: bool) -> Scene:
         + [least_m]
         + [f.reach_m for _, rig in fans.values() for f in rig]
     )
-    # The sea's surface out to the far clip plane, over what lies below the
-    # waterline; past it the world's sea, the same colour, goes on to the horizon.
-    # Blended objects draw farthest origin first: its origin this far below puts it
-    # under every fan from either camera.
+    # Judgement: blended objects draw farthest origin first, and an origin this far
+    # below puts the sea under every fan from either camera.
     sink_m = 1.0e4
     sea = _flat(
         "sea",

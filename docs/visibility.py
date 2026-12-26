@@ -177,7 +177,6 @@ def main(out: Path) -> None:
         font=brand.font(24, "Medium"),
     )
 
-    # The verdicts first: the chart stretches to end level with them.
     x, y = PAD_PX + LEFT_PX + 2 * PAD_PX, PAD_PX + 48
     draw.text(
         (x, y), "3  Ship mean minus flank mean", fill=brand.NIGHT_BLUE, font=label

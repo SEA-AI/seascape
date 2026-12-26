@@ -14,7 +14,6 @@ from seascape.config import RECORDED, Quality, Scenario, Toning
 from seascape.outputs import agc, montage
 from seascape.outputs.labels import Image, agcs, cameras
 
-# Judgement: small enough to upload while it plays.
 PREVIEW: Quality = "HIGH"
 
 
@@ -24,6 +23,10 @@ def encode(
     advance: Callable[[], None] = lambda: None,
 ) -> list[Path]:
     """Write each camera's video, `<camera>.mp4`, into the run's folder.
+
+    Raises:
+        FileNotFoundError: A frame is missing, which the sequencer would encode as
+            black.
 
     Args:
         run: The render's folder, with its labels.json.
@@ -68,7 +71,6 @@ def _encode(
     ):
         raise ValueError(f"{camera}: a video needs a constant time step, not {times}")
     paths = [run / frame.file_name for frame in frames]
-    # The sequencer encodes a missing frame as black, and says nothing.
     if missing := [str(path) for path in paths if not path.exists()]:
         raise FileNotFoundError(f"{camera}: no frame at {', '.join(missing)}")
 
@@ -85,13 +87,15 @@ def sequence(
     out: Path,
     quality: Quality = RECORDED,
 ) -> Path:
-    """Encode frames as H.264. Resets Blender to its factory settings.
+    """Encode frames as H.264. Resets Blender to its factory settings, but for the AgX
+    view transform, which would tone the frames a second time.
 
     Args:
         paths: 8-bit frames in order, all in one folder.
         size_px: Their width and height.
         step_s: The time between frames.
-        out: The mp4 to write, with its extension.
+        out: The mp4 to write, with its extension: without one Blender appends the frame
+            range. Its braces are doubled, as Blender reads `{name}` as a path template.
         quality: A Blender `constant_rate_factor` preset.
 
     Returns:
@@ -106,21 +110,19 @@ def sequence(
     r = sc.render
     r.resolution_x, r.resolution_y = size_px
     r.fps, r.fps_base = 1, step_s
-    # The factory AgX would tone the frames a second time.
     sc.view_settings.view_transform = "Standard"
     r.image_settings.media_type = "VIDEO"
     r.ffmpeg.format, r.ffmpeg.codec = "MPEG4", "H264"
     r.ffmpeg.constant_rate_factor = quality
-    # With its extension: without one Blender appends the frame range to the name.
-    # Doubled braces are literal: Blender reads `{name}` as a path template.
     r.filepath = str(out).replace("{", "{{").replace("}", "}}")
     bpy.ops.render.render(animation=True)
     return out
 
 
 def montage_video(scenario: Scenario, run: Path, out: Path) -> Path:
-    """Every camera's frames in `run` laid out as `montage.sheet` lays them out, as
-    one video at `PREVIEW` quality, at `out`. Resets Blender to its factory settings.
+    """Every camera's frames in `run` laid out as `montage.sheet` lays them out, as one
+    video at `PREVIEW` quality, small enough to upload while it plays, at `out`. Resets
+    Blender to its factory settings.
 
     Args:
         scenario: The scenario `run` rendered.

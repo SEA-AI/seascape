@@ -30,11 +30,10 @@ def _hulls(scene: Scene, frames: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 class Top(Lens):
     """An orthographic camera straight down, the ownship's starting heading up. Its
     rings' labels sit astern, which the chase camera does not see, between the
-    compass ticks.
+    compass ticks. Its picture is square, as range rings are round.
     """
 
     view = "top"
-    # Square, as range rings are round.
     size_px = (720, 720)
     framed = True
 
