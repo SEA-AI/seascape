@@ -109,7 +109,8 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     gain = np.interp(255, np.r_[0, filled], np.r_[0, gains])
     slope = np.minimum(gain * slope, setting.max_gain)
     # Levels sit at the bins' edges, half a count below their first, so the end bins
-    # keep the slope `_grey` reads: test_detail_shows_on_a_background_of_one_temperature.
+    # keep the slope `_grey` reads:
+    # test_detail_shows_on_a_background_of_one_temperature.
     level = 127.5 + np.r_[0, np.cumsum(slope)] - slope.sum() / 2
     level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
     edges = (low + np.arange(level.size)) * BIN_COUNTS - 0.5
