@@ -104,7 +104,13 @@ def _paint(found: Parts, per_face: list[np.ndarray]) -> None:
 
 @dataclass
 class View:
-    """One view's renders."""
+    """One view's renders.
+
+    Attributes:
+        part: (h, w) the painted value, -1 where nothing is.
+        grey: (h, w) studio-lit shape, 0 to 1.
+        textured: (h, w, 3) uint8.
+    """
 
     name: str
     part: np.ndarray

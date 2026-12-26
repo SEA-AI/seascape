@@ -31,7 +31,14 @@ class Island:
 
 @dataclass
 class Parts:
-    """An imported asset's faces, each with its material and island."""
+    """An imported asset's faces, each with its material and island.
+
+    Attributes:
+        objects: Sorted by name.
+        materials: Sorted by name.
+        face_material: Per object, each face's index into `materials`.
+        face_island: Per object, each face's index into `islands`.
+    """
 
     objects: list[bpy.types.Object]
     materials: list[str]

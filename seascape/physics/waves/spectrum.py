@@ -41,6 +41,9 @@ LOWEST_OF_PEAK = 0.7
 class Wave:
     """Height a cos(k . x - omega t + phase). k follows from omega, so a loop snapping
     omega cannot break dispersion.
+
+    Attributes:
+        toward_rad: Clockwise from the ownship's bow at the start.
     """
 
     amplitude_m: float

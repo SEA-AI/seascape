@@ -289,6 +289,7 @@ class Rotor(FrozenModel):
     Attributes:
         node: An empty at the hub whose +Y is the shaft, pointing upwind; hub and blades
             under it. Unique across the manifest's files, so an import never renames it.
+        hub_height_m: Above the waterline.
     """
 
     node: str = Field(min_length=1)
