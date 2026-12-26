@@ -316,7 +316,12 @@ def _grown(
 @pytest.mark.parametrize(
     ("sky", "views", "hill"),
     [
-        pytest.param({}, [_view(0.0, 0.0), _view(1600.0, 170.0)], {}, id="two-sides"),
+        pytest.param(
+            {},
+            [_view(0.0, 0.0), _view(1600.0, 170.0)],
+            {"depth_m": 400.0},
+            id="two-sides",
+        ),
         pytest.param(
             {"sun_elevation_deg": 5.0, "sun_bearing_deg": 270.0},
             [_view(0.0, 25.0)],
