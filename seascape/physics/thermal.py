@@ -531,7 +531,8 @@ def lit_temperature_k(
     Args:
         zone: The facets' absorptance, emissivity, conductance and interior.
         env: The air, sea and sun they balance against.
-        sun_cos: max(0, n . s) where sunlit, 0 in shadow.
+        sun_cos: max(0, n . s) where sunlit, 0 in shadow; past 1 for a leaf that gets
+            more sun than its stand's mean.
         normal_up: The normal's vertical component: 1 sees only sky, -1 only sea.
     """
     sun_cos = np.asarray(sun_cos, dtype=np.float64)
@@ -586,18 +587,15 @@ def _through_cloud(env: Environment) -> float:
 
 
 def temperature_table_k(
-    zone: Zone,
-    env: Environment,
-    n_sun: int = 33,
-    n_up: int = 33,
-    brightest: float = 1.0,
+    zone: Zone, env: Environment, n_sun: int = 33, n_up: int = 33
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     """`lit_temperature_k` over its two inputs, for a shader to look up.
 
-    Returns (sun_cos, normal_up, table): sun_cos spans 0 to `brightest`, normal_up -1 to
-    1, and the table is shaped (n_up, n_sun). The temperature is smooth in both, so a
-    linear lookup needs no fine grid.
+    Returns (sun_cos, normal_up, table): sun_cos runs from 0 to where the zone absorbs
+    all the sun that reaches it, normal_up from -1 to 1, and the table is shaped
+    (n_up, n_sun). The temperature is smooth in both, so a linear lookup needs no fine
+    grid.
     """
-    sun_cos = np.linspace(0.0, brightest, n_sun)
+    sun_cos = np.linspace(0.0, 1.0 / zone.absorptance, n_sun)
     up = np.linspace(-1.0, 1.0, n_up)
     return sun_cos, up, lit_temperature_k(zone, env, sun_cos[None, :], up[:, None])

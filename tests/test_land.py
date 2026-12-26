@@ -684,21 +684,22 @@ def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_a_leaf_in_the_open_warms_past_its_stand_s_mean(tmp_path: Path) -> None:
-    """A stand's mean leaf sees half the sky around the sun, one in the open all."""
+    """It absorbs more sun than the mean leaf, and no more than reaches it."""
     noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
     leaf = land._radiating(15.0, noon).leaf["pine"]
     _seen(leaf, tmp_path / "a.exr", sheets=10, sky=0.0)
     seen = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
     canopy = thermal.canopy(15.0)
     crowns = np.median(seen, axis=(0, 2)) / canopy.emissivity
-    mean_k, open_k = (
+    darkest = canopy.absorptance_range[1]
+    mean_k, most_k = (
         thermal.lit_temperature_k(
-            replace(canopy, absorptance=canopy.absorptance_range[1]), noon.env, s, 1.0
+            replace(canopy, absorptance=darkest), noon.env, sun, 1.0
         )
-        for s in (1.0, 1.0 / land_heat.CANOPY_OPEN)
+        for sun in (1.0, 1.0 / darkest)
     )
     # Judgement: the ten trees' draws leave the darkest well past halfway.
-    assert lwir.brightness_temperature(crowns.max()) > (mean_k + open_k) / 2
+    assert (mean_k + most_k) / 2 < lwir.brightness_temperature(crowns.max()) < most_k
 
 
 @pytest.mark.render
