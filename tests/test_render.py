@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from seascape import angles, render
 from seascape.blender import blend, compositor, scene, sea
@@ -970,6 +970,24 @@ def test_a_lag_follows_the_pan_of_a_ptu(
     assert ages_s == pytest.approx([0.0, 0.1, 0.2])
     faced_x = [R_now_then[0, 2] for R_now_then in turns]
     assert faced_x == pytest.approx([0.0, *(-np.sin(np.radians([3.0, 6.0])))], abs=1e-6)
+
+
+def test_a_row_readout_alone_takes_the_frame_before() -> None:
+    scenario = variant(
+        OPEN_SEA, cameras={"ir": {"microbolometer": {"row_readout_s": 1e-4}}}
+    )
+    (mount,) = scenario.band_mounts("ir")
+    built: Any = SimpleNamespace(
+        head_poses={
+            mount.rig_name: lambda t_s: np.array(Matrix.Rotation(-t_s, 4, "Z"))
+        },
+        ownship_pose=lambda _: np.eye(4),
+    )
+
+    turned = render._turned(built, mount, [0.0, 0.1, 0.2])
+
+    assert [age_s for age_s, _ in turned] == pytest.approx([0.0, 0.1])
+    assert turned[1][1][0, 2] == pytest.approx(-math.sin(0.1), abs=1e-6)
 
 
 @pytest.mark.render

@@ -212,11 +212,11 @@ def reading(row_readout_s: float) -> Camera:
 
 def test_a_turn_leans_an_upright_edge_about_the_middle_row() -> None:
     """Turning to starboard, a lower row is read later and shows the edge further to
-    port.
+    port. An older pose does not count.
     """
     camera = reading(1e-4)
     noise = microbolometer.Noise(camera.microbolometer, substream(0, "test"), 0.1)
-    turned = [(0.0, np.eye(3)), (0.1, faced(3.0))]
+    turned = [(0.0, np.eye(3)), (0.1, faced(3.0)), (0.2, faced(3.0))]
     radiance = 30.0 + port_half()
     read = microbolometer.read_out(radiance, camera, turned)
     seen_k = microbolometer.seen(radiance, camera, noise, turned)
@@ -226,6 +226,12 @@ def test_a_turn_leans_an_upright_edge_about_the_middle_row() -> None:
     late_s = (np.arange(64) - 31.5) * 1e-4
     leaned_px = focal_px * np.tan(np.radians(-30.0 * late_s))
     assert edge_px - 320.0 == pytest.approx(leaned_px, abs=0.05)
+
+
+def test_a_first_frame_does_not_lean() -> None:
+    turned = [(0.0, np.eye(3))]
+    read = microbolometer.read_out(port_half(), reading(1e-4), turned)
+    assert np.array_equal(read, port_half())
 
 
 def test_a_nod_keeps_the_middle_row_on_its_label() -> None:

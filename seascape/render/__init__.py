@@ -224,7 +224,7 @@ def _turned(
     built: scene.Built, mount: Mount, times_s: Sequence[float]
 ) -> list[tuple[float, np.ndarray]]:
     """How `mount`'s camera turned up to the last of `times_s`, as far back as its lag
-    remembers: `microbolometer.lag`'s ages and rotations.
+    or its readout reaches: `microbolometer.lag`'s ages and rotations.
     """
     bolometer = mount.camera.microbolometer
     memory_s = max(

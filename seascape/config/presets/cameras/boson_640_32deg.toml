@@ -9,8 +9,8 @@ height_px = 512
 # The nominal thermal time constant (Boson datasheet 102-2013-40 Rev 340, table 1).
 lag_tau_s = 0.008
 # 27.8 us a row on a FLIR ADK, 640 x 512 (Carmichael et al., TRNeRF, WACV 2025, sec.
-# 5.1). FLIR: a Boson samples its rows in turn (https://oem.flir.com/support/
-# support-center/knowledge-base/are-boson-tau2-and-quark2-rolling-shutter-cameras-or-framing-cameras/).
+# 5.1). FLIR: a Boson samples its rows in turn.
+# https://oem.flir.com/support/support-center/knowledge-base/are-boson-tau2-and-quark2-rolling-shutter-cameras-or-framing-cameras/
 row_readout_s = 27.8e-6
 # Professional grade, <= 50 mK at f/1.0 against 30 C (Boson datasheet 102-2013-40
 # Rev 340, table 13), scaled by (f/#)^2 / tau for this lens: 1.00 and 92 % (table
