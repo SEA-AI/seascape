@@ -16,7 +16,6 @@ from seascape.outputs.calibration import Calibration
 SCENARIO = Path(__file__).with_name("hero.toml")
 SKIES = {
     "clear": ["sky.sun_elevation_deg = 35"],
-    # Judgement: the turn brings the photo's broken cloud into view.
     "cumulus": ['sky.hdri = "sunflowers"', "sky.sun_bearing_deg = -83.8"],
     "haze": ['sky.hdri = "overcast_soil"', "sky.visibility_km = 3"],
 }
@@ -79,10 +78,7 @@ def frame(
 
 
 def column(run: Path) -> tuple[Image.Image, Image.Image]:
-    """EO cropped to the LWIR field of view, and LWIR, both at LWIR size.
-
-    Takes the two cameras as coaxial.
-    """
+    """EO cropped to the LWIR field of view, and LWIR, both at LWIR size."""
     found = labels.Labels.read(run)
     by_band = {im.band: im for im in found.images}
     if len(by_band) != len(found.images):

@@ -30,7 +30,12 @@ class _RigObjects(NamedTuple):
 
 
 def add_rigs(scenario: Scenario) -> _RigObjects:
-    """The scenario's rigs and cameras under one root."""
+    """The scenario's rigs and cameras under one root.
+
+    The sensor fit is horizontal: AUTO fits the field of view to whichever image
+    dimension is larger, so a portrait sensor would silently reinterpret hfov as a
+    vertical angle.
+    """
     root = empty("rigs")
 
     heads: dict[str, bpy.types.Object] = {}
@@ -42,8 +47,6 @@ def add_rigs(scenario: Scenario) -> _RigObjects:
     cameras: dict[str, bpy.types.Object] = {}
     for mount in scenario.mounts:
         data = bpy.data.cameras.new(mount.name)
-        # AUTO fits the field of view to whichever image dimension is larger, so a
-        # portrait sensor would silently reinterpret hfov as a vertical angle.
         data.sensor_fit = "HORIZONTAL"
         width, height = mount.camera.width_px, mount.camera.height_px
         if (k := mount.camera.lens.fisheye) is None:
@@ -51,18 +54,14 @@ def add_rigs(scenario: Scenario) -> _RigObjects:
         else:
             fx = mount.camera.fisheye_focal_px
             data.type, data.panorama_type = "PANO", "FISHEYE_LENS_POLYNOMIAL"
-            # The sensor fit is horizontal, so the width spans the frame.
             pitch_mm = data.sensor_width / width
             for i, c in enumerate(fisheye.polynomial(k, fx, width, height, pitch_mm)):
                 setattr(data, f"fisheye_polynomial_k{i}", c)
-            # What the sea's shader and the cull read as a pixel: the one at the
-            # centre, which sees the least. Past it a fisheye's pixel sees more.
             data.angle_x = width / fx
         camera = bpy.data.objects.new(data.name, data)
         bpy.context.collection.objects.link(camera)
         camera.parent = heads[mount.rig_name]
         camera.rotation_mode = "XYZ"
-        # A Blender camera looks down its local -Z, OpenCV's down +Z.
         camera.matrix_basis = Matrix(mount.camera.pose().tolist()) @ BLENDER_TO_CV
         cameras[mount.name] = camera
     return _RigObjects(root, heads, cameras)
@@ -94,7 +93,7 @@ def _hold(
     T_ownship_head: Callable[[float], np.ndarray],
     times_s: Sequence[float],
 ) -> None:
-    # Each frame's euler nearest the last, so a pan past the stern keys no spin back.
+    """Keys each euler nearest the last, so a pan past the stern keys no spin back."""
     eulers: dict[float, Euler] = {}
     last: Euler | None = None
     for t_s in times_s:
@@ -119,7 +118,6 @@ def views(
 ) -> list[View]:
     """Every frame's pose of each of `band`'s cameras, the scene left at frame 0."""
     sc = bpy.context.scene
-    # As the shader's pixel does, so a cull matches what it draws.
     scale = sc.render.resolution_percentage / 100
     found = []
     for frame, t_s in enumerate(scenario.outputs.times_s):
@@ -143,7 +141,6 @@ def boresight_deg(camera: bpy.types.Object) -> tuple[float, float]:
     """Bearing and elevation a built camera points at, in degrees, in the world.
     `matrix_world` is stale until the depsgraph runs, so build first.
     """
-    # OpenCV's camera looks along +Z.
     forward = (camera.matrix_world @ BLENDER_TO_CV).to_3x3().col[2].normalized()
     return angles.bearing_deg(forward.x, forward.y), float(
         angles.elevation_deg(forward.z)

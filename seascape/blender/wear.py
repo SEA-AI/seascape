@@ -25,14 +25,13 @@ from seascape.blender.blend import (
 )
 from seascape.physics.thermal import ZONE_NAMES, ZoneName
 
-# Occlusion is ray-traced and only the shape decides it, so each asset bakes its
-# crevices once into an image, read through the corner attribute UV.
 UV = "wear_uv"
-CREVICE = "wear_crevice"  # on each mesh object: its asset's baked image
-CREVICE_FORMAT = 1  # raise to rebake every cached crevice image
+CREVICE = "wear_crevice"
+# Judgement: the format's version, raised by 1 to rebake every cached crevice image.
+CREVICE_FORMAT = 1
 # Judgement: a crevice is what lies within 0.6 m of other surfaces.
 CREVICE_M = 0.6
-# Judgement.
+# Judgement: 4 texels across a crevice.
 TEXEL_M = CREVICE_M / 4
 
 
@@ -50,15 +49,13 @@ class Weights(NamedTuple):
     runoff: float
 
 
-# The layers the masks cover; `runoff` only gates streaks.
 LAYERS = Weights._fields[:-1]
-# What covers the surface, bottom up; `fade` only tints the paint.
 COVERS = ("grime", "rust", "stain", "fouling", "soot", "scuff", "dropping")
-# A mask group output past `LAYERS`: where a dropping's dark core is.
 CORE = "dropping_core"
 
-# Judgement, all of it. A stain and fouling are the waterline's, so only what the sea
-# wets takes them; cloth sags and flexes, so water runs off it without leaving a streak.
+# Judgement: how much of each layer a zone collects, from 0 to 1. A stain and fouling
+# are the waterline's, so only what the sea wets takes them; cloth sags and flexes, so
+# water runs off it without leaving a streak.
 PROFILE: dict[ZoneName, Weights] = {
     "paint_hull": Weights(1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.5, 1.0),
     "paint_superstructure": Weights(0.8, 0.7, 0.0, 0.0, 0.0, 0.7, 0.6, 0.5, 1.0),
@@ -77,7 +74,6 @@ PROFILE: dict[ZoneName, Weights] = {
 def weights(material: Material) -> np.ndarray:
     """(zones, weights), zones in vocabulary order."""
     table = np.array([PROFILE[z] for z in ZONE_NAMES], dtype=np.float32)
-    # Judgement: other hulls' fittings are stainless; a chip on steel shows rust.
     gone = "scuff" if material == "steel" else "rust"
     table[:, Weights._fields.index(gone)] = 0.0
     return table
@@ -87,8 +83,6 @@ def below_edge_m(position_m: np.ndarray, zone: np.ndarray) -> np.ndarray:
     """Each point's depth below the highest point of its zone over the same patch of
     plan: for a hull side the sheer, for a house wall its roof edge.
     """
-    # shortcut: a plan grid, not a walk up the surface; a tier stepped back by less
-    # than a patch reads its upper tier's edge.
     length_m = float(np.ptp(position_m[:, :2], axis=0).max())
     # Judgement: patches 1/200 of the length, no less than 10 cm, each reaching its
     # eight neighbours, so a side flared out by a patch still finds its sheer.
@@ -114,7 +108,7 @@ def tag(
     """`objects` already fitted; a skinned mesh is read as posed. A `still` asset is
     never under way, so nothing polishes off its fouling.
     """
-    bpy.context.view_layer.update()  # the fit leaves matrix_world stale
+    bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     table = weights(material)
     corners_m, corner_zones = [], []
@@ -132,7 +126,6 @@ def tag(
         normal = faces.floats(posed.polygons, "normal", 3 * len(zone)).reshape(-1, 3)
         if posed is not mesh:
             obj.evaluated_get(depsgraph).to_mesh_clear()
-        # A normal takes the inverse transpose; a mirrored part's winding turns it in.
         linear = T_world_object[:3, :3]
         normal = normal @ np.linalg.inv(linear) * np.sign(np.linalg.det(linear))
         normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
@@ -146,7 +139,6 @@ def tag(
         corner_zones.append(np.repeat(zone, totals))
     corner_m = np.concatenate(corners_m)
     below_m = below_edge_m(corner_m, np.concatenate(corner_zones))
-    # Per asset, on every face, so they survive the LWIR import's join.
     length_m = float(np.ptp(corner_m[:, 1]))
     steel = float(material == "steel")
     for obj, at in zip(objects, np.cumsum([len(c) for c in corners_m]), strict=True):
@@ -174,6 +166,10 @@ def unwrap(objects: list[bpy.types.Object]) -> None:
     stay as they were. A shared mesh is split first, so each object has texels of its
     own.
 
+    Shows hidden objects first: edit mode leaves them out, and their old UVs would
+    overlap the atlas. The UVs go in a vector, as islands, zones and image nodes read UV
+    maps.
+
     Args:
         objects: What to lay out; those that are not meshes with faces are skipped.
     """
@@ -187,7 +183,6 @@ def unwrap(objects: list[bpy.types.Object]) -> None:
         layers = obj.data.uv_layers
         actives.append(layers.active.name if layers.active else None)
         layers.active = layers.new(name=UV)
-    # Edit mode leaves out a hidden object, whose old UVs would overlap the atlas.
     hidden = [(o, o.hide_get(), o.hide_viewport, o.hide_select) for o in meshes]
     bpy.ops.object.select_all(action="DESELECT")
     for obj in meshes:
@@ -213,12 +208,13 @@ def unwrap(objects: list[bpy.types.Object]) -> None:
         mesh.uv_layers.remove(layer)
         if active is not None:
             mesh.uv_layers.active = mesh.uv_layers[active]
-        # A vector, not a UV map: islands, zones and image nodes read UV maps.
         _write(mesh, UV, "CORNER", np.column_stack([uv, np.zeros(len(uv))]))
 
 
 def bake_crevice(joined: bpy.types.Object, name: str) -> bpy.types.Image:
     """The crevice mask over an asset, into an image sized to TEXEL_M on its atlas.
+
+    It keeps the device the build chose: a switch mid-process compiles kernels again.
 
     Args:
         joined: Every mesh of the asset as one, in metres, with the atlas `unwrap`
@@ -245,13 +241,10 @@ def bake_crevice(joined: bpy.types.Object, name: str) -> bpy.types.Image:
     mesh.materials.append(material)
 
     sc = bpy.context.scene
-    # On the device the build chose: a switch mid-process compiles kernels again.
     held = sc.render.engine, sc.cycles.samples
     sc.render.engine = "CYCLES"
     # Judgement: 16 samples of the node's 16 rays; a few grey levels of noise.
     sc.cycles.samples = 16
-    # Numerics: texels each island is extended by, so a bilinear read at its edge stays
-    # on baked texels.
     try:
         with bpy.context.temp_override(
             active_object=joined, selected_objects=[joined], object=joined
@@ -274,7 +267,7 @@ def _texels(mesh: bpy.types.Mesh, uv: np.ndarray) -> int:
     ab, ac = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
     covered = float(np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]).sum()) / 2
     side = np.sqrt(area_m2 / max(covered, 1e-12)) / TEXEL_M
-    # shortcut: one image, capped at 8k; past that, the texel grows; tile it then.
+    # Judgement: one image, capped at 8192 px; past that, the texel grows.
     return int(np.clip(np.ceil(side), 16, 8192))
 
 
@@ -290,7 +283,7 @@ def _smooth(x: Num, low: Num | float, high: Num | float) -> Num:
 
 class _Dropping(NamedTuple):
     cover: Num
-    core: Num  # 1 where its dark faeces are
+    core: Num
 
 
 class _Masks:
@@ -301,7 +294,6 @@ class _Masks:
         self.crevice = crevice
         self.position = attribute(t, "wear_position_m").outputs["Vector"]
         self.x, self.y, z = (Num(t, s) for s in separate(t, self.position))
-        # Above the water: a copy lifted off its asset's draught meets it lower.
         self.z = z + Num(t, attribute(t, "rise_m", "OBJECT").outputs["Factor"])
         normal = attribute(t, "wear_normal").outputs["Vector"]
         self.nx, self.ny, self.up = (Num(t, s) for s in separate(t, normal))
@@ -319,9 +311,8 @@ class _Masks:
             Num(t, attribute(t, name, "OBJECT").outputs["Factor"])
             for name in ("wear", "wear_offset")
         )
-        self.shell = stain.op("GREATER_THAN", 0.0)  # what the sea wets
+        self.shell = stain.op("GREATER_THAN", 0.0)
         self.edge_m = (self.z + self.below).op("MAXIMUM", 0.01)
-        # 0 at the waterline, 1 at the edge above.
         self.height = self.z / self.edge_m
         bad = _smooth(self.noise(0.04, 21.0, 2.0), 0.3, 0.7)
         self.region = bad.madd(1.3, 0.2)
@@ -350,7 +341,7 @@ class _Masks:
         uv = attribute(t, UV).outputs["Vector"]
         texture = node(t, "ShaderNodeTexImage", image=self.crevice)
         t.links.new(uv, texture.inputs["Vector"])
-        crevice = Num(t, texture.outputs["Color"])  # grey: any channel
+        crevice = Num(t, texture.outputs["Color"])
         grime = crevice * self.cover(self.noise(0.8, 1.0), 0.3)
         pooled = (
             _smooth(self.up, 0.6, 0.95) * 0.5 * self.cover(self.noise(1.5, 4.0), 0.3)
@@ -375,7 +366,7 @@ class _Masks:
         # streak from its nacelle to the sea; it holds for the first half of its run.
         run_m = run.madd(0.75, 0.25) * self.edge_m * self.amount.madd(0.7, 0.3)
         run_m = run_m.op("MINIMUM", 8.0)
-        width = width.madd(0.12, 0.03)  # of a cell
+        width = width.madd(0.12, 0.03)
         core = _smooth(Num(t, cells.outputs["Distance"]), width * 0.4, width)
         falling = _smooth(self.below, run_m * 0.5, run_m)
         wall = _smooth(self.up.op("ABSOLUTE"), 0.2, 0.5)
@@ -470,14 +461,12 @@ def masks(crevice: bpy.types.Image) -> bpy.types.NodeTree:
         )
     g = _Masks(group, crevice)
     out = node(group, "NodeGroupOutput")
-    # An unworn copy shares its worn twin's import and materials: no cover at all.
     worn = g.amount.op("GREATER_THAN", 0.0)
     layers = g.layers()
     for layer in LAYERS:
         mask = layers[layer]
         weight = Num(group, attribute(group, f"wear_{layer}").outputs["Factor"]) * worn
         feed(group, out.inputs[layer], clamped(group, (mask * weight).socket))
-    # Only where a dropping covers, so it needs no weight of its own.
     feed(group, out.inputs[CORE], layers[CORE].socket)
     return group
 
@@ -495,8 +484,10 @@ def mark(root: bpy.types.Object, amount: float, rng: np.random.Generator) -> Non
 # Judgement: linear albedo of each layer, from photographs of worn hulls.
 GRIME = (0.045, 0.038, 0.030, 1.0)
 RUST = (0.20, 0.065, 0.022, 1.0)
-STAIN_STEEL = (0.06, 0.07, 0.035, 1.0)  # algae on a ship's boot top
-STAIN = (0.22, 0.14, 0.05, 1.0)  # a yacht's: tannin, oil and algae
+# Judgement: algae on a ship's boot top.
+STAIN_STEEL = (0.06, 0.07, 0.035, 1.0)
+# Judgement: a yacht's tannin, oil and algae.
+STAIN = (0.22, 0.14, 0.05, 1.0)
 SOOT = (0.015, 0.014, 0.013, 1.0)
 # Judgement: abraded paint and stress-whitened plastic.
 SCUFF = (0.42, 0.41, 0.38, 1.0)
@@ -528,7 +519,6 @@ def _dirty(material: bpy.types.Material, crevice: bpy.types.Image) -> None:
     group = node(t, "ShaderNodeGroup", node_tree=masks(crevice))
     cover = {layer: Num(t, group.outputs[layer]) for layer in LAYERS}
 
-    # Paint fades; metal does not.
     paint = scalar(t, "SUBTRACT", 1.0, 0.0)
     feed(t, paint.node.inputs[1], source(shader.inputs["Metallic"]))
     fade = cover["fade"] * Num(t, paint)
@@ -569,7 +559,6 @@ def _dirty(material: bpy.types.Material, crevice: bpy.types.Image) -> None:
     feed(t, dirt.inputs["Base Color"], layered)
     # Judgement: dry grime and rust are matte; wet fouling shines.
     feed(t, dirt.inputs["Roughness"], cover["fouling"].madd(-0.6, 0.9))
-    # Glass and decals stay as clear, and lamps as bright, under their dirt.
     for name in ("Alpha", "Normal", "Emission Color", "Emission Strength"):
         if name != "Normal" or shader.inputs[name].is_linked:
             feed(t, dirt.inputs[name], source(shader.inputs[name]))

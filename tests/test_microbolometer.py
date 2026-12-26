@@ -33,7 +33,6 @@ def test_the_lens_spreads_a_point_and_keeps_its_power() -> None:
     radiance = np.full((64, 64), 3.0)
     radiance[32, 32] = 30.0
     blurred = microbolometer.diffract(radiance, 1.0, PITCH_M, 290.0)
-    # The Airy disc's far rings fall outside the frame's mirrored margin.
     assert (blurred - 3.0).sum() == pytest.approx(27.0, rel=0.01)
     assert blurred[32, 32] < 30.0
     assert blurred[32, 33] > 3.0

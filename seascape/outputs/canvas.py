@@ -7,7 +7,6 @@ from itertools import batched
 import numpy as np
 from PIL import Image, ImageOps
 
-# JPEG holds no alpha.
 _MODE = "RGB"
 MATTE = (24, 24, 24)
 INK = (232, 232, 232)

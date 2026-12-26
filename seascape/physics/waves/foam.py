@@ -68,8 +68,6 @@ FOAM_CELLS_PER_WAVE = 4
 # A foam memory starts this many area e-folds early, so its start has faded to 1 %.
 # Judgement: 1 % of fresh foam is too faint to matter.
 FOAM_WARM_EFOLDS = math.log(100)
-# Numerics: before its last seconds a memory steps coarser, which misses brief crests
-# whose foam has since faded.
 FOAM_FINE_WARM_S = 6.0
 FOAM_COARSE_STEP_S = 0.25
 # The steps each point remembers when a memory's threshold is set.
@@ -120,7 +118,6 @@ def _cell_walls(rng: np.random.Generator, cells: int, period: int) -> np.ndarray
     points = rng.uniform(0.0, 1.0, (period, period, 2))
     at = (np.arange(cells) + 0.5) * period / cells
     x, y = np.meshgrid(at, at, indexing="xy")
-    # Warped, so the walls bend as a film's do instead of running straight.
     x = x + FOAM_WALL_WARP * _smooth_field(rng, cells, FOAM_WALL_BEND * cells / period)
     y = y + FOAM_WALL_WARP * _smooth_field(rng, cells, FOAM_WALL_BEND * cells / period)
     i, j = np.floor(x).astype(int), np.floor(y).astype(int)
@@ -195,7 +192,6 @@ def foam_edge_g(wind: tuple[Wave, ...]) -> float:
     which a memory divides by.
     """
     breakers = tallest(wind, BREAKING_HEIGHT_SHARE)
-    # Numerics: keeps a division by the edge finite for a sea without slope.
     return max(WHITECAP_EDGE * math.sqrt(slope_variance(breakers)), 1e-9)
 
 
@@ -249,7 +245,6 @@ class _Crests:
         self.turn = _drifting_rad_s(use, drift_mps)
 
     def at(self, t_s: float) -> np.ndarray:
-        # Separable in east and north: one matrix product, (rows, columns).
         c = (self.ak * np.exp(1j * (self.phase + self.turn * t_s))).astype(np.complex64)
         return ((self.north * c) @ self.east.T).real
 
@@ -365,8 +360,6 @@ def _closed_in(
         mid = (low + high) / 2
         if step >= FOAM_REFERENCE_HALVINGS:
             ends = np.log(low_cover), np.log(high_cover)
-            # Numerics: the interpolation never lands within a tenth of an end, which
-            # keeps the bracket from stalling on a nearly flat cover.
             share = np.clip(
                 (ends[0] - target) / np.maximum(ends[0] - ends[1], 1e-9), 0.1, 0.9
             )
@@ -427,14 +420,11 @@ def foam_memory_thresholds_g(
                     total += remembered.mean(axis=1)
             return total / FOAM_REFERENCE_STEPS
 
-        # At the low end every point lays all but `FOAM_VISIBLE_COVER` of its foam; at
-        # the high end none lays any. Every fraction between is bracketed.
         out[inside] = _closed_in(
             covers,
             wanted[inside],
             float(accelerations.min()) + FOAM_VISIBLE_Z * edge,
             float(accelerations.max()) - FOAM_VISIBLE_Z * edge,
         )
-    # A cached array is shared by every caller.
     out.flags.writeable = False
     return out

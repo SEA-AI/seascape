@@ -47,7 +47,6 @@ def test_every_object_preset_names_an_asset() -> None:
 def test_a_category_has_one_id_and_an_id_one_category() -> None:
     pairs = {(mesh.category, mesh.category_id) for mesh in assets.manifest().values()}
     assert len({name for name, _ in pairs}) == len({i for _, i in pairs}) == len(pairs)
-    # Category ids start at 1, as COCO's do.
     assert min(i for _, i in pairs) == 1
 
 

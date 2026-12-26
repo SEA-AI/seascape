@@ -33,10 +33,10 @@ class Island:
 class Parts:
     """An imported asset's faces, each with its material and island."""
 
-    objects: list[bpy.types.Object]  # sorted by name
-    materials: list[str]  # sorted by name
-    face_material: list[np.ndarray]  # per object, an index into `materials`
-    face_island: list[np.ndarray]  # per object, an index into `islands`
+    objects: list[bpy.types.Object]
+    materials: list[str]
+    face_material: list[np.ndarray]
+    face_island: list[np.ndarray]
     islands: list[Island]
 
     @property
@@ -104,18 +104,13 @@ def _face_components(
     start = ints(mesh.polygons, "loop_start", n_faces)
     total = ints(mesh.polygons, "loop_total", n_faces)
     face = np.repeat(np.arange(n_faces), total)
-    # Positions to a millionth of the mesh's diagonal, UVs to a millionth of the
-    # texture: coincident to any modeller.
     key = np.zeros((n_loops, 6), dtype=np.int64)
     key[:, :3] = np.round((co - low) / span * 1e6)[
         ints(mesh.loops, "vertex_index", n_loops)
     ]
     if mesh.uv_layers:
         key[:, 3:5] = np.round(uv(mesh) * 1e6) * textured[material[face], None]
-    # A vertex per material, so slots that meet stay apart.
     key[:, 5] = material[face]
-    # One bytes value per row groups as `axis=0` does, in another order: islands are
-    # numbered by their first face, so only the grouping is read.
     rows = key.view(np.dtype((np.void, key.itemsize * key.shape[1]))).ravel()
     node = np.unique(rows, return_inverse=True)[1]
     following = np.arange(n_loops) + 1
@@ -130,10 +125,11 @@ def found(meshes: list[bpy.types.Object]) -> Parts:
     Objects and materials are named as a fresh import names them, which is what zones
     key on: a build importing several assets renames on collision. Run it on one
     import before any join or subdivision, which renumber faces.
+
+    A shared mesh would give two objects' faces one colour.
     """
     objects = sorted(meshes, key=lambda o: o.name)
     for obj in objects:
-        # A shared mesh would give two objects' faces one colour.
         if obj.data.users > 1:
             obj.data = obj.data.copy()
     slot_names = [
@@ -171,7 +167,10 @@ def found(meshes: list[bpy.types.Object]) -> Parts:
 
 
 def face_zones(parts: Parts, zones: Zones) -> list[np.ndarray]:
-    """Per object, each face's index into the zone vocabulary."""
+    """Per object, each face's index into the zone vocabulary.
+
+    Applied last to first, so the first rule an island matches wins.
+    """
     vocabulary = list(ZONE_NAMES)
     by_material = np.array(
         [vocabulary.index(zones.materials[m]) for m in parts.materials]
@@ -181,7 +180,6 @@ def face_zones(parts: Parts, zones: Zones) -> list[np.ndarray]:
     )
     means: dict[str, np.ndarray] = {}
     material = np.array([i.material for i in parts.islands])
-    # Applied last to first, so the first rule an island matches wins.
     for rule in reversed(zones.rules):
         hit = material == rule.material
         for channel, (low, high) in rule.ranges.items():
@@ -194,7 +192,6 @@ def face_zones(parts: Parts, zones: Zones) -> list[np.ndarray]:
     return [by_island[island] for island in parts.face_island]
 
 
-# A rule's channels, by the Principled BSDF input each reads.
 CHANNELS = {"metallic": "Metallic", "roughness": "Roughness", "alpha": "Alpha"}
 
 
@@ -204,7 +201,7 @@ def island_means(parts: Parts, socket: str) -> np.ndarray:
     """
     total = np.zeros(len(parts.islands))
     count = np.zeros(len(parts.islands))
-    images: dict[str, np.ndarray] = {}  # objects share an atlas: read it once
+    images: dict[str, np.ndarray] = {}
     for obj, material, island in zip(
         parts.objects, parts.face_material, parts.face_island, strict=True
     ):
@@ -270,9 +267,9 @@ class Source(NamedTuple):
     """An image a shader reads, which channel, and the factor applied to it."""
 
     image: bpy.types.Image
-    channel: int | None  # None for colour
+    channel: int | None
     node: Any
-    scale: float  # what the shader multiplies the texel by
+    scale: float
 
 
 def source(socket: Any) -> Source | None:
@@ -290,7 +287,6 @@ def source(socket: Any) -> Source | None:
     if node.type == "TEX_IMAGE":
         if node.image is None:
             return None
-        # Every reader samples the render UV layer as is.
         if node.inputs["Vector"].is_linked:
             raise ValueError(
                 f"{node.name}: its UVs come through a node no reader follows"

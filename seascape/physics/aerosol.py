@@ -15,14 +15,16 @@ FloatArray = npt.NDArray[np.float64]
 
 FOG_KM = lwir.FOG_KM
 
-# LOWTRAN 7's thickest haze, HZ2K's 2 km VIS (lowtran7.f, AERPRF), as MOR.
+# LOWTRAN 7 (Kneizys et al., AFGL-TR-88-0177, 1988), HZ2K: its thickest haze, 2 km VIS,
+# as MOR.
 HAZE_KM = 2.0 * lwir.MOR_PER_VIS
 
-# Typical of water clouds (Kokhanovsky, Earth-Sci. Rev. 64 189, 2004, 3.1.4).
+# Kokhanovsky 2004, Earth-Science Reviews 64 189, section 3.1.4: typical of water
+# clouds.
 ASYMMETRY = 0.85
 
-# LOWTRAN 7's depth of a fog at the surface where its input gives none (lowtran7.f,
-# the vertical structure algorithm's case 1: "DEPTH OF FOG/CLOUD IS 0.2 KM").
+# LOWTRAN 7 (Kneizys et al., AFGL-TR-88-0177, 1988): the depth of a fog at the surface
+# where the input gives none, 0.2 km.
 DEPTH_M = 200.0
 
 

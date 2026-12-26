@@ -29,6 +29,9 @@ def _joined(
 ) -> bpy.types.Object:
     """Every mesh under the parts as one object, its vertices in metres about its frame.
 
+    A skinned mesh takes its pose from an armature modifier, which the join keeps
+    pointing at an armature removed below: bake the pose in first.
+
     Args:
         parts: Roots whose meshes, children included, are joined; the rest is removed.
         frame: Where the joined object sits. The default, the fitted origin, puts the
@@ -38,8 +41,6 @@ def _joined(
     meshes = [o for o in everything if o.type == "MESH"]
     others = [o for o in everything if o.type != "MESH"]
     bpy.context.view_layer.update()
-    # A skinned mesh takes its pose from an armature modifier, which the join keeps
-    # pointing at an armature removed below: bake the pose in first.
     depsgraph = bpy.context.evaluated_depsgraph_get()
     posed = {
         obj: bpy.data.meshes.new_from_object(
@@ -66,7 +67,7 @@ def _joined(
     hull.parent = None
     hull.matrix_parent_inverse.identity()
     hull.data.transform(T_frame_hull)
-    if T_frame_hull.determinant() < 0:  # a mirrored part turns inside out
+    if T_frame_hull.determinant() < 0:
         hull.data.flip_normals()
     hull.matrix_basis = frame
     for obj in others:
@@ -79,7 +80,6 @@ def _face_zones(name: str, found: faces.Parts, zones: Zones | None) -> list[np.n
     if zones is None:
         paint = thermal.ZONE_NAMES.index("paint_hull")
         return [np.full(len(obj.data.polygons), paint) for obj in found.objects]
-    # A name another object in the file already took renumbers the islands.
     faces.check(name, found, zones)
     return faces.face_zones(found, zones)
 
@@ -137,7 +137,6 @@ def box_corners(
     for obj in objects:
         if obj.type != "MESH":
             continue
-        # Evaluated, so an armature's pose and the modifiers move the vertices.
         evaluated = obj.evaluated_get(depsgraph)
         mesh = evaluated.to_mesh()
         co = faces.floats(mesh.vertices, "co", 3 * len(mesh.vertices))
@@ -222,12 +221,12 @@ def top_per_station(
     y = starts[:, 1]
     count = max(int(np.ceil((y.max() - y.min()) / step_m)), 1) + 1
     planes = y.min() + step_m * np.arange(count)
-    planes[-1] = y.max()  # the last station ends with the hull, rounding aside
+    planes[-1] = y.max()
     crossings = []
     for plane_m in planes:
         with np.errstate(divide="ignore", invalid="ignore"):
             t = (plane_m - y) / along[:, 1]
-        crosses = (t >= 0) & (t <= 1)  # NaN and inf, from an edge along the plane, fail
+        crosses = (t >= 0) & (t <= 1)
         crossings.append(starts[crosses] + t[crosses, None] * along[crosses])
     rows = []
     for i, (near_m, far_m) in enumerate(itertools.pairwise(planes)):
@@ -235,8 +234,6 @@ def top_per_station(
         points = np.concatenate([inside, crossings[i], crossings[i + 1]])
         if len(points):
             top_m = points[:, 2].max()
-            # Rounding leaves a flat roof's corners at slightly different heights.
-            # An exact match would keep one corner and report the edge, not the middle.
             top = points[np.isclose(points[:, 2], top_m)]
             middle = (top.min(axis=0) + top.max(axis=0)) / 2
             x_m, y_m, z_m = top[np.linalg.norm(top - middle, axis=1).argmin()]
@@ -244,7 +241,8 @@ def top_per_station(
     return rows
 
 
-_CACHE_FORMAT = 3  # raise to orphan every cache already written
+# Judgement: the cache's version, raised by 1 to orphan every cache already written.
+_CACHE_FORMAT = 3
 
 
 def _cached(path: Path) -> Path:
@@ -259,13 +257,15 @@ def _cached(path: Path) -> Path:
 def _load(path: Path) -> set[bpy.types.Object]:
     """Import a mesh file; returns what it added. Caches the parse, unwrapped for wear,
     as a .blend beside the file and appends from it on later calls.
+
+    The fit reads matrix_world, which an append leaves stale.
     """
     imported = _cached(path)
     if imported.exists():
         try:
             with bpy.data.libraries.load(str(imported)) as (found, into):
                 into.objects = found.objects
-            if None in into.objects:  # Blender leaves None for what it cannot read
+            if None in into.objects:
                 raise RuntimeError(f"{imported} loaded partly")
         except (OSError, RuntimeError):
             with contextlib.suppress(OSError):
@@ -273,23 +273,18 @@ def _load(path: Path) -> set[bpy.types.Object]:
         else:
             for obj in into.objects:
                 bpy.context.scene.collection.objects.link(obj)
-            # The fit reads matrix_world, which an append leaves stale.
             bpy.context.view_layer.update()
             return set(into.objects)
-    # The cache and the zones key on the mesh file's own names: the .blend's datablocks
-    # step aside for the parse, then take their names back from the import.
     held: dict[bpy.types.ID, str] = {}
     try:
         for datablock in bpy.data.user_map():
             name = datablock.name
-            # A linked name is its library's; the built-in font's cannot be set.
             with contextlib.suppress(AttributeError):
                 if datablock.library is None:
                     datablock.name = uuid.uuid4().hex
                     held[datablock] = name
         objects = _parse(path)
         wear.unwrap(list(objects))
-        # A read-only or full cache is only slower.
         with (
             contextlib.suppress(OSError, RuntimeError),
             atomic.replacing(imported) as part,
@@ -304,17 +299,18 @@ def _load(path: Path) -> set[bpy.types.Object]:
 
 
 def _parse(path: Path) -> set[bpy.types.Object]:
+    """The objects an import adds, less what would light, render in or skew the fit. A
+    Poly glTF brings its viewer's camera and lights, which would light the scene.
+    glTF nodes outside the file's scene land in an excluded collection: matrix_world
+    never updates there, and copies would render. A skinned glTF's bones are drawn with
+    a sphere the importer adds to the scene, where it renders and enters the fit.
+    """
     before = set(bpy.data.objects)
     gltf = bpy.ops.import_scene.gltf
     importer = {".fbx": bpy.ops.import_scene.fbx, ".glb": gltf, ".gltf": gltf}
     importer[path.suffix](filepath=str(path))
     imported = set(bpy.data.objects) - before
-    # A Poly glTF brings its viewer's camera and lights, which would light the scene.
-    # glTF nodes outside the file's scene land in an excluded collection: matrix_world
-    # never updates there, and copies would render.
     shown = bpy.context.view_layer.objects
-    # A skinned glTF's bones are drawn with a sphere the importer adds to the scene,
-    # where it renders and enters the fit.
     shapes = {
         bone.custom_shape
         for o in imported
@@ -339,8 +335,6 @@ def import_asset(name: str, band: Band, worn: bool = False) -> list[bpy.types.Ob
     path = fetch(name)
     imported = _load(path)
     asset = manifest()[name]
-    # Measure everything, move the roots. An FBX keeps meshes under empties, and
-    # measuring only the roots would leave them out of the fit.
     parts = [o for o in imported if o.parent is None]
 
     corners = box_corners(imported)
@@ -353,7 +347,6 @@ def import_asset(name: str, band: Band, worn: bool = False) -> list[bpy.types.Ob
         if len(named) != 1:
             raise ValueError(f"{name}: {len(named)} objects named {asset.rotor.node!r}")
         (rotor,) = named
-    # Fitted bow to +Y, so the beam is the width along x and the length along y.
     fitted = [fit @ c for c in corners]
     zoned = band == "ir" or worn
     if zoned:
@@ -365,16 +358,12 @@ def import_asset(name: str, band: Band, worn: bool = False) -> list[bpy.types.Ob
     if band == "ir":
         _zone_slots(found, per_face)
         if rotor is not None:
-            # Joined apart from the rest, so it still turns about its hub.
             bpy.context.view_layer.update()
             hub = rotor.matrix_world.copy()
             rotor.parent = None
             rotor.matrix_world = hub
-            # Without the fit's scale, so the join leaves its vertices in metres.
             rotor = _joined([rotor], hub.normalized())
         parts = [_joined(parts)]
-        # Frees the import's object name, so the next asset's objects keep theirs,
-        # which number its islands.
         parts[0].name = parts[0].data.name = f"{name}_hull"
         if rotor is not None:
             rotor.name = rotor.data.name = f"{name}_rotor"
@@ -382,13 +371,10 @@ def import_asset(name: str, band: Band, worn: bool = False) -> list[bpy.types.Ob
         _unslotted(parts)
     if rotor is not None:
         rotor["rotor"] = True
-        # The rest angle, read before a copy is animated; YXZ euler is Rz @ Rx @ Ry,
-        # the spin about the shaft innermost.
         rotor.rotation_mode = "YXZ"
         rotor["rest_rad"] = rotor.rotation_euler.y
     parts[0]["beam_m"] = max(c.x for c in fitted) - min(c.x for c in fitted)
     parts[0]["length_m"] = max(c.y for c in fitted) - min(c.y for c in fitted)
-    # Above the waterline, which the fit puts at z = 0.
     parts[0]["height_m"] = max(c.z for c in fitted)
     return parts
 
@@ -467,14 +453,12 @@ def _crevice(
             mesh = joined.data
             bpy.data.objects.remove(joined)
             bpy.data.meshes.remove(mesh)
-        # A read-only or full cache only rebakes.
         with contextlib.suppress(OSError, RuntimeError):
             with atomic.replacing(path) as part:
                 image.filepath_raw, image.file_format = str(part), "PNG"
                 image.save()
             image.filepath_raw = str(path)
     image.name = f"{name}/crevice"
-    # Unpacked, a saved .blend would point into the cache.
     if not image.packed_file:
         image.pack()
     for obj in objects:

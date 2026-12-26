@@ -30,8 +30,7 @@ def test_an_object_takes_its_colour_and_a_copy_of_its_import_keeps_its_own() -> 
     sold = manifest()["mooring_buoy"].colours["orange"]
     assert tuple(orange["paint"]) == pytest.approx(srgb_hex_decode(sold))
     assert orange["painted"] == 1.0
-    assert "painted" not in white  # reads 0: its own Base Color
-    # One material between them: the colour is each copy's own.
+    assert "painted" not in white
     assert orange.active_material == white.active_material
     mix = faces.bsdf(orange.active_material).inputs["Base Color"].links[0].from_node
     assert (mix.type, mix.data_type) == ("MIX", "RGBA")

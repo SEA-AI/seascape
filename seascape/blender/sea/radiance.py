@@ -28,20 +28,14 @@ from seascape.physics import lwir
 
 # A judgement: emissivity and the reflected sky move slowly with slope.
 SLOPE_ROWS = 16
-# Measured against `lwir.Sky.reflected` evaluated exactly: bilinear in these, the
-# sea's brightness temperature stays within 0.25 K, grazing views included.
 VIEW_ROWS = 32
 MIRROR_SAMPLES = 256
 # A judgement: the bearing resolution of a cloud's reflection.
 CLOUD_BEARINGS = 64
-# Measured against `lwir.Sky.reflected` evaluated exactly under the photo
-# kloofendal_48d_partly_cloudy: interpolated in these, the clouds' share moves the
-# sea under 0.3 K.
 CLOUD_SLOPES = 16
 CLOUD_VIEWS = 8
 CLOUD_MIRRORS = 64
 
-# Elevation (rad, ascending) and the IR sky's radiance there.
 type SkyCurve = tuple[np.ndarray, np.ndarray]
 
 
@@ -128,8 +122,6 @@ def _reflection_image(
     )
 
 
-# The bake is most of an IR build, and builds in one process often share a sea.
-# Arrays do not hash, so the sky comes as float64 bytes.
 @lru_cache(maxsize=8)
 def _reflection_table(
     t_sea_k: float, elevation: bytes, radiance: bytes, slope_max: float
@@ -159,7 +151,6 @@ def _each[T](
     bake: Callable[[float, float], T], tiles: Iterable[tuple[float, float]]
 ) -> list[T]:
     """`bake` of each tile, in order; numpy releases the GIL, so threads share it."""
-    # CPU-bound: a thread past the cores only holds another tile's arrays.
     with ThreadPoolExecutor(os.process_cpu_count()) as pool:
         return list(pool.map(lambda tile: bake(*tile), tiles))
 
@@ -246,7 +237,6 @@ def _thermal(
     sky = light.sky
     assert sky is not None
     geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    # Incoming points at the camera; REFLECT takes the ray.
     ray = vector(tree, "SCALE", geometry.outputs["Incoming"], -1.0)
     reflected = vector(tree, "REFLECT", ray, normal)
     _, _, mirror_z = separate(tree, reflected)
@@ -362,7 +352,6 @@ def _cloud_ratio(
         {"Rotation": (0.0, 0.0, clouds.turn_rad), "Vector": reflected},
     )
     x, y, z = separate(tree, turn.outputs["Vector"])
-    # Blender's equirectangular u: 0.5 - atan2(y, x) / 2 pi.
     bearing = scalar(
         tree,
         "MULTIPLY_ADD",
@@ -429,7 +418,6 @@ def _tiled(
         extension: Blender's image extension along a row: EXTEND holds the edge
             texel, REPEAT wraps, as a bearing does round the horizon.
     """
-    # Held to texel centres, as EXTEND holds the image's own edges.
     texel = (Num(tree, row) * rows).op("MAXIMUM", 0.5).op("MINIMUM", rows - 0.5)
     height = rows * math.prod(count for _, count in tiles)
     axes = []

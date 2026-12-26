@@ -40,10 +40,9 @@ LENSES: Mapping[View, type[Lens]] = {lens.view: lens for lens in (Top, Chase)}
 
 
 def _sizes(scene: Scene, lens: Lens) -> float | None:
-    """Size everything drawn on the water for `lens`: each line to its pixel width where
-    it lies, and each object. A ring lies where the camera looks across it, which a
-    chase view sees at its slantest. Returns the most an object in view is grown, if any
-    is.
+    """Size everything drawn on the water for `lens`: each line to its pixel width
+    where it lies, and each object. Returns the most an object in view is grown, if
+    any is.
     """
     bpy.context.view_layer.update()
     most = _grow(scene, lens)
@@ -114,11 +113,7 @@ def _frames(
     frames: np.ndarray,
     folder: Path,
 ) -> list[Path]:
-    """Render `lens` at `frames` into `folder`, with the HUD; the pictures in order.
-
-    Where one scale holds, the HUD's compass stands round the outer ring, still over the
-    run.
-    """
+    """Render `lens` at `frames` into `folder`, with the HUD; the pictures in order."""
     sc = bpy.context.scene
     m_per_px = lens.aim(scene, frames)
     sc.camera = lens.camera
@@ -171,8 +166,7 @@ def _view(
     work: Path,
 ) -> None:
     """Draw `view` at the start to `still` and, with `sampled`'s frames and the rate
-    they play at, its mp4 beside it, rendering in `work`, which may be on another
-    filesystem.
+    they play at, its mp4 beside it, rendering in `work`.
     """
     kind = LENSES[view]
     scene = build(scenario, framed=kind.framed)

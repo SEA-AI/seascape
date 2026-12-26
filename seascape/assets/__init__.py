@@ -20,16 +20,8 @@ from seascape import atomic
 from seascape.model import FrozenModel
 from seascape.physics.thermal import ZoneName
 
-
-def _cache_home() -> Path:
-    """XDG_CACHE_HOME, or ~/.cache where it is unset or relative, which the XDG spec
-    says to ignore: honouring one would put meshes in the source tree.
-    """
-    xdg = os.environ.get("XDG_CACHE_HOME", "")
-    return Path(xdg) if xdg.startswith("/") else Path.home() / ".cache"
-
-
-CACHE = _cache_home() / "seascape"
+_XDG = os.environ.get("XDG_CACHE_HOME", "")
+CACHE = (Path(_XDG) if _XDG.startswith("/") else Path.home() / ".cache") / "seascape"
 MANIFEST = resources.files("seascape.assets") / "assets.toml"
 
 
@@ -82,8 +74,12 @@ class Zones(FrozenModel):
 
     An island is the faces of one material in one object that touch at a vertex, and at
     a UV where the material is textured, numbered by object name, then first face, as
-    `zones.parts` imports them. An importer that adds, drops or reorders faces renumbers
-    the islands, and fails the check of their count and `Parts.island_digest`.
+    `zones.parts` imports them.
+
+    Attributes:
+        island_count: The import's island count and `Parts.island_digest`: an importer
+            that adds, drops or reorders faces renumbers the islands, and fails the
+            check.
     """
 
     materials: dict[str, ZoneName] = Field(min_length=1)
@@ -95,7 +91,9 @@ class Zones(FrozenModel):
     @field_validator("islands", mode="before")
     @classmethod
     def _canonical(cls, islands: object) -> object:
-        """Rejects "00" and "+1", which would coerce to ids that read as another key."""
+        """Refuses ids such as "00" and "+1", which coerce to one that reads as another
+        key.
+        """
         if isinstance(islands, dict) and any(
             not isinstance(k, str) or not re.fullmatch(ISLAND_ID, k) for k in islands
         ):
@@ -122,22 +120,12 @@ Material = Literal["steel", "grp", "rubber", "wood", "polyethylene"]
 
 
 class _Mesh(FrozenModel):
-    """What every asset records.
+    """What every asset's mesh is, whatever its kind.
 
     Attributes:
-        still: Never under way, so nothing polishes off its fouling.
-        material: What its hull or body is made of.
-        category_id: One per category, so labels.json files merge.
-        files: What the mesh reads, by path relative to it, as it names them.
-        draught_m: Required, as a hull floated at a default of zero looks almost right.
-        draught_range_m: Lightest and deepest, bounding an object's own `draught_m`;
-            None, only as built.
-        triangles: As `meshes.measure` counts them.
-        texture_px: As `meshes.measure` reads them.
-        weathered: Whether its textures already show wear: they are its wear in both
-            bands, and `wear` does nothing to it.
-        colours: Other colours its hull paint is sold in, by name, as sRGB hex.
-        colour: Its own hull paint's name, so an object can ask for it beside `colours`.
+        draught_m: Required: a default of zero floats the hull and looks almost right.
+        weathered: Textures already show wear: they are its wear in both bands, and
+            `wear` does nothing to it.
     """
 
     kind: str
@@ -240,7 +228,6 @@ class Hull(_Mesh):
     """A vessel, fitted bow to stern.
 
     Attributes:
-        length_m: What the mesh, in arbitrary units, is scaled to.
         bow_deg: Bearing of the mesh's bow as authored. The build turns it to +Y.
     """
 
@@ -302,7 +289,6 @@ class Rotor(FrozenModel):
     Attributes:
         node: An empty at the hub whose +Y is the shaft, pointing upwind; hub and blades
             under it. Unique across the manifest's files, so an import never renames it.
-        hub_height_m: Above the waterline.
     """
 
     node: str = Field(min_length=1)
@@ -360,9 +346,6 @@ class Turbine(_Mesh):
     def centre(
         self, low: tuple[float, float, float], high: tuple[float, float, float]
     ) -> tuple[float, float]:
-        """The authored origin, on the tower's axis: the rotor's overhang would shift
-        the box's centre.
-        """
         return 0.0, 0.0
 
     @property
@@ -403,9 +386,7 @@ def cached(name: str) -> bool:
 
 
 def local(name: str) -> Path:
-    """Where `fetch` keeps the mesh for `name`: in a folder of its own if it reads other
-    files, where it finds them by the paths it names.
-    """
+    """Where `fetch` keeps the mesh for `name`."""
     asset = manifest()[name]
     if asset.files:
         return CACHE / name / PurePosixPath(asset.url).name
@@ -423,9 +404,8 @@ def download(name: str, url: str, sha256: str) -> Path:
 
 
 def _get(path: Path, url: str, sha256: str) -> Path:
-    """`path`, fetched again if it misses `sha256`, stale or corrupt, and kept until a
-    verified copy replaces it. Times out: a server that stops sending would otherwise
-    hang the build forever.
+    """Download with a socket timeout: the default is none, so a server that stops
+    sending hangs the build forever.
     """
     if path.exists() and digest(path) == sha256:
         return path

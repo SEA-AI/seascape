@@ -14,8 +14,8 @@ from seascape.render import video
 
 HEADROOM = Agc().detail_headroom
 
-# cv2 decodes as BT.601 whatever the bt709 tag says: saturated colours shift, greys
-# don't.
+# By hand: cv2 decodes as BT.601 whatever the bt709 tag says, so saturated colours shift
+# and greys don't.
 GREYS = [(0, 0, 0), (64, 64, 64), (200, 200, 200), (255, 255, 255), (230, 220, 200)]
 
 
@@ -52,7 +52,7 @@ def decoded(path: Path) -> tuple[list[np.ndarray], float]:
 
 
 def test_a_camera_becomes_one_video_at_its_name_in_time_order(tmp_path) -> None:
-    times = [0.4, 0.0, 0.2, 0.6, 0.8]  # labels.json order is not time order
+    times = [0.4, 0.0, 0.2, 0.6, 0.8]
     folder = run(tmp_path, GREYS, times)
 
     assert video.encode(folder) == [folder / "port.mp4"]

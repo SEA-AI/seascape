@@ -24,10 +24,6 @@ def encode(
 ) -> list[Path]:
     """Write each camera's video, `<camera>.mp4`, into the run's folder.
 
-    Raises:
-        FileNotFoundError: A frame is missing, which the sequencer would encode as
-            black.
-
     Args:
         run: The render's folder, with its labels.json.
         quality: A Blender `constant_rate_factor` preset.
@@ -62,6 +58,7 @@ def _toned(paths: list[Path], setting: Toning, step_s: float, into: Path) -> lis
 def _encode(
     run: Path, camera: str, frames: list[Image], quality: Quality, setting: Toning
 ) -> Path:
+    """Refuses a missing frame, which the sequencer encodes as black in silence."""
     if len(frames) < 2:
         raise ValueError(f"{camera}: one frame is a still, not a video")
     times = [frame.time_s for frame in frames]
@@ -87,15 +84,17 @@ def sequence(
     out: Path,
     quality: Quality = RECORDED,
 ) -> Path:
-    """Encode frames as H.264. Resets Blender to its factory settings, but for the AgX
-    view transform, which would tone the frames a second time.
+    """Encode frames as H.264. Resets Blender to its factory settings.
+
+    The view transform is Standard: the factory AgX would tone the frames a second time.
+    The path keeps its extension, or Blender appends the frame range, and doubles its
+    braces, which Blender reads as a template.
 
     Args:
         paths: 8-bit frames in order, all in one folder.
         size_px: Their width and height.
         step_s: The time between frames.
-        out: The mp4 to write, with its extension: without one Blender appends the frame
-            range. Its braces are doubled, as Blender reads `{name}` as a path template.
+        out: The mp4 to write, with its extension.
         quality: A Blender `constant_rate_factor` preset.
 
     Returns:
@@ -120,9 +119,8 @@ def sequence(
 
 
 def montage_video(scenario: Scenario, run: Path, out: Path) -> Path:
-    """Every camera's frames in `run` laid out as `montage.sheet` lays them out, as one
-    video at `PREVIEW` quality, small enough to upload while it plays, at `out`. Resets
-    Blender to its factory settings.
+    """Every camera's frames in `run` laid out as `montage.sheet` lays them out, as
+    one video at `PREVIEW` quality, at `out`. Resets Blender to its factory settings.
 
     Args:
         scenario: The scenario `run` rendered.

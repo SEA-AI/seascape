@@ -87,12 +87,8 @@ def _grouped(
         *((Num(tree, axis) / cell_m).op("FLOOR").socket for axis in (east, north)),
         level.socket,
     )
-    # A cell L across leaves the waves up to L long, `waves.visibility`'s zero. Deep
-    # water's group velocity is half sqrt(g lambda / 2 pi), so a group of them crosses
-    # it at sqrt(g / (8 pi L)) per second. Read off the cell, every sample in it agrees.
     rate = (GRAVITY_MS2 / (8 * math.pi) / cell_m).op("SQRT")
     log_u, angle_u = _redraw(tree, cell, time_s, rate.socket, "sea_group_draw")
-    # Box-Muller.
     normal = (log_u * -2.0).op("SQRT") * (angle_u * (2 * math.pi)).op("COSINE")
     # Judgement: a lognormal, so the scale stays positive. exp(sigma z - sigma^2 / 2)
     # has mean 1.
@@ -147,7 +143,6 @@ def _unresolved(
     """
     wind, swell = seas
     speed = sea.wind_speed_mps
-    # From or toward, the axis is the same.
     wind_axis = math.radians(sea.wind_from_deg)
     along_wind = tuple(angles.direction(sea.wind_from_deg, 0.0).tolist())
     facing = vector(tree, "DOT_PRODUCT", pixel.along_dir, along_wind)

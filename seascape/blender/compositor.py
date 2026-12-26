@@ -33,7 +33,6 @@ from seascape.physics import colour, optics
 
 # Judgement: a frame is a product, not a preview, so quality over file size.
 JPEG_QUALITY = 95
-# The Switches that turn a fisheye's image and object-index pass back.
 ROLL = "lens.roll"
 INDEX_ROLL = "index.roll"
 
@@ -53,7 +52,6 @@ GLARE_SHOULDER, GLARE_SLOPE = 0.01, 3.0
 BLUR_OF_SIDE = 1 / 3840
 
 
-# Blender's identifier and bit depth.
 FORMATS: dict[ImageFormat, tuple[str, str]] = {
     "exr": ("OPEN_EXR", "32"),
     "png": ("PNG", "8"),
@@ -71,9 +69,8 @@ def enable_gpu() -> str | None:
         try:
             preferences.compute_device_type = backend
         except TypeError:
-            continue  # not compiled into this build
+            continue
         preferences.refresh_devices()
-        # `devices` lists a card once per backend; CPU alongside the GPU wins nothing.
         if any(device.type == backend for device in preferences.devices):
             for device in preferences.devices:
                 device.use = device.type == backend
@@ -86,6 +83,11 @@ def set_output(
 ) -> None:
     """Render and display settings, in the .blend, so F12 renders what `render` does.
 
+    Not EEVEE, which darkens rough reflections at grazing view and caps reflected light
+    at 10, where LWIR radiance is tens of W m^-2 sr^-1. No denoiser: OIDN breaks the ir
+    frame's R=G=B and blurs the waves. Not the factory AgX, a film curve. Without
+    libEGL, Linux's GPU compositor aborts the render, which no caller can catch.
+
     Args:
         outputs: The samples, format and exposure compensation to render with.
         band: The band rendered; ir always writes exr.
@@ -93,34 +95,23 @@ def set_output(
         graded: Whether any of the band's cameras has a sensor.
     """
     sc = bpy.context.scene
-    # Not EEVEE: it darkens rough reflections at grazing view.
     sc.render.engine = "CYCLES"
-    # Caps reflected light at 10, and LWIR radiance is tens of W m^-2 sr^-1.
     sc.eevee.clamp_surface_indirect = 0.0
     device = "GPU" if enable_gpu() else "CPU"
     sc.cycles.device = device
     sc.cycles.samples = getattr(outputs.samples, band)
-    # Adaptive sampling stops a pixel at a noise threshold set for a picture, not for
-    # kelvin; ir's samples are what holds its grain below the NETD.
     sc.cycles.use_adaptive_sampling = band != "ir"
-    # On by default. OIDN breaks the ir frame's R=G=B and blurs the waves.
     sc.cycles.use_denoising = False
-    # Cycles merges tiles through a file on disk; a frame in one tile renders the same
-    # pixels sooner. RNA clamps a side past its maximum, which then tiles.
     sc.cycles.tile_size = largest_px
-    # The factory AgX is a film curve; a camera clips, and LWIR radiance is no picture.
     view = sc.view_settings
     view.view_transform, view.look = "Standard", "None"
     view.exposure, view.gamma = 0.0, 1.0
-    # 8-bit radiance is not radiance; `render` maps 8-bit ir from the exr.
     file_format, depth = FORMATS[outputs.format if band == "eo" else "exr"]
     _compositor(outputs.exposure_compensation_ev if depth == "8" else None, graded)
     sc.render.image_settings.file_format = file_format
     sc.render.image_settings.color_depth = depth
     sc.render.image_settings.quality = JPEG_QUALITY
     sc.render.use_persistent_data = True
-    # The GPU compositor is the faster. On Linux it opens EGL, and without libEGL it
-    # aborts the render, which no caller can catch.
     egl = sys.platform != "linux" or ctypes.util.find_library("EGL") is not None
     if device == "GPU" and not egl:
         warnings.warn(
@@ -130,7 +121,6 @@ def set_output(
             stacklevel=2,
         )
     sc.render.compositor_device = device if egl else "CPU"
-    # A fixed seed would hold the sample noise still while the scene moves under it.
     sc.cycles.use_animated_seed = True
 
 
@@ -188,8 +178,6 @@ def _camera(
     """
     coords = node(tree, "CompositorNodeImageCoordinates", {"Image": image})
     info = node(tree, "CompositorNodeImageInfo", {"Image": image})
-    # Uniform spans -1 to 1 along the longer side, so the kernel is a fixed share of
-    # the frame at any resolution. Fog Glow and Bloom change shape with it.
     radius = vector(tree, "LENGTH", coords.outputs["Uniform"])
     # Natural vignetting: irradiance falls as cos^4 of the field angle, 1 / (1 +
     # tan^2)^2 (Kerr 2007). `lens.vignette` is the tangent at Uniform's 1, or 0.
@@ -199,8 +187,6 @@ def _camera(
     image = _diffraction(tree, image)
     shoulder = Num(tree, radius) / GLARE_SHOULDER
     harvey = shoulder.madd(shoulder, 1.0).op("POWER", -GLARE_SLOPE / 2)
-    # Half the resolution: Harvey's glow is smooth, so only the sun's rim shows it. A
-    # lens scatters all the light, so the threshold is 0.
     glare = node(
         tree,
         "CompositorNodeGlare",
@@ -211,7 +197,6 @@ def _camera(
     tree.links.new(harvey.socket, kernel)
     x_px, y_px, _ = separate(tree, info.outputs["Resolution"])
     longer_px = scalar(tree, "MAXIMUM", x_px, y_px)
-    # A share of the frame, not a pixel count, so it blurs alike at any resolution.
     share = value(tree, "lens.blur_of_side", BLUR_OF_SIDE)
     size_px = scalar(tree, "MULTIPLY", longer_px, share)
     blur = node(tree, "CompositorNodeBlur", {"Type": "Gaussian"})
@@ -224,7 +209,6 @@ def _camera(
     )
     target = value(tree, "exposure.target")
     if with_sensor:
-        # Without HDR, a camera with a target meters its clipped output.
         metered = sensor.clipped_gain(tree, lit, gain, target)
         gain = switch(
             tree, "exposure.clipped", gain, (metered * 2**compensation_ev).socket
@@ -233,7 +217,6 @@ def _camera(
     gain = scalar(tree, "MULTIPLY", gain, processing)
     exposed = vector(tree, "SCALE", image, gain)
     if with_sensor:
-        # A camera without a full well shares the tree, and takes the ideal frame.
         over = scalar(tree, "MULTIPLY", processing, 2**compensation_ev)
         grey = scalar(tree, "MULTIPLY", over, MID_GREY)
         read = sensor.chain(tree, exposed, coords.outputs["Pixel"], grey, target, over)
@@ -263,7 +246,10 @@ def _tone(
 
 
 def _set_curve(node: bpy.types.Node, y: np.ndarray) -> None:
-    """`node`'s combined curve through `y` at `colour.TONE_IN`."""
+    """`node`'s combined curve through `y` at `colour.TONE_IN`.
+
+    Clamped: a monotonic curve's spline does not overshoot its knots.
+    """
     points = node.mapping.curves[3].points
     while len(points) > 2:
         points.remove(points[1])
@@ -272,9 +258,7 @@ def _set_curve(node: bpy.types.Node, y: np.ndarray) -> None:
     for x, out in zip(colour.TONE_IN[1:-1], y[1:-1], strict=True):
         points.new(float(x), float(out))
     for point in points:
-        # Clamped: a monotonic curve's spline does not overshoot its knots.
         point.handle_type = "AUTO_CLAMPED"
-    # Past white the curve stays at white, as the sensor clips, not its slope.
     node.mapping.extend = "HORIZONTAL"
     node.mapping.update()
 
@@ -327,7 +311,6 @@ def _set_diffraction(tree: bpy.types.NodeTree, camera: Camera) -> None:
     """Turn diffraction on for `camera` or off, building its kernel when it changes."""
     f_number = camera.lens.f_number
     toggle(tree, "lens.diffract", f_number is not None)
-    # The Airy pattern is the lens's softness; the judgement blur stands in for it.
     set_value(tree, "lens.blur_of_side", BLUR_OF_SIDE if f_number is None else 0.0)
     psf = tree.nodes["lens.psf"]
     if f_number is None:
@@ -354,7 +337,6 @@ def respond(mount: Mount, noise: np.random.Generator) -> None:
         mount: The camera whose lens, sensor and processing the compositor takes.
         noise: The stream the sensor's noise is seeded from.
     """
-    # A microbolometer integrates over its pixel: Cycles' box filter, a pixel wide.
     cycles = bpy.context.scene.cycles
     props = cycles.bl_rna.properties
     if mount.camera.microbolometer.pitch_um is not None:
@@ -376,7 +358,6 @@ def respond(mount: Mount, noise: np.random.Generator) -> None:
     set_value(tree, "lens.vignette", tangent if camera.lens.vignetting else 0.0)
     set_value(tree, "processing.gain", 2**camera.processing.exposure_ev)
     share = camera.lens.veiling_glare
-    # Glare adds its glow to the image; normalized, the glow is this share of the sum.
     strength = tree.nodes["lens.veiling_glare"].inputs["Strength"]
     strength.default_value = share / (1 - share)
     _set_diffraction(tree, camera)

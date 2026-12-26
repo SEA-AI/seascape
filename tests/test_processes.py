@@ -71,7 +71,6 @@ def test_an_interrupt_kills_every_job(tmp_path: Path) -> None:
 def test_a_job_from_a_module_run_with_m_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # `python -m seascape.cli` names the module of each function it holds `__main__`.
     main = types.ModuleType("__main__")
     main.__spec__ = importlib.util.find_spec("tests.jobs")
     monkeypatch.setitem(sys.modules, "__main__", main)

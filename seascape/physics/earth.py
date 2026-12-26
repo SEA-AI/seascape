@@ -8,7 +8,7 @@ import numpy as np
 # Standard gravity is 9.80665 (3rd CGPM, 1901); the wave models quote 9.81.
 GRAVITY_MS2 = 9.81
 
-# Mean radius, IUGG.
+# Mean radius, IUGG (Moritz 2000, Geodetic Reference System 1980).
 EARTH_RADIUS_M = 6_371_000.0
 
 
@@ -52,13 +52,11 @@ def sea_run_m(
     if flat == 0.0:
         return 0.0 if toward[2] < 0.0 else None
     along_e, along_n = toward[0] / flat, toward[1] / flat
-    # Height over the sea at a run s: c + b s + s^2 / (2 R), a root where it meets.
     b = toward[2] / flat + (east * along_e + north * along_n) / radius_m
     c = up - sea_z_m(east, north, radius_m)
     disc = b * b - 2.0 * c / radius_m
     if c < 0.0 or b >= 0.0 or disc < 0.0:
         return None
-    # The nearer root, in the form that keeps its digits at a small curvature.
     return 2.0 * c / (-b + math.sqrt(disc))
 
 

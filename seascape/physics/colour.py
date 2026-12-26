@@ -5,7 +5,8 @@ from typing import Literal
 
 import numpy as np
 
-# CIE 15:2004: D65's correlated colour temperature, the white of a linear sRGB render.
+# CIE 15 (Colorimetry, 2004): D65's correlated colour temperature, the white of a linear
+# sRGB render.
 D65_K = 6504.0
 
 # IEC 61966-2-1: CIE XYZ to linear sRGB.
@@ -90,8 +91,8 @@ EMOR_F0 = np.array([
     0.5533, 0.6325, 0.7055, 0.7731, 0.8363, 0.8947, 0.9495, 1.0000,
 ])  # fmt: skip
 
-# sRGB-encoded inputs a tone curve is given at, enough for a spline through them to
-# stay within a level of 8 bits.
+# Judgement: enough sRGB-encoded inputs for a spline through them to stay within a level
+# of 8 bits.
 TONE_IN = np.linspace(0.0, 1.0, len(EMOR_F0))
 
 type Tone = Literal["bt709", "emor"]

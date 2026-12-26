@@ -16,12 +16,12 @@ from seascape.outputs.labels import Labels
 
 TILE = (480, 270)
 COLUMNS = 4
-# Buoys, debris and turbines through a long lens, as a ship sees them.
+# Judgement: buoys, debris and turbines through a long lens, as a ship sees them.
 HFOV_DEG = {"hull": 45.0, "buoy": 10.0, "debris": 10.0, "turbine": 10.0}
-# A hull or debris spans this much of the tile's width, anything else's freeboard
-# this much of its height.
+# Judgement: a hull or debris spans this much of the tile's width, anything else's
+# freeboard this much of its height.
 FILL = 0.7
-# Three-quarter on, bow towards the camera's left.
+# Judgement: three-quarter on, bow towards the camera's left.
 HEADING_DEG = 210.0
 
 
@@ -36,10 +36,8 @@ def shot(
         size_m = mesh.height_m - mesh.draught_m
         across_rad = math.radians(hfov_deg) * TILE[1] / TILE[0]
     range_m = size_m / (FILL * across_rad)
-    # Twice the pixels over twice the tangent: the tile's pixel, with room to centre.
     wide_deg = math.degrees(2 * math.atan(2 * math.tan(math.radians(hfov_deg) / 2)))
     rig = {
-        # A tenth of the range up, aimed at the waterline.
         "height_m": 0.1 * range_m,
         "pitch_deg": -math.degrees(math.atan(0.1)),
         "cameras": {
@@ -53,7 +51,6 @@ def shot(
     }
     at = {"asset": name, "range_m": range_m, "bearing_deg": 0.0}
     if isinstance(mesh, assets.Turbine):
-        # It faces the wind, so the wind turns it.
         placed = {"farms": [at], "sea": {"wind_from_deg": HEADING_DEG}}
     else:
         placed = {"objects": [at | {"heading_deg": HEADING_DEG}]}
@@ -61,8 +58,6 @@ def shot(
         scenario,
         [placed, {"outputs": {"bands": [band], "duration_s": 0.0}}],
     )
-    # The mesh alone, through one camera: TOML cannot set the ring or the ownship's
-    # hull to none, and the scenario's rigs merge with any it is given.
     alone: dict[str, Any] = built.model_dump(mode="json") | {
         "targets": None,
         "rigs": {"bow": rig},
@@ -87,7 +82,6 @@ def sheet(scenario: Path, out: Path, band: Band = "eo") -> None:
             tile = shot(name, mesh, scenario, band, Path(tmp) / name)
             n = len(mesh.texture_px)
             textures = f"{n} texture{'s' * (n > 1)}" if n else "flat"
-            # The LWIR build replaces every material, so textures show only in EO.
             label = f"{name}  {mesh.size}  {mesh.triangles:,} tris"
             label += f"  {textures}" if band == "eo" else ""
             draw = ImageDraw.Draw(tile)

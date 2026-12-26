@@ -15,5 +15,4 @@ def written(folder: Path, camera: str, fmt: ImageFormat) -> list[Path]:
     still = folder / f"{stem(camera, None)}.{fmt}"
     if still.exists():
         return [still]
-    # By number: `stem` pads to four digits, so frame 10000 sorts before 1001 as text.
     return sorted((folder / camera).glob(f"*.{fmt}"), key=lambda p: int(p.stem))

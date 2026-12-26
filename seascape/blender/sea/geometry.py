@@ -43,8 +43,6 @@ DICED_EDGE_M = DISPLACED_MIN_M / 8
 OFFSCREEN_DICING = 128.0
 
 
-# Cells per side: enough for the tangent point to land on a face, not an accuracy
-# knob. A cell's sagitta, width^2 / 8R, is far under a pixel at the horizon.
 SEA_CELLS = 128
 
 # Judgement: a margin on the horizon, or the grid's own edge becomes the horizon.
@@ -85,10 +83,9 @@ def mesh(views: Sequence[View], reach_m: float) -> Mesh:
     )
 
 
-# Waves per lane-vector: a Vector Math node costs Cycles about what a Math node does.
 LANES = 3
 
-type Triple = tuple[Wave | None, ...]  # LANES long, None an empty lane
+type Triple = tuple[Wave | None, ...]
 
 
 def _triples(field: tuple[Wave, ...]) -> list[Triple]:
@@ -105,9 +102,7 @@ def _total(
     return vector(tree, "DOT_PRODUCT", lanes, (1.0, 1.0, 1.0))
 
 
-# What the pixel resolves: shared by every triple.
 _FOOTPRINT = (("Along", "Vector"), ("Across Sq", "Float"), ("Stretch", "Float"))
-# How each lane fades and calms.
 _FADE = (
     ("Tx", "Vector"),
     ("Ty", "Vector"),
@@ -152,7 +147,6 @@ def _fade(
         vector(group, "MULTIPLY", footprint_sq, given["Half K Sq"]),
         (0.5, 0.5, 0.5),
     )
-    # An empty lane's y is 0, and Vector Math divides by 0 to 0.
     seen = vector(
         group,
         "DIVIDE",
@@ -211,7 +205,6 @@ def _wave_group(calm: bool) -> bpy.types.NodeTree:
         return vector(group, "MULTIPLY", vector(group, trig, phase), seen)
 
     sine = shown("SINE")
-    # -d height / dx of a cos(phase) is a k_x sin(phase).
     for total, factor, wave in (
         ("Sum X", "Slope X", sine),
         ("Sum Y", "Slope Y", sine),
@@ -399,7 +392,6 @@ def _displace(
 ) -> None:
     """Move `material`'s surface by `offset_m`, in the object's frame."""
     tree = material.node_tree
-    # Midlevel and Scale default to a fraction: 0.5 on some nodes, 0.01 on all.
     offset = node(
         tree,
         "ShaderNodeVectorDisplacement",
@@ -444,7 +436,6 @@ def _normal(
         damped: The waves a slick calms.
     """
     geometry = tree.nodes.new("ShaderNodeNewGeometry")
-    # Each sea in triples of its own, so the wind's acceleration ends with its last.
     triples = _triples(wind) + _triples(swell)
     given = {"Position": position, **_footprint(tree, pixel)}
     if calm is not None:
@@ -474,7 +465,6 @@ def water(
     radius_m = earth_radius_m(sea.refraction_k)
     for vertex in water.data.vertices:
         vertex.co.z = sea_z_m(vertex.co.x, vertex.co.y, radius_m)
-    # The flat sea's east and north, which the waves are a function of.
     uv = water.data.uv_layers["UVMap"].data
     for loop in water.data.loops:
         co = water.data.vertices[loop.vertex_index].co
@@ -484,13 +474,10 @@ def water(
     dice.levels = dice.render_levels = 0
     dice.use_adaptive_subdivision = True
     dice.adaptive_pixel_size = mesh.edge_px
-    # Near the camera a pixel is millimetres, and dicing to it is most of the render.
-    # Cycles caps the dicing in halvings of a cell.
     bpy.context.scene.cycles.max_subdivisions = round(
         math.log2(2 * reach_m / SEA_CELLS / mesh.edge_m)
     )
     bpy.context.scene.cycles.offscreen_dicing_scale = OFFSCREEN_DICING
-    # Flat faces would show their edges in the specular.
     for face in water.data.polygons:
         face.use_smooth = True
     water.data.materials.append(material)

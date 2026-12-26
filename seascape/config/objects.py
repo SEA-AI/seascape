@@ -38,7 +38,6 @@ def _a_turbine(name: str) -> str:
     return name
 
 
-# The names go in the schema too, so an editor completes them.
 VesselName = Annotated[
     str,
     AfterValidator(_a_vessel),
@@ -134,7 +133,6 @@ class Object(Model):
     engine_off_min: float = Field(default=0.0, ge=0.0, description=_ENGINE_OFF)
     paint_absorptance: PaintAbsorptance = None
     wear: float = Field(default=0.0, ge=0.0, le=1.0, description=_WEAR)
-    # Limitation: LWIR keeps `paint_absorptance`, whatever the colour.
     colour: str | None = Field(
         default=None,
         description="One of the colours its asset lists in `colours`, or its own "
@@ -347,7 +345,6 @@ class Ownship(Model):
     pitch_deg: float = Field(
         default=0.0, gt=-90.0, lt=90.0, description="Positive is bow up."
     )
-    # Limitation: one sine per axis; only a hull adds the sea's irregular motion.
     roll: Swing | None = Field(default=None, description="About roll_deg.")
     pitch: Swing | None = Field(default=None, description="About pitch_deg.")
     heave: Heave | None = Field(default=None, description="About the waterline.")
@@ -379,7 +376,6 @@ class Targets(Model):
         description="First and last, clockwise from world +Y, the ownship's bow at "
         "the start. Both ends get a target."
     )
-    # Spread so aspect varies between targets.
     heading_deg: tuple[float, float] = Field(
         default=(0.0, 315.0),
         description="First and last, spread evenly, clockwise from the ownship's bow.",
@@ -415,7 +411,8 @@ class Farm(Model):
     )
     rows: int = Field(default=1, gt=0, description="How many rows.")
     columns: int = Field(default=1, gt=0, description="Turbines in a row.")
-    # Horns Rev 1: 560 m both ways, 7 rotor diameters (Vattenfall, "Horns Rev").
+    # Horns Rev (2002) stands 560 m apart both ways, 7 rotor diameters (Vattenfall,
+    # "Horns Rev").
     spacing_d: tuple[float, float] = Field(
         default=(7.0, 7.0),
         description="Along a row, then between rows, in rotor diameters.",
@@ -435,7 +432,7 @@ class Farm(Model):
     def turbine(self) -> assets.Turbine:
         """The manifest's entry for `asset`."""
         turbine = assets.manifest()[self.asset]
-        assert isinstance(turbine, assets.Turbine)  # TurbineName checked it
+        assert isinstance(turbine, assets.Turbine)
         return turbine
 
     def rpm(self, sea: "Sea") -> float:
@@ -447,7 +444,6 @@ class Farm(Model):
         """Range and bearing, row by row."""
         along_m, across_m = (d * self.turbine.rotor.diameter_m for d in self.spacing_d)
         first = self.range_m * angles.direction(self.bearing_deg, 0.0)[:2]
-        # Columns: a row's starboard and ahead, in (east, north).
         row = angles.turned(self.row_bearing_deg, 0.0)[:2, :2]
         placed = []
         for r in range(self.rows):

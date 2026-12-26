@@ -57,7 +57,6 @@ PHOTO = skies.Photo(
     attribution="a test sky",
 )
 CW, CH = 512, 256
-# Below 2 degrees the fit cannot follow a white horizon.
 ABOVE_2_DEG = slice(0, round(CH * 88 / 180))
 
 
@@ -86,11 +85,10 @@ def test_grey_on_a_clear_sky_is_cloud() -> None:
 
 def test_a_shaded_base_is_cloud_only_past_dark() -> None:
     sky = _clear_sky()
-    base = np.s_[50:54, 318:322]  # about BESIDE_DEG across
+    base = np.s_[50:54, 318:322]
     faint = np.s_[50:54, 150:154]
     sky[base] *= 0.9 * skies.DARK[1]
-    sky[faint] *= 0.95  # over DARK[0]
-    # One across the photo's seam.
+    sky[faint] *= 0.95
     sky[50:54, :2] *= 0.9 * skies.DARK[1]
     sky[50:54, -2:] *= 0.9 * skies.DARK[1]
     cloud = skies.cloud(sky, PHOTO)
@@ -102,7 +100,6 @@ def test_a_shaded_base_is_cloud_only_past_dark() -> None:
 
 def test_a_clear_sky_darker_across_the_photo_is_no_cloud() -> None:
     sky = _clear_sky()
-    # Half as bright opposite the sun, smoothly, as a clear sky's dark band is.
     bearing = np.radians(np.arange(CW) * 360.0 / CW - SUN_DEG[0])
     sky *= (0.75 + 0.25 * np.cos(bearing))[None, :, None]
     assert skies.cloud(sky, PHOTO)[ABOVE_2_DEG].max() < 0.05
@@ -110,12 +107,9 @@ def test_a_clear_sky_darker_across_the_photo_is_no_cloud() -> None:
 
 def test_a_glow_redder_than_grey_is_no_cloud_and_a_bank_in_it_is() -> None:
     sky = _clear_sky()
-    # A dusk's glow: red round the sun.
     glow = (_sky(*SUN_DEG, 30.0, 1.0)[..., 0] - 1.0)[:: H // CH, :: W // CW]
     red = np.array([1.0, 0.5, 0.35], np.float32)
     sky += glow[..., None] * (red - sky)
-    # A grey bank in it, shaded: bluer than the glow. Under a red clear sky the colour
-    # share counts only what is redder than the fit, so the bank reads by its darkness.
     bank = np.s_[112:116, 192:320]
     sky[bank] = 0.3
     cloud = skies.cloud(sky, PHOTO)
@@ -134,12 +128,9 @@ def test_an_overcast_photo_is_cloud_down_to_the_horizon() -> None:
 def test_gaps_in_a_mostly_grey_sky_leave_the_grey_cloud(offset: int) -> None:
     sky = _clear_sky()
     gaps = np.zeros(sky.shape[:2], bool)
-    # Gaps a pixel wide, on and off the fit's stride, few enough that a fit through
-    # every pixel lies near grey.
     s = skies.FIT_STRIDE
     gaps[offset::s, offset :: 20 * s] = True
     sky[~gaps] = 0.8
-    # Above 45 degrees the clear sky is blue enough for grey to read whole cloud.
     above_45 = slice(0, CH // 4)
     cloud = skies.cloud(sky, PHOTO)[above_45]
     assert cloud[~gaps[above_45]].min() > 0.95

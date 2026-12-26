@@ -55,14 +55,14 @@ COLUMNS = [
 # Nominal pitches, not a datasheet's, for a camera with no pitch set.
 PIXEL_SIZE_MM = {"eo": 0.00345, "ir": 0.012}
 _VIDEO = TypeAdapter(Video)
-# Oceanus's `proc_ptu_mode`: collision avoidance while a ptu
-# turns, else manual, as a replay reads a recording without the column. It has no 0.
+# By hand, Oceanus's `proc_ptu_mode`: 3 is collision avoidance while a ptu turns, 1 is
+# manual, as a replay reads a recording without the column.
 MANUAL_MODE, COLAV_MODE = 1, 3
-# Roll, pitch and yaw signs in FLU (ROS REP 103) against `attitude_deg`'s: pitch
-# counts nose down, yaw to port.
+# https://www.ros.org/reps/rep-0103.html: roll, pitch and yaw signs in FLU against
+# `attitude_deg`'s: pitch counts nose down, yaw to port.
 FLU_SIGNS = (1.0, -1.0, -1.0)
-# The recording's IMU pitch counts nose down, its roll and yaw as `attitude_deg`'s;
-# no change of basis gives that mix.
+# By hand: the recording's IMU pitch counts nose down, its roll and yaw as
+# `attitude_deg`'s; no change of basis gives that mix.
 IMU_PITCH_SIGN = -1.0
 
 
@@ -85,7 +85,6 @@ def _flu_deg(R_frame_body: np.ndarray) -> tuple[float, float, float]:
     roll, pitch, yaw = (
         s * a for s, a in zip(FLU_SIGNS, _attitude_deg(R_frame_body), strict=True)
     )
-    # Wrapped after the sign, so a yaw of 180 stays 180.
     return roll, pitch, wrapped_deg(yaw)
 
 
@@ -100,14 +99,10 @@ def _row(
     # NMEA 2000 attitude and heading, in radians: roll positive starboard down, pitch
     # bow up.
     bb_roll, bb_pitch, bb_yaw = np.radians(_attitude_deg(_in_world(camera, "ownship")))
-    # Rounded first, as in _attitude_deg.
     heading = round(float(bb_yaw), 6) % math.tau
     row = dict.fromkeys(COLUMNS, 0.0)
     row["proc_ptu_mode"] = MANUAL_MODE
-    # A run from before ptus has no key.
     if rig.get("ptu") is not None:
-        # The head in its base, as a ptu's encoders count: subtracting the base's yaw
-        # undoes Rig.pose's exactly, and the tilt is `pitch_deg` + tilt from level.
         T_ownship_head = np.linalg.inv(_in_world(camera, "ownship")) @ _in_world(
             camera, "head"
         )
@@ -116,16 +111,13 @@ def _row(
         row["tilt"] = FLU_SIGNS[1] * tilt
         if scan_deg_s is not None:
             row["proc_ptu_mode"] = COLAV_MODE
-            # Revolutions per second, as the worker's setting.
             row["proc_colav_speed"] = scan_deg_s / 360.0
     row |= {
         "counter": counter,
-        # The recording's IMU, in degrees.
         "roll": roll,
         "pitch": IMU_PITCH_SIGN * pitch,
         "yaw": yaw,
         "heading": heading,
-        # The bow's heading: the run records no track, and sog is 0.
         "cog": heading,
         "temp": scenario["sky"]["t_air_k"] - 273.15,
         "wind_speed": scenario["sea"]["wind_speed_mps"],
@@ -137,7 +129,6 @@ def _row(
         "bb_pitch": float(bb_pitch),
         "bb_yaw": float(bb_yaw),
     }
-    # + 0.0 turns the -0.0 that rounding leaves of noise into 0.0.
     return {
         k: v if isinstance(v, int) else f"{round(v, 6) + 0.0:.6f}"
         for k, v in row.items()
@@ -149,15 +140,16 @@ def _unit(value: Any, unit: str) -> dict[str, Any]:
 
 
 def _sensor(camera: CameraCalibration) -> dict[str, Any]:
+    """A camera's entry. Its type is never a hardware model's name: a live pipeline
+    picks its driver by it.
+    """
     T_head_camera = np.array(camera.extrinsics["head"])
-    # The camera's OpenCV axes as a body's: right, ahead, up.
     rpy = zip(
         ("roll", "pitch", "yaw"), _flu_deg(T_head_camera[:3, :3] @ TO_CV), strict=True
     )
     (fx, _, cx), (_, fy, cy), _ = camera.K
     pixel_mm = camera.pitch_um / 1000 if camera.pitch_um else PIXEL_SIZE_MM[camera.band]
     return {
-        # Never a hardware model's name: a live pipeline picks its driver by it.
         "camera_type": f"Blender {camera.band.upper()}",
         "position": _unit([float(v) * 1000.0 for v in T_head_camera[:3, 3]], "mm"),
         "focal_length": _unit(fx * pixel_mm, "mm"),
@@ -240,17 +232,14 @@ def _parameters(
         video = _VIDEO.validate_python(settings[name])
         transform = None
         if isinstance(video, Crop):
-            # The recorder's order.
             sides = [video.left_px, video.right_px, video.top_px, video.bottom_px]
             transform = {"pixel_sacrifice": sides}
         if isinstance(video, Undistortion):
             fov = {"value": [video.hfov_deg, video.vfov_deg], "unit": "degrees"}
             transform = {"downscale": video.downscale, "out-fov": fov}
         names = sources(video)
-        # One camera takes its video's name; a stitch's keep their own.
         devices = [name] if len(names) == 1 else names
         cameras = [values(raw[c]) for c in names]
-        # The recorder gives a video its camera's lens and pixel, not its own.
         lens = {k: cameras[0][k] for k in ("focal_length", "pixel_size")}
         entries.append(
             {"name": name}
@@ -330,12 +319,13 @@ def _write_settings(
 def export(run: Path) -> list[Path]:
     """One recording folder per rig, under `run/recordings/<rig>/`, named for its
     model.
+
+    Read, not validated: a dump carries every default, and a validator that rejects a
+    field set alongside another rejects the dump.
     """
     truth = labels.Labels.model_validate_json((run / labels.FILENAME).read_text())
     if "scenario" not in truth.info or "date_created" not in truth.info:
         raise ValueError(f"{run / labels.FILENAME}: no scenario or date in its info")
-    # Read, not validated: a dump carries every default, and a validator that rejects
-    # a field set alongside another rejects the dump.
     scenario = truth.info["scenario"]
     turn = (
         None if scenario.get("turn") is None else Turn.model_validate(scenario["turn"])
@@ -355,7 +345,6 @@ def export(run: Path) -> list[Path]:
     for camera in calibration.raw:
         raw.setdefault(camera.rig, {}).setdefault(_short(camera), camera)
 
-    # Checked before anything is written, so a bad run leaves no half folder.
     if unnamed := sorted(rig for rig, model in models.items() if model is None):
         raise ValueError(
             f"rigs {unnamed} have no model, whose format a recording takes"
@@ -370,15 +359,13 @@ def export(run: Path) -> list[Path]:
     written = []
     for rig, cameras in frames.items():
         model = models[rig]
-        assert model is not None  # refused above
+        assert model is not None
         into = run / "recordings" / rig / f"{model}_recordings_{ts}"
         _empty(into / "POWER_Const")
         for name, shots in cameras.items():
             shots.sort(key=lambda shot: time_s[shot.image])
             short = _short(shots[0])
             video = into / f"{model}_{short}_record_{ts}.mp4"
-            # A hard link keeps the render's own layout valid without a copy; a
-            # filesystem without them gets the copy.
             try:
                 os.link(run / f"{name}.mp4", video)
             except OSError:

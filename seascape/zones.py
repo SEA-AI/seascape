@@ -42,15 +42,15 @@ TILE = (400, 300)
 COLUMNS = 4
 CAPTION_H = 22
 TITLE_H = 48
-# Workbench draws in half floats. A software rasteriser's rounding read 1023 back as
-# 1022; base-256 digits sit where a half float steps by 1/8, clear of it.
+# Judgement: Workbench draws in half floats. A software rasteriser's rounding read 1023
+# back as 1022; base-256 digits sit where a half float steps by 1/8, clear of it.
 DIGIT = 256
-# The pixels of the full view a part needs for a mark on an overview, and an island
-# for a sheet of its own.
+# Judgement: the pixels of the full view a part needs for a mark on an overview, and an
+# island for a sheet of its own.
 MIN_MARK_PX = 1500
-# A part covering less of a tile than this is marked beside itself.
+# Judgement: a part covering less of a tile than this is marked beside itself.
 SMALL_TILE_PX = 2000
-# The UV texels an island needs for a mark on the atlas.
+# Judgement: the UV texels an island needs for a mark on the atlas.
 MIN_ATLAS_PX = 150
 ATLAS_PX = 1024
 
@@ -113,9 +113,9 @@ class View:
     """One view's renders."""
 
     name: str
-    part: np.ndarray  # (h, w) the painted value, -1 where nothing is
-    grey: np.ndarray  # (h, w) studio-lit shape, 0 to 1
-    textured: np.ndarray  # (h, w, 3) uint8
+    part: np.ndarray
+    grey: np.ndarray
+    textured: np.ndarray
 
 
 def _views(found: Parts, per_face: list[np.ndarray]) -> list[View]:
@@ -255,7 +255,6 @@ def part_sheet(
         x, y = x * scale, y * scale
         draw = ImageDraw.Draw(tile)
         if mask.sum() * scale**2 < SMALL_TILE_PX:
-            # A mark on a small part would hide it: beside it, on a leader.
             beside = (x, y - 40) if y > 60 else (x, y + 40)
             draw.line([(x, y), beside], fill=HIGHLIGHT, width=2)
             x, y = beside
@@ -313,7 +312,6 @@ def _legend(colours: np.ndarray, labels: list[str], names: list[str]) -> Image.I
     return image
 
 
-# By image name, for one `sheets` run: Base Color, Alpha and Metallic share atlases.
 _texel_cache: dict[str, np.ndarray] = {}
 
 
@@ -343,14 +341,16 @@ def _uv_triangles(obj: bpy.types.Object) -> tuple[np.ndarray, np.ndarray]:
 def _raster(
     shape: tuple[int, int], triangles: list[tuple[int, np.ndarray]]
 ) -> np.ndarray:
-    """Which part covers each texel, -1 for none; a later part paints over."""
+    """Which part covers each texel, -1 for none; a later part paints over.
+
+    Outlines are drawn too: fillPoly can leave unfilled the edge two triangles share,
+    and a sliver that covers no texel centre.
+    """
     h, w = shape
     code = np.zeros((h, w, 3), dtype=np.uint8)
     for value, uv in triangles:
         if len(uv) == 0:
             continue
-        # A tiled material's UVs run past 1: each triangle moves to the tile its
-        # centre is in.
         tile = uv - np.floor(uv.mean(axis=-2, keepdims=True))
         points = np.stack([tile[..., 0] * w, (1 - tile[..., 1]) * h], axis=-1)
         v = value + 1
@@ -358,8 +358,6 @@ def _raster(
         polygons = [corners[k] for k in range(len(corners))]
         colour = (float(v & 255), float((v >> 8) & 255), float((v >> 16) & 255))
         cv2.fillPoly(code, polygons, colour)
-        # fillPoly can leave unfilled the edge two triangles share, and a sliver that
-        # covers no texel centre.
         cv2.polylines(code, polygons, isClosed=True, color=colour)
     c = code.astype(np.int64)
     return c[..., 0] + (c[..., 1] << 8) + (c[..., 2] << 16) - 1
@@ -404,7 +402,6 @@ def _input(
     picked = texels[covered]
     out: dict[str, Any] = {"texture": image.name, "texels": int(covered.sum())}
     if socket == "Base Color":
-        # Texels as stored: an sRGB image's are already display values.
         mean = picked[:, :3].mean(axis=0)
         is_linear = image.colorspace_settings.name not in {"sRGB", "sRGB EOTF"}
         out["colour"] = _hex(srgb_encode(mean) if is_linear else mean)
@@ -414,14 +411,16 @@ def _input(
 
 
 def _heights(found: Parts, per_face: list[np.ndarray], n: int) -> np.ndarray:
-    """Each part's lowest and highest point above the waterline, (n, 2)."""
+    """Each part's lowest and highest point above the waterline, (n, 2).
+
+    Posed: a skinned mesh's own vertices are its rest pose. A pose moves vertices and
+    keeps the faces.
+    """
     low = np.full(n, np.inf)
     high = np.full(n, -np.inf)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     for obj, value in zip(found.objects, per_face, strict=True):
         mesh = obj.data
-        # Posed: a skinned mesh's own vertices are its rest pose. A pose moves
-        # vertices and keeps the faces, so the loops below still index them.
         evaluated = obj.evaluated_get(depsgraph)
         posed = evaluated.to_mesh()
         co = faces.floats(posed.vertices, "co", 3 * len(posed.vertices)).reshape(-1, 3)
@@ -506,10 +505,9 @@ def _island_records(
         rgb = _texels(source)[..., :3]
         if source.colorspace_settings.name not in {"sRGB", "sRGB EOTF"}:
             rgb = srgb_encode(rgb)
-        # Each island's triangles, in island order: a later one paints over.
         mine = (island_material == name)[all_island]
         uv, island = all_uv[mine], all_island[mine]
-        if not len(island):  # a slot no face uses
+        if not len(island):
             continue
         order = np.argsort(island, kind="stable")
         uv, island = uv[order], island[order]
@@ -518,8 +516,6 @@ def _island_records(
             rgb.shape[:2],
             list(zip(ids.tolist(), np.split(uv, starts[1:]), strict=True)),
         )
-        # Sampled at triangle centres, not from the raster: where islands share
-        # texels, the raster gives them all to the last.
         h, w = rgb.shape[:2]
         centre = uv.mean(axis=1) % 1.0
         x = np.minimum((centre[:, 0] * w).astype(np.int64), w - 1)
@@ -533,7 +529,6 @@ def _island_records(
             colour[j] = _hex(sums[j] / counts[j])
         texels = np.bincount(cover.ravel() + 1, minlength=n + 1)[1:]
         atlases[source.name] = _atlas(rgb, cover, texels)
-    # A rule's inputs, so one can be written from islands.json.
     channels = {k: faces.island_means(found, s) for k, s in faces.CHANNELS.items()}
     records = [
         {
@@ -610,7 +605,6 @@ def sheets(
         own = np.array(
             [material in {None, i.material} for i in found.islands] + [False]
         )
-        # Another material's islands are one grey part, unmarked.
         per_face = [np.where(own[i], i, n) for i in found.face_island]
         labels = [str(i.id) if own[i.id] else "" for i in found.islands] + [""]
         names = [f"{i.object} / {i.material}" for i in found.islands]
@@ -687,13 +681,13 @@ def _safe(text: str) -> str:
 def _summary(record: dict[str, Any]) -> str:
     low, high = record["height_m"]
     base = record.get("base_colour", {}).get("colour") or record.get("colour", "")
-    alpha = record.get("alpha", 1.0)  # an island's mean, or a slot's stats
+    alpha = record.get("alpha", 1.0)
     a = alpha if isinstance(alpha, float) else alpha.get("value", alpha.get("mean"))
     span = f"{low:.1f} to {high:.1f} m"
     return f"{record['triangles']:,} tris, {span}, colour {base}, alpha {a}"
 
 
-# High, so misplaced wear is plain. Judgement.
+# Judgement: high, so misplaced wear is plain.
 SHOWN_WEAR = 0.8
 
 
@@ -712,13 +706,11 @@ def _worn_tiles(found: Parts, weathered: bool) -> list[tuple[Image.Image, str]]:
     sc.render.engine = "CYCLES"
     # Judgement: past 128 a sail's grain barely falls, and the time per view doubles.
     sc.cycles.samples = 128
-    sc.cycles.use_denoising = False  # it smooths the streaks a person judges
+    sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y = TILE
     sc.render.film_transparent = True
     world = bpy.data.worlds.new("zones")
     world.use_nodes = True
-    # A white sky lights every side alike, so a stain reads as itself, not a shadow,
-    # and a matte pixel shows its albedo, not the textured rows' studio shading.
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (1, 1, 1, 1)
     sc.world = world
     settings = sc.render.image_settings

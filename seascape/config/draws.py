@@ -50,7 +50,6 @@ class LogUniform(Model):
 
     def draw(self, rng: np.random.Generator) -> float:
         """One value, from `rng`."""
-        # exp(log(x)) can land an ulp below x.
         return float(
             np.clip(np.exp(rng.uniform(*np.log(self.log_uniform))), *self.log_uniform)
         )

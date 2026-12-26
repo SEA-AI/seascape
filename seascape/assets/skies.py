@@ -109,18 +109,14 @@ class Photo(File):
     """One sky, and its sun as the image holds it: a bearing clockwise from +Y as
     Cycles maps the image unrotated, and an elevation and the disc's `Sun.floor` only
     where a disc shows.
-
-    Attributes:
-        diffuse_irradiance: Measured by the function of that name where no disc shows: a
-            hidden sun's beam is scaled from it.
-        cover_oktas: By eye, above the horizon; `cloud` reads a thin or uniform deck as
-            clear.
     """
 
     sun_bearing_deg: float = Field(ge=0.0, lt=360.0)
     sun_elevation_deg: float | None = Field(default=None, gt=-90.0, le=90.0)
     sun_floor: float | None = Field(default=None, gt=0.0)
     diffuse_irradiance: float | None = Field(default=None, gt=0.0)
+    # Judgement: by eye, in oktas above the horizon; `cloud` reads a thin or uniform
+    # deck as clear.
     cover_oktas: int = Field(ge=0, le=OVERCAST_OKTAS)
     # The genus over most of the sky, by eye (WMO Cloud Atlas); high cloud is cirrus.
     cloud_genus: lwir.CloudGenus
@@ -199,10 +195,7 @@ def _elevation_deg(rows: np.ndarray, h: int) -> np.ndarray:
 
 
 def _glow_deg(lum: np.ndarray) -> float:
-    """The bearing of the brightest patch, a few degrees wide, above the horizon.
-
-    The blur wraps across the seam in bearing and stops at the zenith and the horizon.
-    """
+    """The bearing of the brightest patch, a few degrees wide, above the horizon."""
     rows, cols = GLOW_CELLS
     h, w = lum.shape[0] // rows * rows, lum.shape[1] // cols * cols
     cells = lum[:h, :w].reshape(rows, h // rows, cols, w // cols).mean(axis=(1, 3))
@@ -216,14 +209,11 @@ def _glow_deg(lum: np.ndarray) -> float:
 
 
 def sun(radiance: np.ndarray) -> Sun:
-    """The sun in `radiance`, (h, w, 3), an equirectangular image top row first: its
-    disc's centre, weighted by radiance and by each pixel's solid angle, cos(elevation).
-    """
+    """`radiance`, (h, w, 3), an equirectangular image top row first."""
     lum = radiance @ LUMINANCE
     h, w = lum.shape
     glow = _glow_deg(lum)
     row, col = np.unravel_index(np.argmax(lum), lum.shape)
-    # Judgement: h // 30 rows, 6 degrees, either side of the peak hold the ring.
     band = slice(max(row - h // 30, 0), min(row + h // 30 + 1, h))
     rows = np.arange(h)[band]
     bearings = _bearing_deg((np.arange(w) + 0.5) / w)
@@ -253,13 +243,14 @@ def sun(radiance: np.ndarray) -> Sun:
 
 def diffuse_irradiance(radiance: np.ndarray) -> float:
     """Irradiance on a horizontal surface from the sky above the horizon, in the image's
-    own units. An equirectangular pixel spans dω = cos(elevation) (π / h) (2π / w).
+    own units.
 
     Args:
         radiance: Equirectangular sky, (h, w, 3), top row first.
     """
     h, w = radiance.shape[:2]
     elevation = np.radians(_elevation_deg(np.arange(h // 2), h))
+    # By hand: an equirectangular pixel spans dω = cos(elevation) (π / h) (2π / w).
     weight = np.sin(elevation) * np.cos(elevation) * (2.0 * math.pi**2 / (h * w))
     return float(weight @ (radiance[: h // 2] @ LUMINANCE).sum(axis=1))
 
@@ -316,9 +307,6 @@ def _envelope(
     anywhere in a square holds it there. A square's noise pushes the fit out by the top
     of its spread, which the share reads as a trace of cloud on clear sky.
 
-    The first refit keeps what lies past the fit, so a few gaps in a mostly grey sky
-    pull it off grey before CLEAR_BAND can take the grey for clear.
-
     Args:
         away: Each pixel's blueness times `side`; -inf where it cannot be clear sky.
         side: 1 where the clear sky is bluer than grey, -1 where redder.
@@ -349,8 +337,6 @@ def cloud(radiance: np.ndarray, photo: Photo) -> np.ndarray:
 
     A pixel as blue as the clear sky but darker than the clear sky beside it is a
     shaded cloud base, lit by the blue sky: DARK ramps it in, added to the colour's.
-    A dusk's glow is redder than grey and cloud greys it toward blue, so there the clear
-    sky is each square's reddest pixel.
 
     Limitation: a cloud as white as the circumsolar sky beside it reads clear, a disc's
     aureole takes the cloud round it, a glow reads red only where the first fit lies
@@ -398,9 +384,6 @@ def cloud(radiance: np.ndarray, photo: Photo) -> np.ndarray:
 def _darkness(radiance: np.ndarray, share: np.ndarray) -> np.ndarray:
     """How much darker each pixel is than the clear sky beside it, 0 to 1 over DARK.
 
-    Shaded cloud read clear by colour leaves the clear set until none is DARK[0] darker
-    than the rest beside it.
-
     Args:
         radiance: The sky above the horizon, (h, w, 3), top row first.
         share: Cloud share by colour; what lies under CLEAR_SHARE is the clear sky
@@ -428,8 +411,8 @@ def _darkness(radiance: np.ndarray, share: np.ndarray) -> np.ndarray:
 def _beside(weight: np.ndarray, value: np.ndarray, sigma_px: float) -> np.ndarray:
     """`value` averaged round each pixel over `weight`, a Gaussian of `sigma_px`.
 
-    Averages cells a whole number of pixels wide, the only factor OpenCV's area resize
-    is fast by; the margin that pads the image to whole cells weighs nothing.
+    OpenCV's area resize is fast only by a whole factor; the margin padded to one weighs
+    nothing.
     """
     h, w = weight.shape
     f = max(1, int(sigma_px / CELLS_PER_SIGMA))
@@ -447,13 +430,11 @@ def _pull_push(weight: np.ndarray, value: np.ndarray, sigma: float) -> np.ndarra
     """Normalized convolution (Knutsson & Westin, "Normalized and differential
     convolution", CVPR 1993) at doubling scales, each finer one trusted as far as it
     holds a weight of one cell, the rest pushed from the coarser (Gortler et al.,
-    "The Lumigraph", SIGGRAPH 1996). The scales double until a sigma spans the strip's
-    circumference. A unit-sum Gaussian's weight times 2 pi sigma^2 is a weight in cells.
+    "The Lumigraph", SIGGRAPH 1996).
     """
     h, w = weight.shape
     levels = max(0, math.ceil(math.log2(w / (2.0 * math.pi * sigma)))) + 1
     mean = value
-    coarsest = levels - 1
     for k in reversed(range(levels)):
         size = (max(1, math.ceil(w / 2**k)), max(1, math.ceil(h / 2**k)))
         cells = cv2.resize(weight, size, interpolation=cv2.INTER_AREA)
@@ -461,7 +442,7 @@ def _pull_push(weight: np.ndarray, value: np.ndarray, sigma: float) -> np.ndarra
         total = _wrapped_blur(cells, sigma)
         level = _wrapped_blur(sums, sigma) / np.maximum(total, 1e-12)
         level = cv2.resize(level, (w, h), interpolation=cv2.INTER_LINEAR)
-        if k == coarsest:
+        if k == levels - 1:
             mean = level
             continue
         trust = np.minimum(1.0, total * 2.0 * math.pi * sigma**2)
@@ -472,8 +453,7 @@ def _pull_push(weight: np.ndarray, value: np.ndarray, sigma: float) -> np.ndarra
 
 def _wrapped_blur(a: np.ndarray, sigma: float) -> np.ndarray:
     """Gaussian blur of an equirectangular strip, wrapped in bearing."""
-    opencv_float_kernel_sigmas = 4.0
-    pad = min(math.ceil(opencv_float_kernel_sigmas * sigma), a.shape[1])
+    pad = min(math.ceil(4.0 * sigma), a.shape[1])
     wrapped = cv2.copyMakeBorder(a, 0, 0, pad, pad, cv2.BORDER_WRAP)
     return cv2.GaussianBlur(wrapped, (0, 0), sigma)[:, pad:-pad]
 

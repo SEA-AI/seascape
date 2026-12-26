@@ -3,9 +3,6 @@ every video sees a buoy of each ring it serves whole, and the container whole at
 ends: `check.py SCENARIO [OVERRIDE ...]`, each override a `--set` line. When the
 scenario stores another course than `seascape.buoyage` computes, or a check fails, it
 prints the course for the rig and exits 1.
-
-The preview keeps the cameras' full size, so a buoy stands `buoyage.BUOY_PX` tall. It
-replaces the last check's, as `render` refuses a folder that is not empty.
 """
 
 import shutil

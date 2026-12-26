@@ -67,7 +67,7 @@ def test_a_scenario_mistake_is_an_error_on_stderr_and_exit_1(run: Run) -> None:
 
 
 def test_schema_and_a_scenario_mistake_never_load_blender() -> None:
-    # A fresh interpreter: this one has bpy loaded already.
+    """In a fresh interpreter: this one has bpy loaded already."""
     code = f"""
 import sys
 from click.testing import CliRunner
@@ -149,7 +149,6 @@ def test_build_prints_only_what_it_wrote(run: Run, tmp_path: Path) -> None:
     assert blend.exists()
     assert built.stdout.splitlines() == [f"{blend}: eo, 2 cameras (eo, ir) at 12.0 m"]
 
-    # The foam's frames sit beside the .blend, which reopened finds them.
     bpy.ops.wm.open_mainfile(filepath=str(blend))
     sequences = [i for i in bpy.data.images if i.source == "SEQUENCE"]
     assert sequences
@@ -207,7 +206,6 @@ def test_variants_skip_a_seed_whose_hulls_meet_and_merge_the_rest(
 
 
 THREE = [x for line in TINY for x in ("--set", line)]
-# Three yachts on two bearings: two always share one.
 THREE += ["--set", f"objects = [{YACHT}, {YACHT}, {YACHT}]"]
 
 
@@ -313,7 +311,6 @@ def test_rig_view_writes_one_image(run: Run, tmp_path: Path) -> None:
     drawn_px = Image.open(out).size
     assert drawn_px[0] == len(rigview.VIEWS) * rigview.TILE[0]
     built = load(scenario)
-    # One rig, its two lines of numbers and a line per camera.
     (rig,) = built.rigs
     lines: list[rigview.Line] = [("x", brand.WHITE)] * (2 + len(built.mounts))
     assert (
@@ -326,7 +323,10 @@ def test_rig_view_writes_one_image(run: Run, tmp_path: Path) -> None:
 
 @pytest.mark.render
 def test_a_shader_cycles_draws_black_fails_the_command(tmp_path: Path) -> None:
-    """Nested Mix Shaders each hold their factor on the SVM stack, past its end."""
+    """Nested Mix Shaders each hold their factor on the SVM stack, past its end.
+
+    The factor is no constant, or Cycles folds the Mix away.
+    """
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -344,7 +344,6 @@ def test_a_shader_cycles_draws_black_fails_the_command(tmp_path: Path) -> None:
     )
     surface = tree.nodes.new("ShaderNodeBsdfDiffuse").outputs["BSDF"]
     for i in range(300):
-        # Not a constant, or Cycles folds the Mix away.
         factor = tree.nodes.new("ShaderNodeMath")
         factor.operation = "MULTIPLY"
         tree.links.new(x.outputs["X"], factor.inputs[0])
@@ -543,7 +542,6 @@ def test_the_bands_end_as_one_render_of_the_scene(
         "labels.json",
     ]
     assert (tmp_path / cli.SCENARIO).read_text() == "the whole scene's\n"
-    # Each band renders the scene the parent pinned, never the source's files.
     assert scenarios == {tmp_path / cli.SCENARIO}
     truth = labels.Labels.read(tmp_path)
     assert truth.info["scenario"] == built.model_dump(mode="json")
@@ -582,7 +580,6 @@ def test_the_bands_log_their_progress_to_the_run(
 
     cli._render_apart(built, tmp_path, run)
 
-    # A tick logs only a band's new frames, then the rest once the bands end.
     eo = sum(m.camera.band == "eo" for m in built.mounts)
     assert done == [eo, len(built.mounts), built.images]
 
@@ -698,7 +695,6 @@ def test_a_bar_off_a_terminal_redraws_only_at_its_ends_within_half_a_minute(
 ) -> None:
     with cli._progress(5, "Rendering") as bar:
         for _ in range(5):
-            # Past a terminal's redraw interval.
             time.sleep(0.15)
             bar.update(1)
 
@@ -713,7 +709,7 @@ def test_a_render_s_pace_is_logged_before_its_bar_redraws() -> None:
     run = cast("logger.Run", SimpleNamespace(progress=lambda **v: logged.append(v)))
 
     with cli._progress(4, "Rendering") as bar:
-        bar._time = lambda: bar.start_t + 10.0  # 10 s since the bar began
+        bar._time = lambda: bar.start_t + 10.0
         cli._advance(bar, run, 2)
 
     assert logged == [{"done": 2, "s_per_image": 5.0, "eta_s": 10.0}]

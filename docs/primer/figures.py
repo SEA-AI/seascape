@@ -65,7 +65,6 @@ FIGURES: dict[str, tuple[list[str], list[tuple[str, list[str]]]]] = {
         ],
     ),
     "wear": (
-        # Judgement: beam-on and close, the sun behind the camera on the side it sees.
         [
             "rigs.bow.cameras.eo.hfov_deg = 22.0",
             "rigs.bow.cameras.ir.hfov_deg = 22.0",
@@ -86,8 +85,6 @@ FIGURES: dict[str, tuple[list[str], list[tuple[str, list[str]]]]] = {
         [(f"visibility {v} km", [f"sky.visibility_km = {v}.0"]) for v in (42, 10, 3)],
     ),
     "horizon": (
-        # Judgement: clear air and a mast-top camera, so the sea hides most of the far
-        # hull. Tilted down a touch, so the ships stand over a strip of sea.
         [
             TELE,
             f"rigs.bow.height_m = {EYE_M}",

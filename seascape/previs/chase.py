@@ -70,7 +70,6 @@ class Chase(Lens):
 
     @override
     def follow(self, scene: Scene, t_s: float) -> float:
-        """Behind the ownship; the labels turn with the view, to stay in its field."""
         at = scene.path(t_s)
         look = scene.look_rad(t_s)
         self.camera.matrix_world = pose(scene.length_m, at.east_m, at.north_m, look)

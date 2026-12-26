@@ -33,13 +33,13 @@ def main(out: Path) -> None:
     photos = skies.library()
     font = brand.font(14)
     cells = []
-    highest_sun_first = sorted(
+    order = sorted(
         photos.items(),
         key=lambda p: (
             90.0 if p[1].sun_elevation_deg is None else -p[1].sun_elevation_deg
         ),
     )
-    for name, photo in highest_sun_first:
+    for name, photo in order:
         cell = ImageOps.expand(
             tile(name, photo), border=(0, LABEL_PX, 0, 0), fill="black"
         )

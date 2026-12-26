@@ -111,7 +111,6 @@ class Sea(Model):
         description="Chlorophyll in the water. Sets its colour, from clear blue to a "
         "green bloom.",
     )
-    # Opt-in: surfactants come from the water.
     slick_cover: float = Field(
         default=0.0,
         ge=0.0,
@@ -119,9 +118,8 @@ class Sea(Model):
         description="Fraction of the sea under slicks, gathered in windrows. None in "
         "calm air, where slick and clean water are one.",
     )
-    # The atmosphere bends a ray down, so the sea curves at R / (1 - k). 0.13 is the
-    # standard survey value for average air (0.13-0.16 usual). At k = 1 the effective
-    # radius is infinite.
+    # Judgement: the sea curves at R / (1 - k), and 0.13 is the usual survey value for
+    # average air (0.13-0.16).
     refraction_k: float = Field(
         default=0.13,
         ge=0.0,
@@ -170,11 +168,10 @@ class Sky(Model):
         default=0.0,
         description="Clockwise from world +Y: the ownship's bow at the start.",
     )
-    # Steady state, where absorbed sun balances convection and re-radiation:
-    #   dT = a E / (h + 4 eps sigma T^3)
-    # a = 0.30 for light marine paint, E = 1000 W m^-2 for a clear sky, and
-    # h = 10.45 - v + 10 sqrt(v) = 30 W m^-2 K^-1 at 7 m/s. Weakly held: a dark hull
-    # absorbs three times what a light one does.
+    # By hand: dT = a E / (h + 4 eps sigma T^3) in steady state, with a = 0.30 for light
+    # marine paint, E = 1000 W m^-2 for a clear sky, and h = 10.45 - v + 10 sqrt(v) = 30
+    # W m^-2 K^-1 at 7 m/s. Weakly held: a dark hull absorbs three times what a light
+    # one does.
     solar_gain_k: float = Field(
         default=8.5,
         ge=0.0,
@@ -244,7 +241,6 @@ class Sky(Model):
     @model_validator(mode="before")
     @classmethod
     def _sky_follows_the_photo(cls, data: Any) -> Any:
-        # Anything but a name is left for the field's own validation to refuse.
         if not isinstance(data, dict) or not isinstance(data.get("hdri"), str):
             return data
         photos = skies.library()
@@ -253,8 +249,6 @@ class Sky(Model):
         photo = photos[data["hdri"]]
         elevation = photo.sun_elevation_deg
         if data.get("sun_diffuse_fraction") is None:
-            # Warned, not refused: `extends` and `--set` cannot remove a key. A dumped
-            # scenario holds the photo's own values and is not warned about.
             if data.get("sun_elevation_deg", elevation) != elevation:
                 warnings.warn(
                     "the hdri sets the sky; sun_elevation_deg is ignored",
@@ -269,7 +263,6 @@ class Sky(Model):
         if (base := lwir.CLOUD_BASE_M.get(photo.cloud_genus)) is not None:
             data.setdefault("cloud_base_m", base)
         if elevation is None:
-            # No disc, no direct beam: nothing warms a sunlit side over a shaded one.
             data.setdefault("solar_gain_k", 0.0)
         return data
 

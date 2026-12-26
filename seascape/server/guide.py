@@ -1,6 +1,5 @@
 """What the server tells a client about a user who has never seen a scenario file."""
 
-# A wish and the `render` overrides that grant it. Examples, not physics.
 WISHES: dict[str, list[str]] = {
     "a backlit ship": ["sky.sun_bearing_deg = 0"],
     "a rougher sea": ["sea.wind_speed_mps = 14"],

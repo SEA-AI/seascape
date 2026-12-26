@@ -44,8 +44,6 @@ from seascape.physics.waves import (
 # Quan & Fry 1995 at 550 nm, salinity 35, 15 C.
 SEAWATER_IOR = 1.341
 
-# The Sky Texture's default sun_size, a diameter. A facet tilted by d turns the
-# reflection by 2 d, so the sun spans half its radius in slope.
 SUN_SLOPE_RADIUS = math.radians(0.545) / 4
 
 # A judgement: the span of d^2 / v over which the glitter's tilt fades out, d the tilt
@@ -88,13 +86,11 @@ def _glinting(
             )
     _, _, up = separate(tree, toward.outputs["Vector"])
     risen = scalar(tree, "GREATER_THAN", up, 0.0, name="glint_risen")
-    # Incoming points at the camera: the mirroring facet faces the half-way vector.
     mirror = vector(
         tree,
         "NORMALIZE",
         vector(tree, "ADD", geometry.outputs["Incoming"], toward.outputs["Vector"]),
     )
-    # 2 (1 - cos d) = d^2 - d^4 / 12.
     off_sq = (1.0 - Num(tree, vector(tree, "DOT_PRODUCT", normal, mirror))) * 2.0
     fade = node(
         tree,
@@ -162,11 +158,9 @@ def _glitter(
         1 / math.sqrt(cell_m2),
         name="glitter_cells",
     )
-    # Each cell twinkles at its own phase, or the whole sea would flip at once.
     log_u, angle_u = _redraw(
         tree, vector(tree, "FLOOR", scaled), time_s, twinkle_hz(wind), "glitter_draw"
     )
-    # Box-Muller: a radius from one uniform, an angle from the other.
     sigma = (carried * 0.5).op("SQRT")
     radius = (log_u * -2.0).op("SQRT") * sigma
     angle = angle_u * (2 * math.pi)
@@ -198,8 +192,6 @@ def _lobe(
     roughness = (along * across).op("POWER", 0.125).op("MINIMUM", 1.0)
     roughness.socket.node.name = "sea_roughness"
     aspect = (across / along).op("SQRT")
-    # Cycles' alpha_y / alpha_x = 1 - 0.9 a (kernel/svm/closure.h), so
-    # a = (1 - aspect) / 0.9.
     return roughness.socket, ((1.0 - aspect) * (1 / 0.9)).socket
 
 
@@ -251,12 +243,10 @@ def _daylight(
     )
     fresnel = node(tree, "ShaderNodeFresnel", {"IOR": SEAWATER_IOR, "Normal": normal})
     through = 1.0 - Num(tree, fresnel.outputs["Fac"])
-    # A whitecap's bubbles brighten the water under all its foam, as a wake's do.
     bubbles = Num(tree, whitecaps.bubbles) * BUBBLE_GAIN
     if wake is not None:
         bubbles = bubbles.op("MAXIMUM", wake.bubbles)
     through = through * (bubbles + 1.0)
-    # Dimmed by Fresnel's 1 - F toward the viewer only.
     color = body_color(sea.chlorophyll_mg_m3, SEAWATER_IOR)
     body = node(
         tree,
@@ -278,7 +268,6 @@ def _daylight(
     )
     if whitecaps.albedo is not None:
         link(whitecaps.albedo, foam.inputs["Color"])
-        # Foam is lumpy: its own normal, bumped by its density over the water's.
         bump = node(
             tree,
             "ShaderNodeBump",
@@ -292,9 +281,6 @@ def _daylight(
         link(bump.outputs["Normal"], foam.inputs["Normal"])
     cover = whitecaps.foam
     if wake is not None:
-        # Wake and whitecap foam are one Diffuse, mixed at 1 - (1 - a)(1 - b): a second
-        # Diffuse and Mix overflow Cycles' SVM stack. Mix clamps its factor to 1, the
-        # product does not, so `cover` is clamped here.
         unfoamed = (1.0 - Num(tree, cover).op("MINIMUM", 1.0)) * (
             1.0 - Num(tree, wake.foam)
         )

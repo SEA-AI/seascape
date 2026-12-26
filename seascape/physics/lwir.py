@@ -74,8 +74,6 @@ MOR_PER_VIS = math.log(20) / math.log(50)
 # WMO's fog: a visibility under 1 km (WMO No. 8, 2018).
 FOG_KM = 1.0
 
-# LOWTRAN 7's IHAZE 4 and 1: the sea's salt droplets, or finer dust and soluble
-# particles off the land.
 type Haze = Literal["maritime", "rural"]
 HAZE: Haze = "maritime"
 
@@ -84,10 +82,10 @@ HAZE: Haze = "maritime"
 # tables and the curves integrate one band.
 BAND_M = (8.0e-6, 14.0e-6)
 
-# SI defining constants, exact since the 2019 redefinition.
-PLANCK_H = 6.62607015e-34  # J s
-LIGHT_C = 2.99792458e8  # m s^-1
-BOLTZMANN_K = 1.380649e-23  # J K^-1
+# SI defining constants in SI units (BIPM, SI Brochure 2019).
+PLANCK_H = 6.62607015e-34
+LIGHT_C = 2.99792458e8
+BOLTZMANN_K = 1.380649e-23
 
 
 def _checked_kelvin(t_k: float) -> float:
@@ -141,7 +139,7 @@ def optical_constants(
         np.array([np.interp(t, temperatures, col) for col in plane.T]) for plane in nk
     )
 
-    lam = 1e-2 / grid  # cm^-1 -> m
+    lam = 1e-2 / grid
     order = np.argsort(lam)
     lam, n, k = lam[order], n[order], k[order]
     inside = (lam >= BAND_M[0]) & (lam <= BAND_M[1])
@@ -182,10 +180,9 @@ def fresnel_emissivity(
     return 1.0 - 0.5 * (np.abs(r_s) ** 2 + np.abs(r_p) ** 2)
 
 
-# Numerics: incidence angles across 0 to 90 degrees, which the lookup curves
-# interpolate between.
+# Judgement: a degree apart, which the lookup curves interpolate between.
 CURVE_ANGLES = 91
-# Judgement; a square, as `_facets` lays it on a grid.
+# Judgement: a square number, as `_facets` lays it on a grid.
 FACET_SAMPLES = 4096
 
 
@@ -213,7 +210,7 @@ def emissivity_curve(
         return theta.copy(), table.copy()
     normal = _facets(slope_sigma)
     view = np.stack([np.sin(theta), np.zeros(CURVE_ANGLES), np.cos(theta)], axis=-1)
-    cos_i = view @ normal.T  # (angle, facet)
+    cos_i = view @ normal.T
     area = _seen_area(cos_i, normal)
     eps = np.interp(np.arccos(np.clip(cos_i, -1.0, 1.0)), theta, table)
     return theta.copy(), (eps * area).sum(axis=1) / area.sum(axis=1)
@@ -291,7 +288,6 @@ class Sky:
         self.elevation = np.asarray(elevation_rad, dtype=np.float64)
         self.radiance = np.asarray(radiance, dtype=np.float64)
         self._columns = self.radiance.reshape(self.elevation.size, -1).T
-        # (sine, column): what every reflection reads, so drawn once.
         self._grid = np.stack(
             [np.interp(np.arcsin(_SIN_GRID), self.elevation, c) for c in self._columns],
             axis=-1,
@@ -334,21 +330,16 @@ class Sky:
             return np.stack(flat, axis=-1).reshape(mirror.shape + trailing)
         local = mirror if view_rad is None else np.asarray(view_rad, dtype=np.float64)
         normal = _facets(slope_sigma)
-        # Facet weights depend on the view alone, so a scalar view against many
-        # mirrors weighs its facets once.
         view = np.stack([np.cos(local), np.zeros_like(local), np.sin(local)], axis=-1)
-        cos_i = view @ normal.T  # (angle, facet)
+        cos_i = view @ normal.T
         theta, flat = _flat_curve(t_sea_k)
         cos_i_clipped = np.clip(cos_i, -1.0, 1.0)
         reflectance = 1.0 - np.interp(np.arccos(cos_i_clipped), theta, flat)
         weight = _seen_area(cos_i, normal) * reflectance
-        # Each facet's reflection in the wave's frame, turned up by the wave's tilt.
         tilt = (mirror - local)[..., None]
         up_wave = 2 * cos_i * normal[:, 2] - view[..., 2:]
         out_wave = 2 * cos_i * normal[:, 0] - view[..., :1]
         up = up_wave * np.cos(tilt) - out_wave * np.sin(tilt)
-        # Linear in sin(elevation) on a grid fine enough to match linear in
-        # elevation; indexing a uniform grid skips np.interp's search and the arcsine.
         at = (np.clip(up, -1.0, 1.0) + 1.0) * ((_SIN_GRID.size - 1) / 2)
         below = np.minimum(at.astype(np.intp), _SIN_GRID.size - 2)
         frac = at - below
@@ -357,8 +348,6 @@ class Sky:
             seen = grid[below] * (1.0 - frac) + grid[below + 1] * frac
             total = (seen * weight).sum(axis=-1) / weight.sum(axis=-1)
             return total.reshape(total.shape + trailing)
-        # Each facet's weight binned onto the grid, so every sky is one product with
-        # it: faster than gathering facets per sky once there are several.
         weight = np.broadcast_to(weight, below.shape)
         lead = below.shape[:-1]
         count = math.prod(lead)
@@ -376,7 +365,7 @@ class Sky:
 _SIN_GRID = np.linspace(-1.0, 1.0, 8193)
 
 
-# Numerics: wavelength samples of the trapezoid sum over the band.
+# Judgement: wavelength samples of the trapezoid sum over the band.
 _BAND_LAM = np.linspace(*BAND_M, 512)
 
 
@@ -388,13 +377,10 @@ def band_radiance(t_k: float) -> float:
     return float(np.trapezoid(planck(_BAND_LAM, t_k), _BAND_LAM))
 
 
-# np.interp clamps past the ends: a hull hotter than the grid reads as its top. The top
-# clears a running uptake, `thermal.Environment.t_exhaust_k`. The bottom is 0 K, which
-# emits nothing, so no radiance reads warmer than it is.
-# Numerics: the nodes `brightness_temperature` interpolates band radiance on.
+# Judgement: the nodes `brightness_temperature` interpolates between, by hand from 0 K,
+# which emits nothing, to past a running uptake, `thermal.Environment.t_exhaust_k`.
+# np.interp clamps past the ends.
 _TB_GRID = np.linspace(0.0, 650.0, 3329)
-# Through band_radiance, so the two stay inverses. Near 0 K, exp overflows to a radiance
-# of 0; those nodes go, as np.interp needs rising radiances.
 with np.errstate(over="ignore"):
     _TB_RADIANCE = np.array([0.0, *(band_radiance(t) for t in _TB_GRID[1:])])
 _TB_GRID = np.concatenate(([0.0], _TB_GRID[_TB_RADIANCE > 0]))
@@ -478,7 +464,6 @@ CLOUD_BASE_M: dict[CloudGenus, float] = {
     "altocumulus": 2400.0,
     "altostratus": 2400.0,
 }
-# A clear sky's stray cloud is a fair-weather cumulus.
 CLOUD_BASE_M["clear"] = CLOUD_BASE_M["cumulus"]
 
 
@@ -526,7 +511,7 @@ def cloud_window_deficit_w_m2(
         t_air_k: Surface air temperature.
         atmosphere: The model atmosphere whose tables are read.
     """
-    # Numerics: equal elevation bins over 0 to 90 degrees, for the quadrature below.
+    # Judgement: a degree each over 0 to 90, for the quadrature below.
     edges = np.linspace(0.0, math.pi / 2, 91)
     elev = (edges[:-1] + edges[1:]) / 2
     deficit = band_radiance(t_air_k) - cloudy_sky_radiance(
@@ -560,7 +545,6 @@ def _cloud_table() -> dict[str, tuple[FloatArray, FloatArray, FloatArray, FloatA
         (c.removeprefix("path_") for c in columns if c.startswith("path_")),
         key=lambda b: float(b.removesuffix("m")),
     )
-    # Each base's path and transmittance by name; usecols puts elevation first.
     path_at = [1 + columns.index(f"path_{b}") for b in bases]
     trans_at = [1 + columns.index(f"trans_{b}") for b in bases]
     base = _frozen(np.array([float(b.removesuffix("m")) for b in bases]))
@@ -626,13 +610,12 @@ def _depth_table(
     1 / visibility km with 0 for no aerosol, optical depth), the optical depth shaped
     (rows, visibility) and the visibilities ascending.
     """
-    # "maritime_2km" is haze and "fog_1km" advection fog, on one axis.
     names = header(csv)[1:]
     kinds = ("none", haze, "fog")
     kept = [i for i, c in enumerate(names) if c.partition("_")[0] in kinds]
     columns = [names[i] for i in kept]
     km = [c.partition("_")[2].removesuffix("km") for c in columns]
-    mor_km = [float(k) * MOR_PER_VIS if k else math.inf for k in km]  # "none" has no km
+    mor_km = [float(k) * MOR_PER_VIS if k else math.inf for k in km]
     inverse = 1 / np.array(mor_km)
     fogs = [i for i, c in enumerate(columns) if c.startswith("fog_")]
     if fogs:
@@ -643,7 +626,6 @@ def _depth_table(
     order = np.argsort(inverse)
     tables = {}
     for name, rows in _by_profile(csv).items():
-        # An opaque cell is as deep as a float goes.
         depth = -np.log(np.maximum(rows[:, 1:][:, kept], np.finfo(np.float64).tiny))
         if fogs:
             clear = depth[:, columns.index("none")]

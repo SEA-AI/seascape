@@ -31,7 +31,7 @@ COOL_SKIN_NIGHT_K = 0.30
 # sunrise to just past noon.
 CLEAR_DAY_SOLAR_W_M2 = 710.0
 CLEAR_DAY_HOURS = 7.0
-# Same table: the net cooling at the interface that day, by 10 m wind.
+# Fairall et al. 1996, Table 3: the net cooling at the interface that day, by 10 m wind.
 _CLEAR_DAY_WIND_MPS = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
 _CLEAR_DAY_COOLING_W_M2 = (100.0, 110.0, 125.0, 165.0, 190.0, 230.0, 260.0)
 
@@ -43,15 +43,18 @@ CRITICAL_RICHARDSON = 0.65
 _SOLOVIEV_FRACTIONS = (0.45, 0.27, 0.28)
 _SOLOVIEV_LENGTHS_M = (12.8, 0.357, 0.014)
 
-# COARE 3.6, coare36vnWarm_et.py.
+# COARE 3.6 (coare36vnWarm_et.py, https://github.com/NOAA-PSL/COARE-algorithm): water's
+# density and heat.
 WATER_DENSITY_KG_M3 = 1022.0
 WATER_HEAT_J_KG_K = 4000.0
-# COARE 3.6 accumulates no less stress than this, so a calm warm layer stays finite.
+# COARE 3.6 (coare36vnWarm_et.py, https://github.com/NOAA-PSL/COARE-algorithm): the
+# least stress it accumulates, so a calm warm layer stays finite.
 MIN_STRESS_N_M2 = 0.002
-# COARE 3.6's `max_pwp`: the deepest it lets a warm layer grow.
+# COARE 3.6 (coare36vnWarm_et.py, https://github.com/NOAA-PSL/COARE-algorithm):
+# `max_pwp`, the deepest it lets a warm layer grow.
 MAX_DEPTH_M = 19.0
-# The ICAO standard atmosphere's sea-level pressure with dry air's gas constant, for
-# the air's density.
+# The ICAO standard atmosphere's sea-level pressure (Doc 7488, ICAO 1993), with dry
+# air's gas constant, for the air's density.
 SEA_LEVEL_PA = 101325.0
 DRY_AIR_J_KG_K = 287.05
 
@@ -101,12 +104,8 @@ def warm_layer(
     """
     alpha_g = thermal_expansion_per_k(t_sea_k) * GRAVITY_MS2
     heat = WATER_DENSITY_KG_M3 * WATER_HEAT_J_KG_K
-    # The same stress either side of the interface.
     stress_water = stress_m2_s2 * _air_density_kg_m3(t_sea_k) / WATER_DENSITY_KG_M3
     seconds = hours * 3600.0
-    # Equation 21 with its integrals as means times t. A deeper layer traps more sun
-    # and so asks for less depth: one depth balances, bisected on a log scale between
-    # a millimetre and a kilometre.
     low, high = 1e-3, 1e3
     if solar_trapped(high) * solar_w_m2 <= cooling_w_m2:
         return 0.0, math.inf
@@ -125,10 +124,9 @@ def warm_layer(
             high = mid
         else:
             low = mid
-    # The deep end, where the trapped sun is sure to outweigh the cooling.
     depth_m = min(high, MAX_DEPTH_M)
     net = solar_trapped(depth_m) * solar_w_m2 - cooling_w_m2
-    # Equation 25.
+    # Fairall et al. 1996, equation 25.
     rise = (
         math.sqrt(2 * alpha_g * seconds / CRITICAL_RICHARDSON)
         * (net / heat) ** 1.5

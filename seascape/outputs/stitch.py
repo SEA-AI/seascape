@@ -36,7 +36,6 @@ def fused(
     fx = (left.K[0][0] + right.K[0][0]) / 2
     fy = (left.K[1][1] + right.K[1][1]) / 2
     w, h = 2 * left.width_px, left.height_px
-    # Each optical axis's elevation over the head's horizontal.
     elevation_deg = float(
         np.mean(angles.elevation_deg([_in_head(c)[2, 2] for c in (left, right)]))
     )
@@ -44,7 +43,6 @@ def fused(
     T_head_stitched = np.eye(4)
     T_head_stitched[:3, :3] = angles.turned(0.0, elevation_deg) @ angles.TO_CV.T
     T_head_stitched[:3, 3] = at[:3, 3]
-    # The head's pose in each frame, from the left camera's.
     T_left_head = np.linalg.inv(left.extrinsics["head"])
     extrinsics = {
         frame: tuple(map(tuple, np.array(T_frame_left) @ T_left_head @ T_head_stitched))
@@ -60,7 +58,6 @@ def fused(
             "extrinsics": extrinsics,
         }
     )
-    # The frames' corners in the whole.
     edges = np.array([[0, 0], [left.width_px, 0], [0, h], [left.width_px, h]], float)
     corners = np.stack(
         [
@@ -76,7 +73,6 @@ def fused(
     def across(a: np.ndarray, b: np.ndarray, y: float) -> float:
         return a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
 
-    # Left and right alike, so the head's axis stays at the centre.
     side = max(
         *(across(top_left, bottom_left, y) for y in (top, bottom)),
         *(w - across(right_top, right_bottom, y) for y in (top, bottom)),
@@ -118,13 +114,10 @@ def stitch(
         warp(np.ones((c.height_px, c.width_px), np.uint8), c, cv2.INTER_NEAREST)
         for c in cameras
     ]
-    # Each row's overlap runs from the right frame's first column to the left's last.
     start = seen[1].argmax(axis=1)[:, None]
     end = onto.width_px - 1 - seen[0][:, ::-1].argmax(axis=1)[:, None]
     columns = np.arange(onto.width_px)
     share = np.clip((end - columns) / np.maximum(end - start, 1), 0.0, 1.0)
-    # Each camera's AGC tones it alone, so the frames meet halfway between their
-    # levels, measured where the recorder measures them.
     h, w = frames[0].shape[:2]
     rows = slice(h // 4, h - h // 4)
     step = (frames[0][rows, -(w // 8) :].mean() - frames[1][rows, : w // 8].mean()) / 2

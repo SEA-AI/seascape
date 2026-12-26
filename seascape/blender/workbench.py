@@ -17,7 +17,6 @@ class Aim(NamedTuple):
     """Where a view looks from."""
 
     name: str
-    # Bearing from the asset's centre, bow 0, starboard 90.
     bearing_deg: float
     elevation_deg: float
 
@@ -42,15 +41,17 @@ def setup() -> None:
 def aim(
     objects: list[bpy.types.Object], bearing_deg: float, elevation_deg: float
 ) -> None:
-    """Point the scene's orthographic camera at `objects`, framed whole."""
+    """Point the scene's orthographic camera at `objects`, framed whole.
+
+    Not camera_fit_coords: its ortho scale is wrong on a non-square frame unless the
+    height binds.
+    """
     corners = np.array([tuple(c) for c in box_corners(objects)])
     centre = Vector(tuple((corners.min(axis=0) + corners.max(axis=0)) / 2))
     toward = Vector(angles.direction(bearing_deg, elevation_deg))
     camera = bpy.context.scene.camera
     camera.rotation_mode = "QUATERNION"
     camera.rotation_quaternion = (-toward).to_track_quat("-Z", "Y")
-    # Not camera_fit_coords: its ortho scale is wrong on a non-square frame unless the
-    # height binds.
     rotation = camera.rotation_quaternion.to_matrix()
     right, up = rotation.col[0], rotation.col[1]
     offsets = [Vector(tuple(c)) - centre for c in corners]

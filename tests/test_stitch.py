@@ -9,7 +9,8 @@ from seascape import angles
 from seascape.outputs import stitch
 from seascape.outputs.calibration import CameraCalibration
 
-# Oceanus's cameras take -fx and -fy: OpenCV's frame half a turn about the axis.
+# By hand: Oceanus's cameras take -fx and -fy, OpenCV's frame half a turn about the
+# axis.
 HALF_TURN = np.diag([-1.0, -1.0, 1.0])
 
 
@@ -53,7 +54,6 @@ def toward(yaw_deg: float) -> np.ndarray:
 
 
 def test_the_fused_camera_is_the_one_the_recorder_stitches_onto() -> None:
-    # A Watchkeeper's calibrated Bosons, and the T1 its recorder made of them.
     left = camera(
         "t2",
         (1492.8727451179086, 1492.8825192178263, 319.5, 255.5),
@@ -96,10 +96,8 @@ def test_a_stitch_puts_each_ray_where_the_fused_camera_sees_it() -> None:
 
     frame, index = stitch.stitch(frames, indices, cameras, fused)
 
-    # Bilinear sampling rounds off the kink at the axis by a few millidegrees.
     assert frame.astype(int) == pytest.approx(counts(fused).astype(int), abs=5)
     assert (index[:, 0] == 1).all() and (index[:, -1] == 2).all()
-    # The seam is at the rig's axis, where the frames meet.
     seam = (index == 2).argmax(axis=1)
     assert np.abs(bearings(fused)[0, seam]).max() < 0.1
 

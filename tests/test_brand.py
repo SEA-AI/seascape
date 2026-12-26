@@ -14,5 +14,4 @@ def test_the_typeface_has_the_glyphs_a_caption_uses() -> None:
         mask = brand.font(20).getmask(char)
         return mask.size, np.array(mask).tobytes()
 
-    # A glyph the font lacks draws its notdef box, as U+FFFF does.
     assert all(drawn(char) != drawn("\uffff") for char in "°+-0w")
