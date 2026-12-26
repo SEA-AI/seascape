@@ -147,6 +147,24 @@ def boresight_deg(camera: bpy.types.Object) -> tuple[float, float]:
     )
 
 
+def _sides(view: View) -> np.ndarray:
+    """(3, 2), the inward normals of its frame's left and right sides, in camera."""
+    across = math.tan(view.angle_x_rad / 2)
+    return np.array([[1.0, 0.0, -across], [-1.0, 0.0, -across]]).T
+
+
+def boxes_framed(view: View, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    """Which upright boxes from corner `low` to `high`, (N, 3) each, reach between the
+    sides of the view's frame; all of them for a fisheye.
+    """
+    if view.mount.camera.lens.fisheye is not None:
+        return np.ones(len(low), dtype=bool)
+    T_world_camera = np.array(view.matrix)
+    sides = T_world_camera[:3, :3] @ _sides(view)
+    middles = ((low + high) / 2 - T_world_camera[:3, 3]) @ sides
+    return (middles + (high - low) / 2 @ np.abs(sides) >= 0.0).all(axis=1)
+
+
 def framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
     """Which lines from `starts` to `ends`, (N, 3) each, cross between the sides of the
     view's frame; all of them for a fisheye.
@@ -156,8 +174,7 @@ def framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
     if view.mount.camera.lens.fisheye is not None:
         return np.ones(len(starts), dtype=bool)
     T_world_camera = np.array(view.matrix)
-    across = math.tan(view.angle_x_rad / 2)
-    sides = np.array([[1.0, 0.0, -across], [-1.0, 0.0, -across]]).T
+    sides = _sides(view)
     start, end = (
         (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3] @ sides
         for points in (starts, ends)

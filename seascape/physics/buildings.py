@@ -11,6 +11,7 @@ from enum import IntEnum
 from itertools import pairwise
 from typing import Literal, NamedTuple
 
+import cv2
 import numpy as np
 
 type Kind = Literal["house", "block", "shed", "church", "tower", "pier"]
@@ -18,22 +19,21 @@ type Style = Literal["nordic", "british"]
 type Roof = Literal["flat", "gabled", "hipped", "mansard"]
 type Rgb = tuple[float, float, float]
 
-# Judgement: a storey where the map counts none.
+# Judgement: a storey's height.
 STOREY_M = 3.1
 # Judgement: taller than this, a town's roofs are flat.
 PITCHED_LEVELS = 6
-# Judgement: a corner that turns less, or an edge that is shorter, is the mapper's.
+# Judgement: a corner that turns less, or an edge that is shorter, is mapping noise.
 TURN_SIN, EDGE_M = 0.04, 0.4
 # Judgement: a wall has windows from this length up.
 WINDOWED_M = 1.7
-# Judgement: a pitched roof's most rise, eaves' overhang and thickness.
+# Judgement: the range a pitched roof's rise is capped in, and its eaves' overhang and
+# depth.
 RISE_M, EAVES_M, EAVES_DEEP_M = (3.8, 5.5), 0.45, 0.22
 # Judgement: how far a mansard climbs inward, the widest that fits.
 MANSARD_M = (6.0, 4.5, 3.2, 2.2, 1.4)
 # Judgement: a balcony's slab, and its rail's top over the floor.
 SLAB_M, RAIL_M = 0.2, 1.0
-# Judgement: a church's walls, and its tower to the foot and the tip of the spire.
-NAVE_M, BELFRY_M, SPIRE_M = 8.0, 18.0, 34.0
 
 
 class Footprint(NamedTuple):
@@ -179,7 +179,7 @@ MANNERS: dict[Style, Manner] = {
         chimney_every_m=12.0,
     ),
 }
-# Judgement: sheet cladding, bitumen and gravel, brick, and grey stone.
+# Judgement: sheet cladding, bitumen and gravel, brick, stone, render, planks, copper.
 CLADDING: tuple[Rgb, ...] = (
     (0.35, 0.36, 0.36),
     (0.24, 0.28, 0.32),
@@ -235,10 +235,15 @@ class _Design:
     def storey_m(self) -> float:
         return (self.top_m - self.floor_m) / self.levels
 
+    @property
+    def oblong(self) -> bool:
+        """Whether one ridge can span it. Judgement: from four fifths of its box."""
+        return area_m2(self.outline) > 0.8 * self.box.long_m * self.box.short_m
+
 
 def area_m2(outline: np.ndarray) -> float:
     """Of a ring, (N, 2); negative where it runs clockwise."""
-    x, y = outline.T
+    x, y = (outline - outline[0]).T
     return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
 
 
@@ -259,18 +264,17 @@ def tidied(outline: np.ndarray) -> np.ndarray:
 
 
 def boxed(outline: np.ndarray) -> Box:
-    """The smallest rectangle about `outline`; it lies along one of its edges."""
-    edges = np.roll(outline, -1, 0) - outline
-    fits = []
-    for along in edges / np.maximum(np.hypot(*edges.T), 1e-9)[:, None]:
-        across = np.array([-along[1], along[0]])
-        a, b = outline @ along, outline @ across
-        middle = along * (a.max() + a.min()) / 2 + across * (b.max() + b.min()) / 2
-        fits.append(Box(middle, along, across, float(np.ptp(a)), float(np.ptp(b))))
-    best = min(fits, key=lambda fit: fit.long_m * fit.short_m)
-    if best.long_m >= best.short_m:
-        return best
-    return Box(best.middle, best.across, -best.along, best.short_m, best.long_m)
+    """The smallest rectangle about `outline`, found near the origin as OpenCV takes
+    single precision.
+    """
+    near = (outline - outline[0]).astype(np.float32)
+    middle, (long_m, short_m), turn_deg = cv2.minAreaRect(near)
+    turn = math.radians(turn_deg)
+    along = np.array([math.cos(turn), math.sin(turn)])
+    across = np.array([-along[1], along[0]])
+    if long_m < short_m:
+        along, across, long_m, short_m = across, -along, short_m, long_m
+    return Box(outline[0] + middle, along, across, long_m, short_m)
 
 
 def inset(outline: np.ndarray, by_m: float) -> np.ndarray | None:
@@ -298,12 +302,9 @@ def inset(outline: np.ndarray, by_m: float) -> np.ndarray | None:
 
 def within(outline: np.ndarray, points: np.ndarray) -> np.ndarray:
     """Which of `points`, (M, 2), lie inside `outline`, (M,)."""
-    a, b = outline[:, None], np.roll(outline, -1, 0)[:, None]
-    x, y = points.T
-    spans = (a[..., 1] > y) != (b[..., 1] > y)
-    rise = np.where(spans, b[..., 1] - a[..., 1], 1.0)
-    crossing = (b[..., 0] - a[..., 0]) * (y - a[..., 1]) / rise + a[..., 0]
-    return (spans & (x < crossing)).sum(0) % 2 == 1
+    ring = (outline - outline[0]).astype(np.float32)
+    near = (points - outline[0]).tolist()
+    return np.array([cv2.pointPolygonTest(ring, at, False) > 0 for at in near])
 
 
 def _shade(rgb: Rgb, by: float) -> Rgb:
@@ -315,21 +316,18 @@ def _pick(rng: np.random.Generator, choices: Sequence[Rgb]) -> Rgb:
     return _shade(choices[int(rng.integers(len(choices)))], rng.uniform(0.85, 1.12))
 
 
-def grow(
-    faces: Faces,
-    footprint: Footprint,
-    style: Style,
-    rng: np.random.Generator,
-    *,
-    plain: bool = False,
-) -> None:
-    """Adds a building to `faces`; a `plain` one is its walls and a flat top, enough to
-    cast a shadow and a reflection.
+def block(faces: Faces, footprint: Footprint) -> None:
+    """Adds a building as its walls and a flat top, enough to cast a shadow and a
+    reflection.
     """
-    if plain:
-        top = footprint.ground_m + footprint.height_m
-        faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
-        return
+    top = footprint.ground_m + footprint.height_m
+    faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
+
+
+def grow(
+    faces: Faces, footprint: Footprint, style: Style, rng: np.random.Generator
+) -> None:
+    """Adds a building to `faces`, whole."""
     outline = tidied(np.asarray(footprint.outline_m, dtype=float))
     mapped = len(outline) >= 3 and abs(area_m2(outline)) >= 1.0
     if not mapped or footprint.height_m <= 0.0:
@@ -344,7 +342,7 @@ def grow(
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
-        _church(faces, design)
+        _church(faces, design, rng)
         return
     roof = _roof(design, rng)
     if roof in ("gabled", "hipped"):
@@ -360,6 +358,10 @@ def grow(
         _balconies(faces, design, rng)
 
 
+def _levels(height_m: float) -> int:
+    return max(1, round(height_m / STOREY_M))
+
+
 def _design(
     footprint: Footprint,
     outline: np.ndarray,
@@ -369,7 +371,7 @@ def _design(
     rng: np.random.Generator,
 ) -> _Design:
     shed = footprint.kind == "shed"
-    levels = max(1, round(footprint.height_m / STOREY_M))
+    levels = _levels(footprint.height_m)
     width = rng.uniform(0.3, 0.5)
     # Judgement: three in ten bigger blocks have glass most of the way along.
     if footprint.kind == "block" and levels >= 4 and rng.random() < 0.3:
@@ -381,6 +383,10 @@ def _design(
         seed=rng.random(),
     )
     church = footprint.kind == "church"
+    if church:
+        levels = 1
+        # Judgement: tall and narrow.
+        facade = Facade(width=0.25, height=0.7, seed=facade.seed)
     return _Design(
         outline=outline,
         box=boxed(outline),
@@ -408,10 +414,9 @@ def _roof(design: _Design, rng: np.random.Generator) -> Roof:
     hipped = design.kind != "shed" and rng.random() < manner.hipped
     if rng.random() >= chance:
         return "flat"
-    # Judgement: one ridge spans a near rectangle, and no more than a barn's depth.
-    oblong = area_m2(design.outline) > 0.8 * box.long_m * box.short_m
+    # Judgement: no ridge spans more than a barn's depth.
     deepest_m = 24.0 if design.kind == "shed" else 15.0
-    if not (oblong and box.short_m < deepest_m):
+    if not (design.oblong and box.short_m < deepest_m):
         return "flat" if design.kind == "shed" else "mansard"
     return "hipped" if hipped else "gabled"
 
@@ -422,7 +427,8 @@ def _squared(design: _Design, rng: np.random.Generator) -> _Design:
     if design.kind == "house":
         sunk = 0.15 * design.box.short_m * rng.uniform(0.5, 1.0)
         top_m = max(top_m - sunk, min(top_m, design.floor_m + 2.3))
-    return replace(design, outline=design.box.plan(), top_m=top_m)
+    levels = _levels(top_m - design.floor_m)
+    return replace(design, outline=design.box.plan(), top_m=top_m, levels=levels)
 
 
 def _walls(
@@ -434,7 +440,8 @@ def _walls(
     facade: Facade | None = None,
 ) -> None:
     """Walls in whole bays. From the floor they run on down to the foot, storey by
-    storey, as a slope can bare a side of them.
+    storey, as a slope can bare a side of them. Each wall starts at a bay of its own, so
+    no two draw the same blinds.
     """
     facade = facade or design.facade
     below = design.foot_m if low_m == design.floor_m else low_m
@@ -444,10 +451,10 @@ def _walls(
     for i, (a, b) in enumerate(zip(outline, np.roll(outline, -1, 0), strict=True)):
         long_m = math.dist(a, b)
         n = max(1, round(long_m / design.bay_m)) if long_m > WINDOWED_M else 0
-        own = facade._replace(seed=math.modf(facade.seed + 0.381966 * i)[0])
+        first = 64.0 * i
         corners = [(*a, below), (*b, below), (*b, high_m), (*a, high_m)]
-        bays = [(0.0, v), (n, v), (n, levels), (0.0, levels)]
-        faces.add(corners, Part.WALL, design.wall, bays, own)
+        bays = [(first, v), (first + n, v), (first + n, levels), (first, levels)]
+        faces.add(corners, Part.WALL, design.wall, bays, facade)
 
 
 def _pitched(
@@ -495,9 +502,10 @@ def _gable(faces: Faces, design: _Design, wall: np.ndarray, ridge_m: float) -> N
     corners = [(*a, top_m), (*b, top_m), (*middle, ridge_m)]
     faces.add(corners, Part.TRIM, design.wall)
     rise, wide = ridge_m - top_m, math.dist(a, b)
-    if design.kind == "shed" or rise < 2.6:
+    # Judgement: a loft window's bay is 2.4 m, and its head 1.9 m up.
+    n = int(wide * (1.0 - 1.9 / rise) / 2.4)
+    if design.kind in ("shed", "church") or n < 1:
         return
-    n = max(1, int(wide * (1.0 - 1.9 / rise) / 2.4))
     along = (b - a) / wide
     # Judgement: 4 cm off the wall keeps the two from sharing a plane.
     at = middle + np.array([along[1], -along[0]]) * 0.04
@@ -656,15 +664,18 @@ def _clutter(
 
 
 def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
-    """Balconies on most long walls, one to a flat or in runs along each floor."""
+    """Balconies on most long walls, one to a flat or in runs along each floor, but
+    for the lowest over the ground.
+    """
     outline = design.outline
     deep = rng.uniform(1.0, 1.7)
     runs = rng.random() < 0.45
     rail = _pick(rng, (*RAILS, design.wall))
     every = int(rng.integers(2, 4))
     wide = 1 if every == 2 else int(rng.integers(1, 3))
-    bared = math.ceil((design.foot_m + 2.0 - design.floor_m) / design.storey_m)
-    floors = design.floor_m + design.storey_m * np.arange(min(1, bared), design.levels)
+    clear = (design.foot_m - design.floor_m) / design.storey_m
+    lowest = min(1, math.floor(clear) + 2)
+    floors = design.floor_m + design.storey_m * np.arange(lowest, design.levels)
     for a, b in zip(outline, np.roll(outline, -1, 0), strict=True):
         long_m = math.dist(a, b)
         if long_m < 6.5 or rng.random() < 0.25:
@@ -694,32 +705,39 @@ def _balcony(
             faces.add([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], Part.TRIM, rgb)
 
 
-def _church(faces: Faces, design: _Design) -> None:
-    """A steep nave with a spire at one end."""
-    box, floor_m = design.box, design.floor_m
-    eaves_m = floor_m + NAVE_M
-    tall_pane = Facade(width=0.25, height=0.7, seed=design.facade.seed)
-    plain = replace(
-        design,
-        outline=box.plan(),
-        top_m=eaves_m,
-        levels=1,
-        kind="shed",
-        facade=tall_pane,
-    )
-    _walls(faces, plain, plain.outline, floor_m, eaves_m)
-    ridge_m = eaves_m + 0.55 * box.short_m
+def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """A steep nave with a spire inside one end; on a cross or another plan that no one
+    ridge spans, a mansard with the spire over its middle.
+    """
+    box, top_m = design.box, design.top_m
+    # Judgement: a tower's width of its nave's, and its walls' and spire's height of
+    # that width.
+    side = min(0.45 * box.short_m, 8.0)
+    belfry_m = top_m + 1.5 * side
+    at = box.middle
+    if design.oblong:
+        at = box.middle - box.along * (box.long_m - side) / 2
+        design = replace(design, outline=box.plan())
+        _nave(faces, design)
+    else:
+        _walls(faces, design, design.outline, design.floor_m, top_m)
+        if not _mansard(faces, design, rng):
+            _flat(faces, design, rng)
+    tower = box._replace(middle=at, long_m=side, short_m=side).plan()
+    if not within(design.outline, box.middle[None])[0]:
+        return
+    faces.band((tower, design.foot_m), (tower, belfry_m), Part.TRIM, design.wall)
+    tip = at + 0.05 * (tower - at)
+    faces.band((tower, belfry_m), (tip, belfry_m + 2.4 * side), Part.ROOF, COPPER)
+
+
+def _nave(faces: Faces, design: _Design) -> None:
+    box, top_m, ring = design.box, design.top_m, design.outline
+    _walls(faces, design, ring, design.floor_m, top_m)
+    ridge_m = top_m + 0.55 * box.short_m
     ends = [box.middle + s * box.along * box.long_m / 2 for s in (-1, 1)]
-    q = plain.outline
     for a, b, start, stop in ((0, 1, *ends), (2, 3, *ends[::-1])):
-        corners = [(*q[a], eaves_m), (*q[b], eaves_m), (*stop, ridge_m)]
+        corners = [(*ring[a], top_m), (*ring[b], top_m), (*stop, ridge_m)]
         faces.add([*corners, (*start, ridge_m)], Part.ROOF, design.tile)
     for a, b in ((1, 2), (3, 0)):
-        _gable(faces, plain, q[[a, b]], ridge_m)
-    side = min(0.45 * box.short_m, NAVE_M)
-    tower = box._replace(middle=ends[0], long_m=side, short_m=side).plan()
-    faces.band(
-        (tower, design.foot_m), (tower, floor_m + BELFRY_M), Part.TRIM, design.wall
-    )
-    tip = np.repeat(ends[0][None], 4, 0) + 0.05 * (tower - ends[0])
-    faces.band((tower, floor_m + BELFRY_M), (tip, floor_m + SPIRE_M), Part.ROOF, COPPER)
+        _gable(faces, design, ring[[a, b]], ridge_m)

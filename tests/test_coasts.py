@@ -175,6 +175,15 @@ def test_a_place_s_land_stands_around_the_ownship() -> None:
     assert camera.clip_end > 3000.0
 
 
+@pytest.mark.usefixtures("charted")
+def test_a_culled_town_is_simpler_out_of_view() -> None:
+    faces = []
+    for cull in (False, True):
+        scene.build(_ashore(), "eo", cull=cull)
+        faces.append(len(bpy.data.objects["coast_town"].data.polygons))
+    assert faces[1] < faces[0]
+
+
 @pytest.mark.usefixtures("empty_blend", "charted")
 def test_a_building_stands_on_its_ground_and_a_pier_over_the_sea() -> None:
     summits_m = coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)

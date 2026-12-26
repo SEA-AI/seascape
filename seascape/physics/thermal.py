@@ -300,6 +300,11 @@ ZONES: dict[ZoneName, Zone] = {
 # Judgement: absorptance, grey rock.
 ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
 
+# Double glazing, 2.8 W m^-2 K^-1 (https://www.designingbuildings.co.uk/wiki/U-values),
+# without the 0.04 m^2 K W^-1 of outer film that ISO 6946 counts in it and the balance
+# adds itself.
+DOUBLE_GLAZING = replace(ZONES["glass"], u_w_m2k=1.0 / (1.0 / 2.8 - 0.04))
+
 
 def canopy(tree_height_m: float) -> Zone:
     """Trees of that mean height.
