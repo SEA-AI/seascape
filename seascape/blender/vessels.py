@@ -98,7 +98,7 @@ def _parts(name: str, hulls: Hulls) -> list[bpy.types.Object]:
     hull's keel measured as fitted.
     """
     if name in hulls.imported:
-        return [_copy_tree(part, None) for part in hulls.imported[name]]
+        return [_copy_tree(part) for part in hulls.imported[name]]
     worn = name in hulls.worn
     band = "eo" if hulls.heat is None else "ir"
     parts = hulls.imported[name] = import_asset(name, band, worn=worn)
@@ -279,19 +279,21 @@ def _orbit(
     return path
 
 
-def _copy_tree(
-    obj: bpy.types.Object, parent: bpy.types.Object | None
-) -> bpy.types.Object:
+def _copy_tree(obj: bpy.types.Object) -> bpy.types.Object:
     """Duplicate an object tree. `copy()` shares `data`, so N targets cost one mesh.
 
-    The parent inverse copies too, so the tree keeps its shape rather than flattening.
+    The parent inverse copies too, so the tree keeps its shape rather than flattening. A
+    copied modifier still points at the tree it came from, whose armature would draw
+    every skinned copy where the first one lies.
     """
-    clone = obj.copy()
-    bpy.context.collection.objects.link(clone)
-    clone.parent = parent
-    for child in obj.children:
-        _copy_tree(child, clone)
-    return clone
+    clones = {part: part.copy() for part in [obj, *obj.children_recursive]}
+    for part, clone in clones.items():
+        bpy.context.collection.objects.link(clone)
+        clone.parent = clones.get(part.parent)
+        for modifier in clone.modifiers:
+            if modifier.type == "ARMATURE":
+                modifier.object = clones.get(modifier.object, modifier.object)
+    return clones[obj]
 
 
 def _targets(
@@ -352,7 +354,7 @@ def _object(
         afloat.append(Afloat(root, path, motion.on_sea(radius_m), hull))
         trails.extend(_wake(spec, root, spec.bearing_deg, spec.heading_from_bow_deg))
         return [root]
-    roots = [root, *(_copy_tree(root, None) for _ in range(orbit.count - 1))]
+    roots = [root, *(_copy_tree(root) for _ in range(orbit.count - 1))]
     lap_s = orbit.count * outputs.period_s(orbit.period_s / orbit.count)
     for i, copy in enumerate(roots):
         bearing_deg = spec.bearing_deg + 360.0 * i / orbit.count

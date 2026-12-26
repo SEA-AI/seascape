@@ -1034,6 +1034,20 @@ def test_a_hull_s_topsides_bound_its_every_vertex_above_the_water(asset: str) ->
 
 
 @pytest.mark.usefixtures("empty_blend")
+def test_a_second_skinned_hull_is_drawn_where_it_lies() -> None:
+    hulls = Hulls(SCENARIO.sky, None)
+    first, second = (
+        _vessel("irwin_38", condition=Condition(), hulls=hulls)[0] for _ in range(2)
+    )
+    first.location.x = 500.0
+    bpy.context.view_layer.update()
+    drawn = [in_world(root, outline(root).waterline) for root in (first, second)]
+    assert drawn[0] - drawn[1] == pytest.approx(
+        np.broadcast_to([500.0, 0.0, 0.0], drawn[0].shape), abs=1e-3
+    )
+
+
+@pytest.mark.usefixtures("empty_blend")
 def test_a_lighter_draught_raises_the_hull_and_its_waterline() -> None:
     """The keel rises by the asset's draught minus the object's, and the labels'
     height and waterline go with it.
