@@ -218,6 +218,24 @@ def _render_still(path: Path, what: str) -> None:
         )
 
 
+def _render_index(path: Path, what: str) -> None:
+    """Render the active camera's index pass without motion blur, whose rays start at
+    random moments and scramble it, and leave the pass muted for the frame that follows.
+
+    `test_a_lagging_camera_smears_the_picture_and_not_the_labels`.
+
+    Args:
+        path: The frame's, which `render.filepath` names; the frame overwrites it.
+        what: The frame, for the error.
+    """
+    sc = bpy.context.scene
+    samples = sc.cycles.samples
+    sc.render.use_motion_blur, sc.cycles.samples = False, 1
+    _render_still(path, what)
+    sc.render.use_motion_blur, sc.cycles.samples = True, samples
+    sc.compositing_node_group.nodes["index.output"].mute = True
+
+
 type Shot = tuple[Mount, CameraCalibration, np.ndarray, np.ndarray]
 
 
@@ -302,7 +320,11 @@ def _shoot(
     bpy.context.scene.render.filepath = str(into / stem(mount.name, number))
     ext = "exr" if thermal else fmt
     rendered = into / f"{stem(mount.name, number)}.{ext}"
-    _render_still(rendered, f"camera {mount.name}'s frame")
+    what = f"camera {mount.name}'s frame"
+    if bpy.context.scene.render.use_motion_blur:
+        _render_index(rendered, what)
+    _render_still(rendered, what)
+    tree.nodes["index.output"].mute = False
     camera = scene.calibrate(built, mount, f"{stem(mount.name, number)}.{fmt}", time_s)
     own = mount._replace(camera=mount.rig.cameras[mount.camera_name])
     source = scene.calibrate(built, own, camera.image, time_s)

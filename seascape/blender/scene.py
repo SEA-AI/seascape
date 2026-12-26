@@ -263,13 +263,13 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     for index, root in enumerate(roots, start=1):
         for part in [root, *root.children_recursive]:
             part.pass_index = index
-    first = mounts[0]
-    look_through(rigs.cameras, first, substream(scenario.seed, f"sensor/{first.name}"))
     _viewport(far_m)
     sc = bpy.context.scene
     sc.frame_start = sc.frame_current = 0
     sc.frame_end = len(outputs.times_s) - 1
     sc.render.fps, sc.render.fps_base = outputs.fps, 1.0
+    first = mounts[0]
+    look_through(rigs.cameras, first, substream(scenario.seed, f"sensor/{first.name}"))
     sc.frame_set(0)
     return Built(
         root=vessel,

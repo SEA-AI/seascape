@@ -96,6 +96,13 @@ class Lens(Model):
 class Microbolometer(Model):
     """An uncooled LWIR camera's focal plane and lens aperture. Unset, it is ideal."""
 
+    lag_tau_s: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Time constant the picture lags the scene with, so a turning "
+        "camera's smears behind it: exp(-t / tau) of what a pixel saw is left after "
+        "t. A still has none.",
+    )
     netd_k: float = Field(
         default=0.0,
         ge=0.0,

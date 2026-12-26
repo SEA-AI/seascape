@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from seascape import angles, render
 from seascape.blender import blend, compositor, scene, sea
@@ -929,6 +929,64 @@ def test_a_sequence_carries_its_noise_from_frame_to_frame(tmp_path: Path) -> Non
     frames = [agc.kelvin(path) for path in sorted(tmp_path.rglob("*.png"))]
     first, second = (np.diff(np.asarray(t_k), axis=1).ravel() for t_k in frames)
     assert np.corrcoef(first, second)[0, 1] == pytest.approx(math.exp(-1), abs=0.1)
+
+
+@pytest.mark.render
+def test_a_lagging_camera_smears_the_picture_and_not_the_labels(
+    tmp_path: Path,
+) -> None:
+    tau_s, rate_deg_s = 0.04, 30.0
+    scenario = variant(
+        OPEN_SEA,
+        cameras={
+            "ir": {
+                "width_px": 160,
+                "height_px": 32,
+                "microbolometer": {"lag_tau_s": tau_s},
+            }
+        },
+        turn={"top_rate_deg_s": rate_deg_s, "moves": [{"to_deg": 60.0}]},
+        outputs={"fps": 10, "duration_s": 2.1, "bands": ["ir"], "samples": {"ir": 64}},
+    )
+    built = scene.build(scenario, "ir")
+    render._index_output(tmp_path)
+    render._video_output(tmp_path)
+    bpy.context.scene.frame_set(10)
+    (mount,) = scenario.band_mounts("ir")
+    camera = built.cameras[mount.name]
+    bpy.ops.mesh.primitive_plane_add(size=6.0)
+    plate = bpy.context.object
+    plate.matrix_world = camera.matrix_world @ Matrix.Translation((0.0, 0.0, -50.0))
+    plate.pass_index = 7
+    plate.data.materials.append(bpy.data.materials.new("glow"))
+    glow = plate.data.materials[0].node_tree
+    emission = glow.nodes.new("ShaderNodeEmission")
+    emission.inputs["Strength"].default_value = 1000.0
+    glow.links.new(
+        emission.outputs["Emission"], glow.nodes["Material Output"].inputs["Surface"]
+    )
+
+    (_, _, index, image), _, _ = render._shoot(
+        built,
+        mount,
+        substream(0, "sensor"),
+        (10, 1.0),
+        "exr",
+        None,
+        tmp_path,
+        tmp_path,
+    )
+
+    row = index[16]
+    plate_px = np.flatnonzero(row)
+    assert set(row) == {0, 7}
+    assert (np.diff(plate_px) == 1).all()
+    focal_px = 80 / math.tan(math.radians(mount.camera.hfov_deg) / 2)
+    assert len(plate_px) == pytest.approx(focal_px * 6.0 / 50.0, abs=1.0)
+    past = image[8:24, plate_px[-1] + 1 :, 0].mean(axis=0) / 1000.0
+    trail_px = focal_px * math.radians(rate_deg_s) * tau_s
+    distance_px = np.arange(20) + 0.5
+    assert past[:20] == pytest.approx(np.exp(-distance_px / trail_px), abs=0.05)
 
 
 @pytest.mark.render

@@ -1,10 +1,8 @@
 """An uncooled LWIR camera's lens and focal plane, on the radiance Cycles renders.
 
 Blender has no 8-14 um band, so diffraction, which scales with wavelength, and noise
-quoted in kelvin act here, between the float render and `agc`.
-
-Limitation: no bolometer lag, nominally 8 ms on a Boson (datasheet 102-2013-40 Rev
-340, 2021, table 1).
+quoted in kelvin act here, between the float render and `agc`. The lag acts before
+them, as Blender's motion blur.
 """
 
 import functools
