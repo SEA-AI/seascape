@@ -5,7 +5,7 @@ extra-paths = ["typings"]
 python-version = "3.13"
 
 [src]
-include = ["seascape", "tests", "docs"]
+include = ["seascape", "tests", "docs", "tools"]
 
 # matplotlib and supervision are run with `uv run --with`, not installed.
 [[overrides]]
