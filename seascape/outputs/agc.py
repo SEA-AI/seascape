@@ -44,8 +44,8 @@ ROUNDING_COUNTS = 1.0
 # grey from a frame that is smooth but for them.
 SMOOTH_COUNTS = 0.01
 
-# FLIR's AGC counts in 14 bits: the last two of the 16 are a fraction (Camera
-# Adjustments 102-2013-100-01 §2.0, 2018).
+# FLIR's AGC counts in 14 bits: the last two of the 16 are a fraction (FLIR Camera
+# Adjustments, 2018, 102-2013-100-01 §2.0).
 BIN_COUNTS = 4
 
 type Layers = tuple[np.ndarray, np.ndarray | None]

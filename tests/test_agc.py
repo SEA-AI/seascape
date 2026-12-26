@@ -38,7 +38,6 @@ def test_a_frame_is_stretched_to_the_full_range_with_its_middle_mid_grey() -> No
 def test_a_target_is_not_flattened_to_white(setting: Agc) -> None:
     """A percentile stretch would trim the few rows a distant hull occupies."""
     grey = agc.Agc(setting)(column(*[285.0] * 200, *[300.0] * 5)).ravel().astype(int)
-    # Judgement: information-based keeps what is flat inside its headroom.
     black = setting.detail_headroom if setting.information_based else 0
     assert (grey[0], grey[-1]) == pytest.approx((black, 255 - black), abs=1)
 
