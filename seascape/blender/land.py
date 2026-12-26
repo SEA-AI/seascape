@@ -20,7 +20,8 @@ from seascape.blender.blend import (
     spread,
     vector,
 )
-from seascape.blender.heat import Heat, canopy_skin, ground_skin
+from seascape.blender.heat import Heat
+from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin
 from seascape.config import Land, Scenario, substream
 from seascape.physics import earth, terrain, thermal, trees
 
@@ -47,6 +48,9 @@ LEAN_RAD = 0.05
 BOULDERS = 5
 # Judgement: past twice the trees' mean height, what stands around hides little sky.
 SHADE_REACH = 2.0
+# Judgement: what shades a leaf from the sun is mostly its own crown, this far around it
+# over the trees' mean height.
+CROWN_REACH = 0.2
 FOREST = "forest"
 HEIGHT = "height_m"
 
@@ -168,14 +172,20 @@ def _painted() -> Look:
 
 def _radiating(tree_height_m: float, heat: Heat) -> Look:
     """What an LWIR camera sees, under trees of that mean height."""
-    # Judgement: birches and the forest's floor keep a conifer's heat balance.
+    # Judgement: birches keep a conifer's heat balance.
     canopy = thermal.canopy(tree_height_m)
-    crown = partial(canopy_skin, zone=canopy, heat=heat, name="canopy")
-    under = partial(ground_skin, heat=heat, shade_m=SHADE_REACH * tree_height_m)
+    crown = partial(
+        canopy_skin,
+        zone=canopy,
+        heat=heat,
+        name="canopy",
+        shade_m=CROWN_REACH * tree_height_m,
+    )
+    under = partial(_patchy, heat=heat, shade_m=SHADE_REACH * tree_height_m)
     rock = partial(under, zone=thermal.ROCK, name="rock")
-    floor = partial(under, zone=canopy, name="floor")
+    floor = partial(under, zone=thermal.SOIL, name="floor")
     leaf = _material("leaf", partial(_crown, foliage=crown))
-    bark = _material("bark", partial(_lit, surface=partial(_shaded, skin=crown)))
+    bark = _material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
     return Look(
         ground=_material("ground", partial(_floor, rock=rock, forest=floor)),
         stone=_material("stone", partial(_boulder, stone=rock)),
@@ -184,11 +194,17 @@ def _radiating(tree_height_m: float, heat: Heat) -> Look:
     )
 
 
-def _shaded(
-    tree: bpy.types.NodeTree, _: bpy.types.NodeSocket, skin: Surface
+def _patchy(
+    tree: bpy.types.NodeTree,
+    normal: bpy.types.NodeSocket,
+    zone: thermal.Zone,
+    heat: Heat,
+    name: str,
+    shade_m: float,
 ) -> bpy.types.NodeSocket:
-    """`skin` out of the sun and sky, as a trunk is under its crown."""
-    return skin(tree, combine(tree, 0.0, 0.0, -1.0))
+    """Ground warmest in the patches EO draws darkest."""
+    dark = 1.0 - Num(tree, spread(tree, _lichen(tree)))
+    return ground_skin(tree, normal, zone, heat, name, shade_m, dark.socket)
 
 
 def _material(

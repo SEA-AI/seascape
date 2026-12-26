@@ -159,12 +159,18 @@ def canopy_gain_j_m3k(tree_height_m: float) -> float:
     return _AIR_HEAT_CAPACITY_J_M3K * (VON_KARMAN / math.log(z_m / roughness_m)) ** 2
 
 
-# What rock draws of a daily cycle, per kelvin its surface swings: sqrt(omega k rho
-# c_p), a semi-infinite solid's flux (Carslaw & Jaeger, Conduction of Heat in Solids,
-# section 2.6). Granite at 300 K: k 2.79 W m^-1 K^-1, rho 2630 kg m^-3, c_p 775 J kg^-1
-# K^-1 (Incropera & DeWitt, Table A.3). Limitation: in step with the surface, where the
-# real flux leads it by 3 h.
-_U_ROCK_W_M2K = math.sqrt(2.0 * math.pi / 86400.0 * 2.79 * 2630.0 * 775.0)
+def _daily_u_w_m2k(k_w_mk: float, rho_kg_m3: float, c_p_j_kgk: float) -> float:
+    """What a deep solid draws of a daily cycle, per kelvin its surface swings:
+    sqrt(omega k rho c_p) (Carslaw & Jaeger, Conduction of Heat in Solids, section 2.6).
+
+    Limitation: in step with the surface, where the real flux leads it by 3 h.
+    """
+    return math.sqrt(2.0 * math.pi / 86400.0 * k_w_mk * rho_kg_m3 * c_p_j_kgk)
+
+
+# Granite at 300 K, and soil (Incropera & DeWitt, Table A.3).
+_U_ROCK_W_M2K = _daily_u_w_m2k(2.79, 2630.0, 775.0)
+_U_SOIL_W_M2K = _daily_u_w_m2k(0.52, 2050.0, 1840.0)
 
 
 @dataclass(frozen=True)
@@ -172,10 +178,10 @@ class Zone:
     """A material on a vessel or on land, and what lies behind it.
 
     `absorptance` is the one the balance uses; `absorptance_range` is what the material
-    spans, white to dark where colour matters. `replace` it to paint a hull. `u_w_m2k`
-    runs from the interior to the outer skin; inf pins the skin to the interior, as
-    exhaust metal's. `wind_gain_j_m3k` is what each m/s of wind adds to its W m^-2 K^-1
-    to the air.
+    spans, white to dark where colour matters. `replace` it to paint a hull; land runs
+    over the whole range, by tree or by patch. `u_w_m2k` runs from the interior to the
+    outer skin; inf pins the skin to the interior, as exhaust metal's. `wind_gain_j_m3k`
+    is what each m/s of wind adds to its W m^-2 K^-1 to the air.
     """
 
     emissivity: float  # broadband, LWIR
@@ -261,17 +267,20 @@ ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
 
 
 def canopy(tree_height_m: float) -> Zone:
-    """Conifers of that mean height.
+    """Trees of that mean height.
 
     Judgement: emissivity 0.98; a leaf's few percent of reflectance is mostly caught by
     the next (Salisbury & Milton, "Thermal infrared (2.5- to 13.5-um) directional
     hemispherical reflectance of leaves", PE&RS 54, 1988). Absorptance is net of vapour:
     about 0.9 of the sun, less the 0.38 to 0.48 of it that evaporates water, from
     Baldocchi et al., Global Change Biology 6 (suppl. 1) 69, 2000, table 4, sensible
-    over latent heat of 1.1-1.6 in boreal conifers.
+    over latent heat of 1.1-1.6 in boreal conifers. That is a stand's mean, 0.5.
+    Judgement: one tree keeps 0.6 to 1.4 times as much. Leuzinger & Koerner, Agric. For.
+    Meteorol. 146 29, 2007, give conifers' and open broadleaves' crowns 0.3 to 2.7 K
+    over the air, and dense broadleaves' 4.5 to 5 K.
     """
     gain = canopy_gain_j_m3k(tree_height_m)
-    return Zone(0.98, (0.47, 0.56), 0.5, "none", 0.0, gain)
+    return Zone(0.98, (0.3, 0.7), 0.5, "none", 0.0, gain)
 
 
 # Iron and steel, rusted red, sheet, 22 C: 0.69; carbon, candle soot, 20 C: 0.95; soil,
@@ -286,6 +295,16 @@ GRIME_EMISSIVITY = 0.92
 RUST_ABSORPTANCE = 0.75
 GRIME_ABSORPTANCE = 0.8
 SOOT_ABSORPTANCE = PAINT_ABSORPTANCE[1]
+
+# A forest's floor, soil as grime is. Judgement: a fifth of the sun it absorbs leaves as
+# vapour from dry litter, two thirds from wet moss, and the mean of both.
+SOIL = Zone(
+    GRIME_EMISSIVITY,
+    (GRIME_ABSORPTANCE / 3.0, GRIME_ABSORPTANCE * 0.8),
+    GRIME_ABSORPTANCE * 17.0 / 30.0,
+    "ground",
+    _U_SOIL_W_M2K,
+)
 
 type WearLayer = Literal["grime", "rust", "soot"]
 WEAR_LAYERS: tuple[WearLayer, ...] = get_args(WearLayer.__value__)

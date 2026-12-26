@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -7,9 +8,9 @@ from pathlib import Path
 import bpy
 import numpy as np
 import pytest
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
-from seascape.blender import blend, faces, heat, land, scene, vessels
+from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
 from seascape.config import Band, Land
 from seascape.outputs.labels import horizon_px
 from seascape.physics import earth, lwir, terrain, thermal, trees
@@ -158,11 +159,18 @@ def test_the_ground_behind_rock_follows_the_air_alone() -> None:
     assert unmoved_k == rock_k
 
 
-def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
-    """Solved by finite differences of k T'' = i omega rho c T over 3 m of granite: its
-    surface swings 1 K, its foot stays.
+@pytest.mark.parametrize(
+    ("zone", "k", "rho_c"),
+    [(thermal.ROCK, 2.79, 2630.0 * 775.0), (thermal.SOIL, 0.52, 2050.0 * 1840.0)],
+    ids=["granite", "soil"],
+)
+def test_ground_draws_heat_as_a_deep_solid_over_a_day(
+    zone: thermal.Zone, k: float, rho_c: float
+) -> None:
+    """Solved by finite differences of k T'' = i omega rho c T over 3 m: its surface
+    swings 1 K, its foot stays.
     """
-    k, rho_c, step_m = 2.79, 2630.0 * 775.0, 0.005
+    step_m = 0.005
     n = 600
     decay = 1j * 2.0 * np.pi / 86400.0 * rho_c * step_m**2 / k
     system = np.diag(np.full(n, 2.0 + decay))
@@ -171,20 +179,23 @@ def test_rock_draws_heat_as_a_deep_solid_over_a_day() -> None:
     drive[0] = 1.0
     first = np.linalg.solve(system, drive)[0]
     flux = k * (1.0 - first) / step_m + 0.5 * decay * k / step_m
-    assert thermal.ROCK.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
+    assert zone.u_w_m2k == pytest.approx(abs(flux), rel=0.01)
 
 
-def test_a_canopy_stays_near_the_air_in_the_sun() -> None:
+def test_every_canopy_stays_nearer_the_air_in_the_sun_than_the_ground() -> None:
     env = thermal.Environment(
         t_air_k=290.0, t_sea_k=288.0, wind_m_s=3.0, sun_elevation_rad=math.radians(50)
     )
-    canopy, rock = (
+    canopy = thermal.canopy(15.0)
+    zones = [replace(canopy, absorptance=a) for a in canopy.absorptance_range]
+    palest, darkest, soil, rock = (
         float(thermal.lit_temperature_k(z, env, 1.0, 0.7)) - 290.0
-        for z in (thermal.canopy(15.0), thermal.ROCK)
+        for z in (*zones, thermal.SOIL, thermal.ROCK)
     )
-    # Dense broadleaves run 4.5 to 5 K over the air (Leuzinger & Koerner, Agric. For.
+    # Dense broadleaves run up to 5 K over the air (Leuzinger & Koerner, Agric. For.
     # Meteorol. 146 29, 2007), conifers less.
-    assert 0.0 < canopy < 4.5 < rock
+    assert 0.0 < palest < darkest < 5.0
+    assert darkest < soil < rock
 
 
 def _instances() -> list[tuple[bpy.types.Object, Matrix]]:
@@ -260,6 +271,13 @@ def test_land_is_seen_through_the_haze(band: Band) -> None:
         assert surface.from_node.name == "haze", skin.name
 
 
+def test_land_glows_with_the_sun_down() -> None:
+    built = scene.build(
+        variant(land=[_coast()], sky={"sun_elevation_deg": -10.0}), "ir"
+    )
+    assert built.cameras
+
+
 def test_each_island_s_canopy_settles_by_its_own_trees() -> None:
     forests = [_coast(tree_height_m=h) for h in (5.0, 40.0)]
     scene.build(variant(land=forests), "ir")
@@ -276,7 +294,8 @@ def test_each_island_s_canopy_settles_by_its_own_trees() -> None:
         for n in leaf.node_tree.nodes
         if n.bl_idname == "ShaderNodeTexImage" and n.image.name.startswith("canopy")
     }
-    assert len(tables) == 2
+    palest_and_darkest = 2
+    assert len(tables) == 2 * palest_and_darkest
 
 
 def test_the_ground_ends_deep_and_past_its_ellipse() -> None:
@@ -459,38 +478,59 @@ def test_a_forest_reads_near_the_air_and_sunlit_rock_warmer(tmp_path: Path) -> N
     assert rock_k > forest_k + 1.0
 
 
+SEEN_PX = 20
+BARE = {land.FOREST: 0.0, land.HEIGHT: 5.0}
+WOODED = BARE | {land.FOREST: 1.0}
+SPLASHED = BARE | {land.HEIGHT: 0.0}
+
+
 def _seen(
     material: bpy.types.Material,
     path: Path,
-    forest: float = 0.0,
-    height_m: float = 5.0,
+    ground: Mapping[str, float] = BARE,
     camera_m: float = 10.0,
-    roof_m: float | None = None,
+    card: Vector | None = None,
+    sheets: int = 1,
+    across_m: float = 40.0,
+    sky: float = 1.0,
 ) -> np.ndarray:
-    """The median pixel (3,) of a level sheet of `material`, `forest` and `height_m`
-    all over, under a white sky, from `camera_m` over it or, negative, under.
+    """The median pixel (3,) of a level sheet of `material`, standing for `ground` all
+    over, under a `sky` that bright, from `camera_m` over it or, negative, under. The
+    frame is `across_m` wide, over `sheets` side by side, one more past it each way. A
+    `card` that far off faces it and hides three quarters of the sky about it.
     """
     for left in list(bpy.data.objects):
         bpy.data.objects.remove(left)
     sc = bpy.context.scene
     sc.render.engine, sc.cycles.samples = "CYCLES", 16
-    sc.render.resolution_x = sc.render.resolution_y = 24
+    sc.render.resolution_x = sc.render.resolution_y = SEEN_PX
     sc.render.image_settings.file_format = "OPEN_EXR"
     sc.world = bpy.data.worlds.new("white")
-    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1,) * 4
-    bpy.ops.mesh.primitive_plane_add(size=60.0)
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (sky,) * 4
+    bpy.ops.mesh.primitive_plane_add(size=1.0)
     sheet = bpy.context.object.data
-    for name, value in ((land.FOREST, forest), (land.HEIGHT, height_m)):
+    bpy.data.objects.remove(bpy.context.object)
+    wide_m = across_m / sheets
+    for i in range(-1, sheets + 1):
+        laid = bpy.data.objects.new("sheet", sheet)
+        laid.location.x = (i + 0.5) * wide_m - across_m / 2
+        laid.scale = (wide_m, 2.0 * across_m, 1.0)
+        sc.collection.objects.link(laid)
+    for name, value in ground.items():
         sheet.attributes.new(name, "FLOAT", "POINT").data.foreach_set(
             "value", [value] * len(sheet.vertices)
         )
     sheet.materials.append(material)
-    if roof_m is not None:
-        bpy.ops.mesh.primitive_plane_add(size=80.0, location=(0.0, 0.0, roof_m))
+    if card is not None:
+        bpy.ops.mesh.primitive_plane_add(
+            size=10.0 / 3.0 * card.length,
+            location=card,
+            rotation=card.to_track_quat("Z", "Y").to_euler(),
+        )
     turn = 0.0 if camera_m > 0.0 else math.pi
     bpy.ops.object.camera_add(location=(0.0, 0.0, camera_m), rotation=(turn, 0.0, 0.0))
     sc.camera = bpy.context.object
-    sc.camera.data.type, sc.camera.data.ortho_scale = "ORTHO", 40.0
+    sc.camera.data.type, sc.camera.data.ortho_scale = "ORTHO", across_m
     sc.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
     return np.median(blend.read(path)[..., :3].reshape(-1, 3), axis=0)
@@ -504,7 +544,7 @@ def _kelvin(pixel: np.ndarray) -> float:
 @pytest.mark.usefixtures("empty_blend")
 def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
     ground = land._painted().ground
-    floor, rock = (_seen(ground, tmp_path / "a.exr", forest=f) for f in (1.0, 0.0))
+    floor, rock = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (WOODED, BARE))
     assert floor[1] > 1.5 * floor[2]
     assert rock[1] < 1.1 * rock[2]
 
@@ -513,7 +553,7 @@ def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("empty_blend")
 def test_rock_the_sea_splashes_is_dark(tmp_path: Path) -> None:
     ground = land._painted().ground
-    wet, dry = (_seen(ground, tmp_path / "a.exr", height_m=h) for h in (0.0, 5.0))
+    wet, dry = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (SPLASHED, BARE))
     # Judgement: more than the belt's share where its edge strays.
     assert 0.2 < wet[1] / dry[1] < 0.6
 
@@ -544,10 +584,12 @@ def test_bark_stays_cooler_than_the_sunny_leaf(tmp_path: Path) -> None:
 def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
     look = land._radiating(15.0, SUNNY)
     open_k, shaded_k = (
-        _kelvin(_seen(look.stone, tmp_path / "a.exr", camera_m=3.0, roof_m=z))
-        for z in (None, 5.0)
+        _kelvin(
+            _seen(look.stone, tmp_path / "a.exr", camera_m=3.0, card=z, across_m=0.5)
+        )
+        for z in (None, Vector((0.0, 0.0, 5.0)))
     )
-    # Judgement: past the noise of a median over 576 pixels.
+    # Judgement: past the noise of a median over 400 pixels.
     assert open_k > shaded_k + 3.0
 
 
@@ -560,10 +602,140 @@ def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -
                 land._radiating(tall_m, SUNNY).stone,
                 tmp_path / "a.exr",
                 camera_m=3.0,
-                roof_m=20.0,
+                card=Vector((0.0, 0.0, 20.0)),
+                across_m=0.5,
             )
         )
         for tall_m in (5.0, 15.0)
     )
-    # Judgement: past the noise of a median over 576 pixels.
+    # Judgement: past the noise of a median over 400 pixels.
     assert low_k > tall_k + 1.0
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_ground_a_forest_hides_from_the_night_sky_stays_warmer(tmp_path: Path) -> None:
+    """It mirrors a black sky, or what it mirrors of the card would tell too."""
+    night = heat.surroundings(variant(sky={"sun_elevation_deg": -20.0}))
+    ground = land._radiating(15.0, night).ground
+    open_k, hidden_k = (
+        _kelvin(
+            _seen(
+                ground,
+                tmp_path / "a.exr",
+                ground=WOODED,
+                camera_m=3.0,
+                card=card,
+                across_m=0.5,
+                sky=0.0,
+            )
+        )
+        for card in (None, Vector((0.0, 0.0, 5.0)))
+    )
+    assert hidden_k > open_k + 0.5
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_forest_s_floor_warms_as_soil(tmp_path: Path) -> None:
+    """In little wind, where soil and leaves part most, under a sky about as bright, so
+    little hangs on how much of it each mirrors.
+    """
+    calm = heat.surroundings(
+        variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 1.0})
+    )
+    ground = land._radiating(15.0, calm).ground
+    warm = lwir.band_radiance(290.0)
+    floor = _seen(ground, tmp_path / "a.exr", ground=WOODED, sky=warm)
+    soil_k = thermal.lit_temperature_k(
+        thermal.SOIL, calm.env, math.sin(math.radians(50.0)), 1.0
+    )
+    # Judgement: its ledges tilt it from the sun, by a kelvin or so.
+    assert _kelvin(floor) == pytest.approx(soil_k, abs=1.5)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
+    """The sun is overhead, or the ledges would tell more than the patches."""
+    noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
+    looks = land._painted(), land._radiating(15.0, noon)
+    seen = []
+    for look in looks:
+        _seen(look.ground, tmp_path / "a.exr", ground=WOODED, across_m=8.0)
+        seen.append(blend.read(tmp_path / "a.exr")[..., 0].ravel())
+    # Measured: the ledges' tilt blurs both to -0.45. Patches of their own would give 0.
+    assert np.corrcoef(np.array(seen))[0, 1] < -0.3
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_no_two_trees_are_as_warm(tmp_path: Path) -> None:
+    """A row of flat crowns alike but for the tree they stand for."""
+    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+    _seen(leaf, tmp_path / "a.exr", sheets=10)
+    seen = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
+    crowns_k = np.median(seen.reshape(SEEN_PX, 10, -1), axis=(0, 2))
+    # Leuzinger & Koerner 2007: crowns run 0.3 to 2.7 K over the air. Judgement: 0.5 K
+    # is past the noise.
+    assert 0.5 < np.ptp(crowns_k) < 2.4
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_tree_brightest_in_eo_is_the_coolest(tmp_path: Path) -> None:
+    looks = land._painted(), land._radiating(15.0, SUNNY)
+    seen = []
+    for look in looks:
+        _seen(look.leaf["pine"], tmp_path / "a.exr", sheets=10)
+        sheets = blend.read(tmp_path / "a.exr")[..., 0].reshape(SEEN_PX, 10, -1)
+        seen.append(np.median(sheets, axis=(0, 2)))
+    assert np.corrcoef(np.array(seen))[0, 1] < -0.9
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_leaf_its_crown_hides_from_the_sun_stays_cooler(tmp_path: Path) -> None:
+    """A card square to a low sun hides three quarters of the sky around the sun, and a
+    third of the sky overhead.
+    """
+    low = heat.surroundings(variant(sky={"sun_elevation_deg": 20.0}))
+    leaf = land._radiating(15.0, low).leaf["pine"]
+    sun = Vector(low.sun)
+    open_k, hidden_k = (
+        _kelvin(_seen(leaf, tmp_path / "a.exr", card=card, across_m=0.5))
+        for card in (None, 1.5 * sun)
+    )
+    assert open_k > hidden_k + 0.5
+
+
+@pytest.mark.render
+def test_shade_leaves_a_stand_as_warm_on_the_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A canopy's absorptance is its stand's mean, shade included. The sun is abeam."""
+
+    def kelvin() -> float:
+        scenario = variant(
+            rig={"height_m": 6.0},
+            cameras={"ir": {"hfov_deg": 2.0, "width_px": 48, "height_px": 12}},
+            land=[_coast(range_m=300.0, height_m=5.0, tree_cover=1.0)],
+            sky={"sun_bearing_deg": 90.0, "sun_elevation_deg": 40.0},
+        )
+        built = scene.build(scenario, "ir")
+        sc = bpy.context.scene
+        sc.camera = built.cameras["bow_ir"]
+        sc.render.resolution_x, sc.render.resolution_y = 48, 12
+        sc.cycles.samples = 16
+        sc.render.filepath = str(tmp_path / "a.exr")
+        bpy.ops.render.render(write_still=True)
+        above_the_shore = blend.read(tmp_path / "a.exr")[7:, :, 0]
+        return float(np.mean(lwir.brightness_temperature(above_the_shore)))
+
+    def evenly(tree: bpy.types.NodeTree, *_: object) -> bpy.types.NodeSocket:
+        return blend.scalar(tree, "ADD", land_heat.CANOPY_OPEN, 0.0)
+
+    shaded_k = kelvin()
+    monkeypatch.setattr(land_heat, "_open_sky", evenly)
+    # Measured: counted twice, the shade cools the stand by 0.29 K.
+    assert shaded_k == pytest.approx(kelvin(), abs=0.2)
