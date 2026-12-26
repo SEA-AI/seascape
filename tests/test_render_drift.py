@@ -627,7 +627,7 @@ def _sea_reflectance(scenario: Scenario, depression_deg: float) -> float:
         ]
     )
 
-    # Judgement: reseeded, the mean moves by 0.6 %, a tenth of what the test allows.
+    # Judgement: reseeded, the mean moves by 0.6 %, well inside the test's tolerance.
     rays = 2000
     rng = np.random.default_rng(0)
     origin = np.vstack(

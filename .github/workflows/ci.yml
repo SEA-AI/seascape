@@ -121,16 +121,20 @@ jobs:
           key: assets-${{ steps.bpy.outputs.version }}-${{ hashFiles('seascape/assets/*.toml', 'seascape/blender/meshes.py', 'seascape/blender/wear.py') }}
           restore-keys: assets-
 
-      # The first shard to end saves the cache for all, so each fills it: with every
-      # sky, and every hull as this code parses it.
+      # The first shard to end saves the cache for all, so each fills it with every sky
+      # and every hull. A restored .blend may be an older parser's, so it goes first.
       - if: steps.assets.outputs.cache-hit != 'true'
         run: |
           find ~/.cache/seascape -name '*.blend*' -delete || true
-          uv run pytest -k "the_library_labels or the_import_is_the_mesh"
+          uv run pytest \
+            tests/test_zones.py::test_the_import_is_the_mesh_its_zones_were_given_on \
+            tests/test_render_drift.py::test_the_library_labels_the_sun_and_cover_its_photo_holds
 
       - run: uv run pytest --shard ${{ matrix.shard }} --durations=20 --cov=seascape
         env:
           COVERAGE_FILE: .coverage.${{ strategy.job-index }}
+          # Four workers share four cores: more BLAS threads only wait on each other.
+          OPENBLAS_NUM_THREADS: 1
 
       - uses: actions/upload-artifact@v7
         with:

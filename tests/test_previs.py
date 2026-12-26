@@ -315,10 +315,10 @@ def _frames(path: Path) -> int:
 def test_each_video_holds_a_frame_per_sample(tmp_path: Path) -> None:
     scenario = variant(
         objects=[target("usv_magura", 100.0, 20.0, speed_mps=5.0)],
-        outputs={"duration_s": 1.0, "fps": 10},
+        outputs={"duration_s": 0.4, "fps": 10},
     )
 
-    drawn = previs.draw(scenario, tmp_path, "usv", video_fps=2.0)
+    drawn = previs.draw(scenario, tmp_path, "usv", video_fps=5.0)
 
     assert all(path.exists() for path in drawn.stills.values())
     assert [_frames(path) for path in drawn.videos.values()] == [2, 2]

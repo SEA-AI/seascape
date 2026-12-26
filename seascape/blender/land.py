@@ -432,9 +432,9 @@ def _ground(
     mesh = bpy.data.meshes.new(name)
     points = np.column_stack([p_world, up + earth.sea_z_m(*p_world.T, radius_m)])
     mesh.from_pydata(
-        points,
+        points.tolist(),
         [],
-        faces[(up[faces] > -terrain.SEABED_M).any(axis=1)],
+        faces[(up[faces] > -terrain.SEABED_M).any(axis=1)].tolist(),
         shade_flat=False,
     )
     wooded = terrain.wooded(height, land.tree_cover, rng)
@@ -470,14 +470,14 @@ def _house(
 def _grown(
     mix: Mapping[trees.SpeciesName, int], rng: np.random.Generator
 ) -> list[tuple[trees.SpeciesName, bpy.types.Mesh]]:
-    """Trees 1 m tall, `mix` of each species, with a slot for bark, then for leaves.
-    Blender reads lists several times as fast as it does arrays.
-    """
+    """Trees 1 m tall, `mix` of each species, with a slot for bark, then for leaves."""
     grown = []
     for species, count in mix.items():
         for _ in range(count):
             tree = trees.grow(trees.SPECIES[species], rng)
             mesh = bpy.data.meshes.new(species)
+            # As lists: from_pydata walks its arguments in Python, slowly over arrays.
+            # https://docs.blender.org/api/current/bpy.types.Mesh.html
             mesh.from_pydata(
                 tree.points.tolist(), [], tree.faces.tolist(), shade_flat=False
             )
