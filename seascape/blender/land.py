@@ -465,11 +465,7 @@ def _ground(
     sites, lift_m, yard = terrain.settled(
         x_m, y_m, height, wooded, land.houses, settling
     )
-    for key, values in (
-        (FOREST, wooded & ~yard),
-        (YARD, yard),
-        (HEIGHT, height),
-    ):
+    for key, values in ((FOREST, wooded & ~yard), (YARD, yard), (HEIGHT, height)):
         mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set(
             "value", values.ravel().astype(np.float32)
         )
