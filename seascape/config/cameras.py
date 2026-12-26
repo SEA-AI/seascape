@@ -133,7 +133,7 @@ class Agc(Model):
         description="The most one histogram bin counts, as a fraction of the frame's "
         "pixels, or of its detail when information-based.",
     )
-    # Judgement: a power 1 / ace, read off the curves of datasheet Rev 114, Figure 28.
+    # A power 1 / ace: datasheet Rev 114, Figure 28.
     ace: float = Field(
         default=0.97,
         ge=0.5,
@@ -453,12 +453,13 @@ def sources(video: Video) -> tuple[Name, ...]:
     return video.cameras if isinstance(video, Stitch) else (video.camera,)
 
 
-# Judgement: what Oceanus accepts for a ptu to hold.
 PTU_ELEVATION_DEG = (-20.0, 20.0)
 
 
 class Ptu(Model):
-    """A pan-tilt unit: it holds its head's pitch, and pans in a turn by the ptu."""
+    """A pan-tilt unit: it holds its head's pitch, within the range a Sentry's own
+    setting takes, and pans in a turn by the ptu.
+    """
 
     elevation_deg: float = Field(
         default=0.0,

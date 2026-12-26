@@ -10,14 +10,11 @@ import numpy as np
 from seascape.config import Agc as Flir
 from seascape.config import Clahe, Toning
 
-# Judgement: radiometric cameras' unit; a Boson's counts per kelvin are not published.
+# A radiometric Boson+ writes kelvin x 100 (datasheet 102-2013-45 Rev 114, §6.2).
 CENTIKELVIN = 100
 COUNTS = np.iinfo(np.uint16).max + 1
 # Judgement: FLIR publishes no spatial extent for the Boson's detail filter.
 SMOOTHING_PX = 5
-# Judgement: SEA.AI's own settings for the frames it records in 16-bit. OpenCV truncates
-# the clip to whole pixels a count, at least 1: on a 640 x 512 frame, all under 6.4 act
-# as 1.
 CLAHE_CLIP, CLAHE_TILE_PX = 4.0, 160
 
 
@@ -50,6 +47,10 @@ type Layers = tuple[np.ndarray, np.ndarray | None]
 
 
 def _clahe(t_k: np.ndarray) -> np.ndarray:
+    """The CLAHE SEA.AI's thermal worker runs on 16-bit frames, 4 x 4 tiles on one of
+    640 x 512. OpenCV truncates the clip to whole pixels a count, at least 1: on that
+    frame, all under 6.4 act as 1.
+    """
     tiles = max(1, round(max(t_k.shape) / CLAHE_TILE_PX))
     equalised = cv2.createCLAHE(CLAHE_CLIP, (tiles, tiles)).apply(counts(t_k))
     stretched = np.zeros(t_k.shape, np.uint8)

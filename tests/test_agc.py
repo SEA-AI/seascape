@@ -147,7 +147,7 @@ def test_rounding_is_no_detail() -> None:
         spans(agc.Agc(Agc(**WEIGHTED | {"information_based": on}))(t_k))
         for on in (True, False)
     )
-    # Judgement: one count spans 5 greys on the first ramp.
+    # By hand: the first ramp's 20 counts span about 90 greys, so one spans under 5.
     assert boson == pytest.approx(plateau, abs=5)
 
 
@@ -231,7 +231,7 @@ def test_the_curve_follows_a_step_change_over_the_time_constant(setting: Agc) ->
     for _ in range(9):
         tone(after)
     moved = 1 - math.exp(-1)
-    # Judgement: half a grey of rounding on each of the two.
+    # By hand: half a grey of rounding on each of the two.
     assert tone(after)[30, 0] == pytest.approx(was + moved * (becomes - was), abs=1.01)
     for _ in range(200):
         tone(after)
