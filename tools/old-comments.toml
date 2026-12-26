@@ -4,11 +4,6 @@
 "seascape/blender/heat.py" = 10
 "seascape/blender/land.py" = 3
 "seascape/blender/land_heat.py" = 3
-"seascape/config/cameras.py" = 11
-"seascape/config/loader.py" = 24
-"seascape/outputs/agc.py" = 6
 "seascape/physics/terrain.py" = 1
 "seascape/physics/thermal.py" = 25
-"tests/test_agc.py" = 4
-"tests/test_config.py" = 11
 "tests/test_land.py" = 12

@@ -10,15 +10,11 @@ import numpy as np
 from seascape.config import Agc as Flir
 from seascape.config import Clahe, Toning
 
-# The unit radiometric thermal cameras write, so real and rendered frames read alike.
+# A radiometric Boson+ writes kelvin x 100 (datasheet 102-2013-45 Rev 114, §6.2).
 CENTIKELVIN = 100
 COUNTS = np.iinfo(np.uint16).max + 1
 # Judgement: FLIR publishes no spatial extent for the Boson's detail filter.
 SMOOTHING_PX = 5
-# Measured: SEA.AI's own settings for the frames it records in 16-bit, which rebuild the
-# 8-bit of 27 recorded Boson frames to a mean error under 3 grey levels. OpenCV
-# truncates the clip to whole pixels a count, at least 1: on a 640 x 512 frame 4 acts as
-# 1, and so does all under 6.4.
 CLAHE_CLIP, CLAHE_TILE_PX = 4.0, 160
 
 
@@ -38,16 +34,23 @@ def kelvin(path: Path) -> np.ndarray | None:
     return image / CENTIKELVIN
 
 
-# Numerics: whole counts leave a smooth frame about this much detail.
+# Judgement: about the detail that whole counts leave in a smooth frame.
 ROUNDING_COUNTS = 1.0
-# Judgement: what a smooth pixel still counts as, so a few noisy ones cannot take every
-# grey from a frame that is smooth but for them.
+# Judgement: enough that a few noisy pixels cannot take a smooth frame's every grey.
 SMOOTH_COUNTS = 0.01
+
+# Judgement: FLIR's AGC counts in its 14-bit unit, of which the 16-bit data holds
+# quarters (FLIR Camera Adjustments, 2018, 102-2013-100-01 §2.0).
+BIN_COUNTS = 4
 
 type Layers = tuple[np.ndarray, np.ndarray | None]
 
 
 def _clahe(t_k: np.ndarray) -> np.ndarray:
+    """The CLAHE SEA.AI's thermal worker runs on 16-bit frames, 4 x 4 tiles on one of
+    640 x 512. OpenCV truncates the clip to whole pixels a count, at least 1: on that
+    frame, all under 6.4 act as 1.
+    """
     tiles = max(1, round(max(t_k.shape) / CLAHE_TILE_PX))
     equalised = cv2.createCLAHE(CLAHE_CLIP, (tiles, tiles)).apply(counts(t_k))
     stretched = np.zeros(t_k.shape, np.uint8)
@@ -59,7 +62,6 @@ def _layers(t_k: np.ndarray, setting: Flir) -> Layers:
     c = counts(t_k)
     if not setting.information_based:
         return c, None
-    # A step well past `smoothing` stays in the background.
     c = c.astype(np.float32)
     low = cv2.bilateralFilter(c, SMOOTHING_PX, setting.smoothing, SMOOTHING_PX)
     return low, c - low
@@ -70,31 +72,26 @@ def _transfer(frames: list[Layers], setting: Flir) -> np.ndarray:
     weights = np.ones(c.size)
     details = [high for _, high in frames if high is not None]
     if details:
-        # Judgement: the Boson+ datasheet weights detail pixels up (§6.8.1) without
-        # saying by how much. Here a pixel counts in proportion to its detail, so a
-        # smooth sky takes fewer greys, and frames of even texture equalise as plateau
-        # does. A camera's noise is detail too.
+        # The Boson+ datasheet, §6.8.1, does not say how much more detail weighs.
         detail = np.concatenate([np.abs(high).ravel() for high in details])
         weights = np.maximum(detail - ROUNDING_COUNTS, SMOOTH_COUNTS)
     return _plateau(c, weights, setting)
 
 
 def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
-    """Each count's slope is the blend of its clipped histogram share and the linear
+    """Each bin's slope is the blend of its clipped histogram share and the linear
     ramp, scaled up until the curve fills 0-255 but never steeper than the max gain.
     A curve that cannot fill the range, as a bland frame's cannot, is centred on it.
     ACE bends the result.
     """
-    low = int(c.min())
-    hist = np.bincount(c - low, weights=weights)
+    bins = c // BIN_COUNTS
+    low = int(bins.min())
+    hist = np.bincount(bins - low, weights=weights)
     hist = np.minimum(hist, setting.plateau * weights.sum())
     slope = (
         setting.linear_fraction / hist.size
         + (1 - setting.linear_fraction) * hist / hist.sum()
     )
-    # The gain that fills 255 once the steepest counts sit at the cap: at each
-    # breakpoint the m steepest are clipped, and the fill is linear in between. A
-    # count the frame lacks has no slope to clip, and would make the fill 0 * inf.
     steepest = np.sort(slope[slope > 0])[::-1]
     gains = setting.max_gain / steepest
     filled = setting.max_gain * np.arange(1, steepest.size + 1) + gains * (
@@ -102,10 +99,11 @@ def _plateau(c: np.ndarray, weights: np.ndarray, setting: Flir) -> np.ndarray:
     )
     gain = np.interp(255, np.r_[0, filled], np.r_[0, gains])
     slope = np.minimum(gain * slope, setting.max_gain)
-    # Each count at the middle of its step, the curve centred on 127.5.
-    level = 127.5 + np.cumsum(slope) - slope / 2 - slope.sum() / 2
+    level = np.r_[0, np.cumsum(slope)]
+    edges = (low + np.arange(level.size)) * BIN_COUNTS - 0.5
+    level += 127.5 - np.interp([c.min(), c.max()], edges, level).mean()
     level = 255.0 * np.clip(level / 255.0, 0.0, 1.0) ** (1.0 / setting.ace)
-    return np.interp(np.arange(COUNTS), low + np.arange(level.size), level)
+    return np.interp(np.arange(COUNTS), edges, level)
 
 
 def _grey(frame: Layers, curve: np.ndarray, setting: Flir) -> np.ndarray:

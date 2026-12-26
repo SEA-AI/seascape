@@ -112,7 +112,7 @@
         },
         "max_gain": {
           "title": "Max Gain",
-          "description": "The steepest the transfer curve may be before ACE bends it, in grey levels per centikelvin, so noise on a bland frame stays grain.",
+          "description": "The steepest the transfer curve may be before ACE bends it, in grey levels per 4 centikelvin, a 14-bit count, so noise on a bland frame stays faint.",
           "default": 1.38,
           "anyOf": [
             {
@@ -3053,7 +3053,7 @@
     },
     "Ptu": {
       "additionalProperties": false,
-      "description": "A pan-tilt unit: it holds its head's pitch, and pans in a turn by the ptu.",
+      "description": "A pan-tilt unit: it holds its head's pitch, within the range a Sentry's own\nsetting takes, and pans in a turn by the ptu.",
       "properties": {
         "elevation_deg": {
           "title": "Elevation Deg",

@@ -13,12 +13,15 @@ hfov_deg = 136.0
 lens = { fisheye = [0.0, 0.0, 0.0, 0.0] }
 
 [cameras.t2]
-preset = "boson_640_24deg"
+preset = "boson_plus_640_24deg"
 yaw_deg = -11.4
+# Measured: the profile a unit reported while recording in 2026, t1's too.
+agc = { preset = "high_contrast" }
 
 [cameras.t1]
-preset = "boson_640_24deg"
+preset = "boson_plus_640_24deg"
 yaw_deg = 11.4
+agc = { preset = "high_contrast" }
 
 [videos]
 RGB1 = { kind = "undistortion", camera = "rgb1", hfov_deg = 130.0, vfov_deg = 65.5, downscale = 2 }
