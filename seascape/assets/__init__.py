@@ -1,6 +1,5 @@
 """Asset manifest: where a mesh comes from, and the download cache."""
 
-import contextlib
 import hashlib
 import math
 import os
@@ -30,6 +29,7 @@ HUB = "huggingface.co"
 # Python's own default is none, so a server that stops sending hangs the build:
 # https://docs.python.org/3/library/socket.html#socket.setdefaulttimeout.
 TIMEOUT_S = 30.0
+_REFUSED = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND)
 MANIFEST = resources.files("seascape.assets") / "assets.toml"
 
 
@@ -416,11 +416,14 @@ def _hub_token() -> str | None:
     """The Hugging Face login its own tools keep, where they keep it:
     https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables.
     """
-    if token := os.environ.get("HF_TOKEN"):
+    # A header with the newline a secret file ends in raises an error that quotes it:
+    # test_a_token_s_newline_is_dropped.
+    if token := os.environ.get("HF_TOKEN", "").strip():
         return token
-    home = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface"))
-    kept = Path(os.environ.get("HF_TOKEN_PATH", home / "token"))
-    return kept.read_text().strip() if kept.exists() else None
+    cache = os.environ.get("XDG_CACHE_HOME") or "~/.cache"
+    home = os.environ.get("HF_HOME") or f"{cache}/huggingface"
+    kept = Path(os.environ.get("HF_TOKEN_PATH") or f"{home}/token").expanduser()
+    return kept.read_text().strip() or None if kept.exists() else None
 
 
 def _open(url: str) -> IO[bytes]:
@@ -436,8 +439,11 @@ def _open(url: str) -> IO[bytes]:
     request = urllib.request.Request(url)
     if token := _hub_token():
         request.add_unredirected_header("Authorization", f"Bearer {token}")
-        with contextlib.suppress(urllib.error.HTTPError):
+        try:
             return urllib.request.urlopen(request, timeout=TIMEOUT_S)
+        except urllib.error.HTTPError as error:
+            if error.code not in _REFUSED:
+                raise
     raise PermissionError(
         f"{url} is private: log in to Hugging Face with an account that can read it,"
         " by `uvx hf auth login` or HF_TOKEN"

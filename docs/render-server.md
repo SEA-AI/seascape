@@ -77,6 +77,7 @@ Compose reads these from the shell or from a `.env` beside `compose.yaml`:
 | `SEASCAPE_MAX_RUN_S` | how long a job runs before it fails |
 | `SEASCAPE_MAX_QUEUED` | how many jobs wait or run at once |
 | `SEASCAPE_MCP_SECRET` | 32 or more printable ASCII characters; MCP then needs `Authorization: Bearer <secret>` |
+| `HF_TOKEN` | a Hugging Face token that can read the private dataset of coasts; without it, a place with a coast fails to render |
 | `SEASCAPE_PUBLIC_URL` | a tunnel's public URL, whose host MCP then answers; needs `SEASCAPE_MCP_SECRET` and `https://`; Compose sets it from `NGROK_URL` |
 
 ```bash

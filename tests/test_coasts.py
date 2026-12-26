@@ -14,7 +14,7 @@ from seascape.assets import coasts as library
 from seascape.blender import coast, scene, vessels
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
-from seascape.physics import coasts, earth
+from seascape.physics import coasts, earth, thermal
 from seascape.physics.buildings import Footprint, raised
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.houses import Part
@@ -111,6 +111,11 @@ def test_no_boat_starts_at_a_pier() -> None:
             nearest_m = min(np.hypot(*np.maximum(gap, 0.0)) for gap in gaps)
             # By hand: a cell's half diagonal.
             assert nearest_m > reach_m - 3.0
+
+
+def test_a_pier_may_cross_the_view() -> None:
+    pier = Structure(_square(0.0, -100.0, 2000.0, 10.0), "pier", None)
+    assert coasts.spot(_chart([pier]), 300.0, 0.0, [], substream(0, "spot"))
 
 
 def test_every_seed_faces_its_own_shore() -> None:
@@ -296,6 +301,30 @@ def test_a_coast_is_drawn_in_thermal_too() -> None:
             kinds = {node.bl_idname for node in skin.node_tree.nodes}
             assert "ShaderNodeEmission" in kinds
             assert "ShaderNodeBsdfPrincipled" not in kinds
+
+
+@pytest.mark.usefixtures("charted")
+def test_a_town_is_out_of_the_sea_s_wind(monkeypatch: pytest.MonkeyPatch) -> None:
+    winds = []
+    monkeypatch.setattr(
+        "seascape.blender.coast.add_buildings",
+        lambda _name, _town, _style, heat, *_: winds.append(heat.env.wind_m_s),
+    )
+    scenario = _ashore()
+    scene.build(scenario, "ir", cull=True)
+    sea_m_s = scenario.sea.wind_speed_mps
+    assert winds == [pytest.approx(thermal.sheltered_wind_m_s(sea_m_s))]
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_low_land_far_off_stays_dry(monkeypatch: pytest.MonkeyPatch) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    chart.far.ground_m[chart.far.ground_m > 0.0] = -2.0
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    hills = np.array([v.co for v in bpy.data.objects["coast_hills"].data.vertices])
+    up_m = hills[:, 2] - earth.sea_z_m(*hills[:, :2].T, RADIUS_M)
+    assert up_m.max() == pytest.approx(coasts.SHORE_M, abs=0.01)
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")
