@@ -260,7 +260,7 @@ def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     behind = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
     warm = heat.surroundings(variant(sky=behind)) if request.param == "ir" else None
-    buildings.raised("town", _patches(), warm)
+    buildings.raised("town", _patches(), "british", warm)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.world = bpy.data.worlds.new("sky")

@@ -24,6 +24,10 @@ from seascape.blender.rigs import View, boxes_framed
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import Faces, Footprint, Part, Style, block, grow
 
+WALLS: dict[Style, thermal.Zone] = {
+    "british": thermal.BRICK,
+    "nordic": thermal.TIMBER,
+}
 RGB, GLAZED, SHOPS, BAYS = "rgb", "glazed", "shops", "bays"
 # Judgement: how dirty each part gets at most.
 GRIME = {Part.WALL: 0.4, Part.TRIM: 0.25, Part.ROOF: 0.7, Part.DECK: 0.7}
@@ -81,14 +85,16 @@ def add_buildings(
             block(faces, footprint)
         else:
             grow(faces, footprint, style, own)
-    return raised(name, faces, heat)
+    return raised(name, faces, style, heat)
 
 
-def raised(name: str, faces: Faces, heat: Heat | None) -> bpy.types.Object:
+def raised(
+    name: str, faces: Faces, style: Style, heat: Heat | None
+) -> bpy.types.Object:
     """`faces` as one object, in the band's materials."""
     mesh = _mesh(name, faces)
     for part in Part:
-        mesh.materials.append(_skin(part, heat))
+        mesh.materials.append(_skin(part, WALLS[style], heat))
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
     return made
@@ -132,7 +138,7 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     return mesh
 
 
-def _skin(part: Part, heat: Heat | None) -> bpy.types.Material:
+def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Material:
     material = bpy.data.materials.new(f"building_{part.name.lower()}")
     tree = material.node_tree
     tree.nodes.clear()
@@ -144,7 +150,7 @@ def _skin(part: Part, heat: Heat | None) -> bpy.types.Material:
     if heat is None:
         skin = _painted(tree, rgb, dirt, window)
     else:
-        skin = _radiating(tree, part, rgb, dirt, window, heat)
+        skin = _radiating(tree, part, wall, rgb, dirt, window, heat)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 
@@ -290,6 +296,7 @@ def _painted(
 def _radiating(
     tree: bpy.types.NodeTree,
     part: Part,
+    wall: thermal.Zone,
     rgb: bpy.types.NodeSocket,
     dirt: Num,
     window: _Window | None,
@@ -300,11 +307,10 @@ def _radiating(
 
     Eaves and balconies hide the sky about the sun, and the sun with it.
 
-    Judgement: the visible reflectance stands for the whole sun's, and a wall stores the
-    day's heat as rock does.
+    Judgement: the visible reflectance stands for the whole sun's.
     """
     sheet = part in (Part.ROOF, Part.DECK)
-    zone = thermal.ZONES["deck"] if sheet else thermal.ROCK
+    zone = thermal.ZONES["deck"] if sheet else wall
     low, high = thermal.PAINT_ABSORPTANCE
     zone = replace(zone, absorptance_range=(low, high))
     pale = Num(tree, node(tree, "ShaderNodeRGBToBW", {"Color": rgb}).outputs["Val"])

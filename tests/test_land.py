@@ -189,10 +189,14 @@ def test_the_ground_behind_rock_follows_the_air_alone() -> None:
 
 @pytest.mark.parametrize(
     ("zone", "k", "rho_c"),
-    [(thermal.ROCK, 2.79, 2630.0 * 775.0), (thermal.SOIL, 0.52, 2050.0 * 1840.0)],
-    ids=["granite", "soil"],
+    [
+        pytest.param(thermal.ROCK, 2.79, 2630.0 * 775.0, id="granite"),
+        pytest.param(thermal.SOIL, 0.52, 2050.0 * 1840.0, id="soil"),
+        pytest.param(thermal.BRICK, 0.7, 1600.0 * 840.0, id="brick"),
+        pytest.param(thermal.TIMBER, 0.12, 510.0 * 1350.0, id="pine"),
+    ],
 )
-def test_ground_draws_heat_as_a_deep_solid_over_a_day(
+def test_a_solid_draws_heat_as_a_deep_solid_over_a_day(
     zone: thermal.Zone, k: float, rho_c: float
 ) -> None:
     """Solved by finite differences of k T'' = i omega rho c T over 3 m: its surface
