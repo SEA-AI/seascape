@@ -15,8 +15,9 @@ FloatArray = npt.NDArray[np.float64]
 
 FOG_KM = lwir.FOG_KM
 
-# LOWTRAN 7 (Kneizys et al. 1988; lowtran7.f, AERPRF): its thickest haze, HZ2K's 2 km
-# VIS, as MOR.
+# LOWTRAN 7 (Kneizys et al. 1988),
+# https://github.com/space-physics/lowtran/blob/main/src/lowtran/fortran/lowtran7.f:
+# its thickest haze, HZ2K's 2 km VIS, as MOR.
 HAZE_KM = 2.0 * lwir.MOR_PER_VIS
 
 # Kokhanovsky 2004, Earth-Science Reviews 64 189, section 3.1.4: typical of water
