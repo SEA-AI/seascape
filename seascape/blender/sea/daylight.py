@@ -50,7 +50,6 @@ SUN_SLOPE_RADIUS = math.radians(0.545) / 4
 # off the drawn normal of the facet that mirrors the sun, v the unresolved variance. The
 # slope density there is exp(-d^2 / v) of its peak.
 GLINT_REACH = (9.0, 16.0)
-# A judgement: foam's lumps, bumped from its density.
 FOAM_BUMP_STRENGTH = 1.0
 FOAM_BUMP_M = 0.5
 

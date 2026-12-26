@@ -14,7 +14,6 @@ from seascape.physics import earth, ptu, slew, waves
 
 # Judgement: trapezoid steps per yaw period; the error falls with the square.
 STEPS_PER_YAW = 64
-# Judgement: the most a turn moves the heading in one integration substep.
 STEP_TURN_DEG = 1.0
 
 

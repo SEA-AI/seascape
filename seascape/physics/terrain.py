@@ -25,7 +25,6 @@ STAND_M = 150.0
 STRIPPED_M = 4.0
 STRIPPED = 3.0
 COVE_M = 300.0
-# Judgement: how high over the sea turf starts.
 TURF_M = 2.0
 # Judgement: how many houses make a village, how far one spreads, the closest two, how
 # high over the sea most stand and how far off each keeps what grows or lies about.
@@ -43,7 +42,6 @@ BOULDER_M = (0.3, 3.5)
 BOULDER_SPACING_M = 2.5
 # Judgement: the share of the places for a boulder on bare rock that hold one.
 BOULDER_COVER = 0.7
-# Judgement: how many splits shape a boulder.
 SPLITS = 14
 # Judgement: the share of its height noise can take off an island, under 1. More breaks
 # it into skerries; less leaves the bare dome.
@@ -90,13 +88,12 @@ def island(
 
     The noise only takes away, so no shore lies outside the ellipse, and never all of
     the summit, so some land always stands. A cell of seabed runs all round, or the
-    grid's own edge would touch the shore and show between waves.
+    grid's own edge would touch the shore and show between waves. The noise is periodic,
+    so its tile is twice as long, which keeps one shore from repeating the other.
     """
     n, m = (_odd_samples(size_m) for size_m in (width_m, depth_m))
     x_m = np.linspace(-width_m / 2, width_m / 2, n)
     y_m = np.linspace(-depth_m / 2, depth_m / 2, m)
-    # Numerics: the noise is periodic, so a longer tile keeps one shore from repeating
-    # the other.
     noise = fractal((2 * n, 2 * m), CELL_M, min(width_m, depth_m), rng)[:n, :m]
     dome = 1.0 - (2 * x_m[:, None] / width_m) ** 2 - (2 * y_m / depth_m) ** 2
     eroded = dome - EROSION * np.clip(0.5 + noise / 4, 0.0, 1.0)

@@ -27,9 +27,6 @@ from seascape.config import (
 )
 from seascape.physics import aerosol, lwir, thermal
 
-# Judgement: glass and bare metal mirror the sky they do not emit; paint, rubber,
-# fabric and wood scatter it. Limitation: dull stainless, as thermal takes it, is
-# rougher than a mirror.
 SPECULAR_ZONES: frozenset[thermal.ZoneName] = frozenset({"glass", "bare_metal"})
 
 
@@ -61,7 +58,6 @@ def _sunlit_emission(
     elevation = sky.sun_elevation_deg
     if elevation is None or elevation <= 0:
         return shaded.outputs["Emission"]
-    # The gain is linear in the beam a surface absorbs.
     gain_k = sky.solar_gain_k * sky.sun_transmittance
     sunlit = node(
         tree, "ShaderNodeEmission", {"Strength": lwir.band_radiance(t_k + gain_k)}
@@ -69,7 +65,6 @@ def _sunlit_emission(
 
     geometry = tree.nodes.new("ShaderNodeNewGeometry")
     facing = vector(tree, "DOT_PRODUCT", geometry.outputs["Normal"], sky.sun_vector)
-    # Clamped, or a surface turned away from the sun would cool below shaded.
     lit = scalar(tree, "MAXIMUM", facing, 0.0)
     return mix_shader(tree, lit, shaded.outputs["Emission"], sunlit.outputs["Emission"])
 
@@ -83,14 +78,16 @@ class Heat(NamedTuple):
 
 
 def surroundings(scenario: Scenario) -> Heat:
-    """What the scenario's hulls exchange heat with: air, sea, sun and sky."""
+    """What the scenario's hulls exchange heat with: air, sea, sun and sky.
+
+    Limitation: the true wind; a hull underway convects in its own way through the air,
+    and every hull shares one skin per zone.
+    """
     sky = scenario.sky
     elevation = sky.sun_elevation_deg
     env = thermal.Environment(
         t_air_k=sky.t_air_k,
         t_sea_k=scenario.sea.t_skin_k(sky.sun_up),
-        # Limitation: the true wind; a hull underway convects in its own way through the
-        # air, and every hull shares one skin per zone.
         wind_m_s=scenario.sea.wind_speed_mps,
         sun_elevation_rad=None if elevation is None else math.radians(elevation),
         cloud_fraction=cloud_fraction(sky),
@@ -141,12 +138,10 @@ def zone_skin(
     zone = thermal.ZONES[zone_name]
     name = f"thermal_{zone_name}"
     if paint_absorptance is not None and zone_name in thermal.PAINTED:
-        # Hulls a hundredth apart share a skin, built at the absorptance it is named.
         absorptance = round(paint_absorptance, 2)
         zone = replace(zone, absorptance=absorptance)
         name += f"_a{absorptance:.2f}"
     if zone.interior in ("engine_room", "exhaust"):
-        # Hulls whose engines stopped at different times differ here.
         name += f"_{heat.env.interior_k(zone.interior):.1f}K"
     if not wet:
         name += "_dry"
@@ -201,7 +196,6 @@ def emission(
     if normal is None:
         normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
     _, _, z = separate(tree, normal)
-    # At texel centres: the lookup interpolates between them.
     seen = Num(tree, z).madd(0.5, 0.5) * sky
     y = seen.madd((len(up) - 1) / len(up), 0.5 / len(up))
     if heat.sun is None:
@@ -233,15 +227,14 @@ def _worn(
     steel: bool,
     water: bpy.types.NodeSocket,
 ) -> bpy.types.NodeSocket:
+    """`skin` under its wear. Stain and fouling keep the bulk water's temperature, as
+    the splash zone's; a scuff or a dropping radiates as the surface under it.
+    """
     tree = masks.id_data
     for layer in wear.COVERS:
         if layer in ("stain", "fouling"):
-            # Judgement: both are the splash zone's, kept wet at the bulk water's
-            # temperature.
             covered = water
         elif layer not in thermal.WEAR_LAYERS:
-            # Judgement: a scuff is the same paint or plastic, and a dropping a thin
-            # film on it, so both radiate as the surface under them.
             continue
         elif steel:
             # Steel spreads a strip's heat sideways over L = sqrt(k t / h), 0.16 m for
@@ -267,7 +260,6 @@ def _wetted(
     tree: bpy.types.NodeTree, skin: bpy.types.NodeSocket, water: bpy.types.NodeSocket
 ) -> bpy.types.NodeSocket:
     """`skin` above the waterline, the bulk water below it."""
-    # The fit puts the waterline at z = 0; the join keeps the hull's frame in metres.
     coords = tree.nodes.new("ShaderNodeTexCoord")
     _, _, height_m = separate(tree, coords.outputs["Object"])
     rise = node(

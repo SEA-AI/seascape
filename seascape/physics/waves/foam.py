@@ -43,11 +43,10 @@ WHITECAP_AREA_EFOLD_S = 3.85
 # Dierssen 2019: thin foam reflects 0.18 of stage-A foam's 0.50 in the visible.
 # A judgement: foam dims to that share once its crest stops breaking.
 THIN_FOAM_SHARE = 0.18 / 0.50
-# A judgement: how much the ragged openings weigh against the cell walls.
 FOAM_OPENING_WEIGHT = 0.8
-# A judgement: how far, in cells, a cell wall wanders off straight.
+# Judgement: how far a cell wall wanders off straight, and the scale of its bends, in
+# cells.
 FOAM_WALL_WARP = 0.25
-# A judgement: the bends' scale, in cells.
 FOAM_WALL_BEND = 0.3
 # Koepke 1984: a whitecap's effective reflectance in the visible, over its life.
 WHITECAP_EFFECTIVE_REFLECTANCE = 0.22
@@ -73,10 +72,8 @@ FOAM_COARSE_STEP_S = 0.25
 # The steps each point remembers when a memory's threshold is set.
 # Judgement: a count that averages over many crests' lives; more costs time.
 FOAM_REFERENCE_STEPS = 120
-# Steps closing in on a threshold: halvings first, then interpolation on log cover,
-# until its cover is within 2 %.
-# Numerics: the iterations cap the search and the halvings bracket before it
-# interpolates. Judgement: the tolerance, in log cover, is a 2 % error in cover.
+# Judgement: halvings first, then interpolation on log cover, until a threshold's cover
+# is within 2 %.
 FOAM_REFERENCE_ITERATIONS = 12
 FOAM_REFERENCE_HALVINGS = 4
 FOAM_REFERENCE_TOLERANCE = 0.02

@@ -35,7 +35,7 @@ def test_a_profile_of_the_ground_is_brownian() -> None:
     # Judgement: clear of the outer scale and of the grid's cut.
     band = (k >= 8) & (k <= 100)
     slope, _ = np.polyfit(np.log(k[band]), np.log(power[band]), 1)
-    # Tolerance: one draw's scatter.
+    # Judgement: one draw's scatter.
     assert slope == pytest.approx(-2.0, abs=0.2)
 
 
@@ -284,7 +284,7 @@ def test_the_ground_lies_where_the_land_says() -> None:
     dry = corners[up > 0.0]
     assert len(dry)
     assert all(land.reaches(east, north, 0.0) for east, north, _ in dry)
-    # Tolerance: float32 at 8 km.
+    # By hand: a float32 near 8 km steps by up to 1 mm.
     assert up.max() == pytest.approx(20.0, abs=1e-2)
     assert bpy.data.objects["land_0"].pass_index == 0
 
@@ -414,12 +414,12 @@ class TestWoodedCoast:
     def test_trees_keep_apart(self) -> None:
         roots = np.array([m.translation for _, m in self.standing("trees")])
         apart = np.sort([np.linalg.norm(roots - r, axis=1) for r in roots[::20]])[:, 1]
-        # Tolerance: float32's rounding at 1.5 km.
+        # By hand: a float32 near 1.5 km steps by 0.1 mm.
         assert apart.min() >= trees.SPACING * 15.0 - 0.01
 
     def test_trees_are_of_every_height_a_mixed_stand_has(self) -> None:
         tall = np.array([m.to_scale().z for _, m in self.standing("trees")]) / 15.0
-        # Tolerance: the mean of thousands, uniform within 45% of it, scatters under 1%.
+        # By hand: uniform within 45 %, the mean of a thousand scatters by 0.8 %.
         assert tall.mean() == pytest.approx(1.0, rel=0.02)
         assert (tall.min(), tall.max()) == pytest.approx(trees.SPREAD, abs=0.02)
 
@@ -459,7 +459,7 @@ def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:
     )
     scene.build(variant(land=[ahead, astern]), "eo")
     bushes = sum(o.name.startswith("bushes") for o, _ in _instances())
-    # Measured: on ground this eroded, one place in four holds one.
+    # Judgement: past the one place in four that ground this eroded fills.
     assert 0 < bushes < trees.BUSHES_MAX / 3
 
 
@@ -506,27 +506,28 @@ def test_houses_stand_apart_on_low_dry_ground(village: SimpleNamespace) -> None:
     assert house_up.mean() < 0.75 * up[up > terrain.SPRAY_M].mean()
     apart = np.linalg.norm(at[:, None, :2] - at[None, :, :2], axis=2)
     np.fill_diagonal(apart, np.inf)
-    # Tolerance: the mesh keeps 32-bit floats.
+    # Judgement: the mesh's float32 rounding.
     assert apart.min() >= terrain.HOUSE_SPACING_M - 1e-3
 
 
 @pytest.mark.parametrize("kind", ["trees", "bushes", "boulders"])
 def test_a_yard_stays_clear(village: SimpleNamespace, kind: str) -> None:
+    """The yard's edge falls somewhere within a cell of the grid."""
     roots = np.array(village.planted[kind])
     clear_m = [np.linalg.norm(roots - at, axis=1).min() for at in village.at[:, :2]]
-    # Tolerance: the yard ends somewhere within the grid's last cell.
     assert min(clear_m) > terrain.YARD_M - terrain.CELL_M
 
 
 def test_a_house_on_a_slope_neither_floats_nor_sinks(village: SimpleNamespace) -> None:
+    """A corner reaches just past the cell its floor is levelled on."""
     foot_m, floor_m = village.over_m.T
     assert foot_m.min() > 0.0
-    # Tolerance: a corner reaches just past the cell its floor is levelled on.
     assert floor_m.min() > -houses.SILL_M
 
 
 def test_a_house_lies_along_its_shore(village: SimpleNamespace) -> None:
-    # Tolerance: the mean of 200 houses, each 0.4 rad off, one standard deviation.
+    # By hand: turns of 0.4 rad, one standard deviation, average a cosine of exp(-0.4^2
+    # / 2) = 0.92.
     assert village.ridges.mean(axis=0)[:2] @ village.along > 0.85
 
 
@@ -826,7 +827,7 @@ def test_ledges_are_level_but_for_the_drops_between(
     ledges_k = seen_k()
     monkeypatch.setattr(land, "RELIEF_M", 0.0)
     off_k = np.abs(ledges_k - seen_k())
-    # Measured: 0.20 of it; relief without steps, 0.12.
+    # Judgement: between the 0.20 that ledges give and the 0.12 of relief without steps.
     assert (off_k < 0.3).mean() > 0.16
     assert (off_k > 2.0).mean() > 0.1
 
@@ -971,7 +972,8 @@ def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
     for look in looks:
         _seen(look.ground, tmp_path / "a.exr", ground=WOODED, across_m=8.0)
         seen.append(blend.read(tmp_path / "a.exr")[..., 0].ravel())
-    # Measured: the ledges' tilt blurs both to -0.45. Patches of their own would give 0.
+    # Judgement: the ledges' tilt blurs both to -0.45; patches of their own would give
+    # 0.
     assert np.corrcoef(np.array(seen))[0, 1] < -0.3
 
 
@@ -1083,5 +1085,6 @@ def test_shade_leaves_a_stand_as_warm_on_the_whole(
 
     shaded_k = kelvin()
     monkeypatch.setattr(land_heat, "_open_sky", evenly)
-    # Measured: counted twice, the shade cools the stand by 0.29 K.
+    # Judgement: counted twice, the shade cools the stand by 0.29 K, which this must
+    # see.
     assert shaded_k == pytest.approx(kelvin(), abs=0.2)

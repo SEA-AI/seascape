@@ -1,9 +1,0 @@
-# Comments per file that give no reason, left from before tools/comments.py checked them.
-# Lower a number as you clean its file up, and delete the line at 0. Never raise one.
-
-"seascape/blender/heat.py" = 10
-"seascape/blender/land.py" = 3
-"seascape/blender/land_heat.py" = 3
-"seascape/physics/terrain.py" = 1
-"seascape/physics/thermal.py" = 25
-"tests/test_land.py" = 12

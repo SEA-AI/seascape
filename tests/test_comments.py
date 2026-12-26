@@ -92,11 +92,6 @@ def test_a_comment_may_name_the_tests_that_pin_it(named, passes):
     assert (flagged(f"# {named}\nx = y\n") == []) == passes
 
 
-@pytest.mark.parametrize(
-    ("old", "says"),
-    [(0, "a.py: 1 without a reason, 0"), (1, ""), (2, "a.py: set its number")],
-)
-def test_a_file_holds_as_many_old_comments_as_its_number(old, says):
-    wrong = comments.check("a.py", "# Old.\nx = 1\n", old)
-    assert "".join(wrong[-1:]).startswith(says)
-    assert bool(wrong) == bool(says)
+def test_what_is_wrong_names_the_file_and_line():
+    (wrong,) = comments.check("a.py", "x = 1\n# Old.\ny = 1\n")
+    assert wrong.startswith("a.py:2: Old.")

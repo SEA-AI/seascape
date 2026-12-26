@@ -128,7 +128,7 @@ The full guide is the `prose` skill.
 
 - A line stays only if the reader loses something without it.
 - Write comments for someone who reads the code later and never saw how it came about: say why. The history (what was tried, reviews, other PRs, "now" or "no longer") belongs in git and the PR, where it can't go stale.
-- Names, types and docstrings carry units and shapes. `tools/comments.py` rejects a Python comment without a reason. `tools/old-comments.toml` counts the old ones each file still has; clean them up and lower the number, never raise it. A reason is one of:
+- Names, types and docstrings carry units and shapes. `tools/comments.py` rejects a Python comment without a reason. A reason is one of:
   - a source: a citation with its year, a standard or a URL;
   - `Judgement:` or "by hand", beside the number it explains;
   - the full name of an existing test that pins what the comment says.

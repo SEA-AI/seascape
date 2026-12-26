@@ -19,9 +19,10 @@ Suppression of Modern Naval Ships", ASNE 21st Century Combatant Technology Sympo
 1998 (davis-eng.com/docs/papers/irss_paper.pdf).
 
 Emissivities and solar absorptances, where not cited otherwise: the compilation of total
-normal emissivities in Neutrium, "Total Normal Emissivities of Selected Materials",
-2018, after Hottel's tables as carried by the heat-transfer handbooks it lists. A row's
-name is given beside each number taken from it.
+normal emissivities in Neutrium, "Total Normal Emissivities of Selected Materials"
+(https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/),
+after Hottel's tables as carried by the heat-transfer handbooks it lists. A row's name
+is given beside each number taken from it.
 
 Direct beam: Meinel & Meinel, Applied Solar Energy, Addison-Wesley, 1976, through air
 mass after Kasten & Young, "Revised optical air mass tables and approximation formula",
@@ -51,20 +52,33 @@ from seascape.physics.waves.spectrum import VON_KARMAN, wind_at_m
 
 type FloatArray = npt.NDArray[np.float64]
 
-# What each zone covers; its numbers are in ZONES.
 type ZoneName = Literal[
-    "paint_hull",  # a painted ship's shell plating, topsides and bottom
-    "paint_superstructure",  # painted house, bridge, masts, cranes, buoy bodies
-    "deck",  # walking surfaces: steel deck, teak, non-slip
-    "glass",  # windows, portholes, windscreens, lamp lenses
-    "bare_metal",  # unpainted steel, stainless, aluminium, chrome
-    "rubber",  # inflatable tubes, fenders, tyres, hoses
-    "fabric",  # canvas, biminis, cushions, sails, rope
-    "funnel",  # a ship's stack casing
-    "exhaust",  # the hot outlet in or atop a funnel, an exhaust pipe
-    "engine_cowl",  # an outboard engine's cover
-    "wood_composite",  # timber, and a small craft's moulded GRP or carbon hull
+    "paint_hull",
+    "paint_superstructure",
+    "deck",
+    "glass",
+    "bare_metal",
+    "rubber",
+    "fabric",
+    "funnel",
+    "exhaust",
+    "engine_cowl",
+    "wood_composite",
 ]
+"""What each zone covers; its numbers are in `ZONES`.
+
+- paint_hull: a painted ship's shell plating, topsides and bottom
+- paint_superstructure: painted house, bridge, masts, cranes, buoy bodies
+- deck: walking surfaces: steel deck, teak, non-slip
+- glass: windows, portholes, windscreens, lamp lenses
+- bare_metal: unpainted steel, stainless, aluminium, chrome
+- rubber: inflatable tubes, fenders, tyres, hoses
+- fabric: canvas, biminis, cushions, sails, rope
+- funnel: a ship's stack casing
+- exhaust: the hot outlet in or atop a funnel, an exhaust pipe
+- engine_cowl: an outboard engine's cover
+- wood_composite: timber, and a small craft's moulded GRP or carbon hull
+"""
 ZONE_NAMES: tuple[ZoneName, ...] = get_args(ZoneName.__value__)
 type Interior = Literal["none", "cabin", "engine_room", "exhaust", "ground"]
 
@@ -81,8 +95,8 @@ _DIFFUSE_FRACTION = 0.1
 # Swinbank 1963: R = 5.31e-14 T^6 mW cm^-2, so 5.31e-13 W m^-2 K^-6, clear sky.
 _SWINBANK_W_M2K6 = 5.31e-13
 
-# Water, typical, 0-100 C: 0.95-0.963 (Neutrium compilation). The sea seen below a
-# facet's horizon.
+# Water, typical, 0-100 C: 0.95-0.963. The sea seen below a facet's horizon.
+# https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
 SEA_EMISSIVITY = 0.96
 
 # ISO 6946 Annex A: interior surface resistance for horizontal heat flow, within 30
@@ -95,14 +109,14 @@ _R_SI_M2K_W = 0.13
 _GLASS_WOOL_W_MK = 0.04
 # Thompson et al. 1998: 25 mm (1") of glass wool on a heated compartment's bulkheads.
 _INSULATION_M = 0.025
-# Judgement: soda-lime glass, 1.0 W m^-1 K^-1, the upper end of the 0.8-1.0 published
-# for window glass.
+# Soda-lime float glass: 1.0-1.1 W m^-1 K^-1
+# (https://www.makeitfrom.com/material-properties/Soda-Lime-Float-Glass).
 _GLASS_W_MK = 1.0
 # Judgement: a 6 mm float pane, a common wheelhouse thickness.
 _PANE_M = 0.006
 
-# Uninsulated steel plate: steel's resistance, ~1e-4 m^2 K W^-1 for 6 mm, is lost
-# beside the inner film.
+# By hand: 6 mm of steel resists 1e-4 m^2 K W^-1 (0.006 / 60.5), lost beside the inner
+# film.
 _U_BARE_PLATE_W_M2K = 1.0 / _R_SI_M2K_W
 _U_INSULATED_W_M2K = 1.0 / (_R_SI_M2K_W + _INSULATION_M / _GLASS_WOOL_W_MK)
 _U_PANE_W_M2K = 1.0 / (_R_SI_M2K_W + _PANE_M / _GLASS_W_MK)
@@ -120,7 +134,8 @@ _MACHINERY_WALL_M = 0.01
 # grey's own figure is unsourced: Vaitekunas (SPIE 7662, 2010, doi:10.1117/12.852131)
 # gives none in its abstract.
 _PAINT_EMISSIVITY = 0.94
-# White paint, 20 C: alpha 0.14; black paint 0.97 (Neutrium compilation).
+# White paint, 20 C: alpha 0.14; black paint 0.97.
+# https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
 PAINT_ABSORPTANCE = (0.14, 0.97)
 # Judgement: no measured navy grey absorptance is sourced. Between the
 # compilation's white and black, so the default stays within what is verified.
@@ -195,15 +210,16 @@ _AIR_RANGE_SUN_SIN = math.cos(math.radians(59.3))
 class Zone:
     """A material on a vessel or on land, and what lies behind it.
 
-    `absorptance` is the one the balance uses; `absorptance_range` is what the material
-    spans, white to dark where colour matters. `replace` it to paint a hull; land runs
-    over the whole range, by tree or by patch. `u_w_m2k` runs from the interior to the
-    outer skin; inf pins the skin to the interior, as exhaust metal's. `wind_gain_j_m3k`
-    is what each m/s of wind adds to its W m^-2 K^-1 to the air.
+    `emissivity` is broadband LWIR. `absorptance` is the solar one the balance uses;
+    `absorptance_range` is what the material spans, white to dark where colour matters.
+    `replace` it to paint a hull; land runs over the whole range, by tree or by patch.
+    `u_w_m2k` runs from the interior to the outer skin; inf pins the skin to the
+    interior, as exhaust metal's. `wind_gain_j_m3k` is what each m/s of wind adds to its
+    W m^-2 K^-1 to the air.
     """
 
-    emissivity: float  # broadband, LWIR
-    absorptance_range: tuple[float, float]  # solar
+    emissivity: float
+    absorptance_range: tuple[float, float]
     absorptance: float
     interior: Interior
     u_w_m2k: float
@@ -241,8 +257,9 @@ ZONES: dict[ZoneName, Zone] = {
     # for windows", Sol. Energy Mater. 12(4) 275, 1985: hemispherical total 0.837 at
     # 20 C. Judgement: absorptance, clear float to tinted; no source.
     "glass": Zone(0.837, (0.1, 0.5), 0.15, "cabin", _U_PANE_W_M2K),
-    # Stainless steel, typical dull, 20 C: eps 0.21, alpha 0.50; polished alpha 0.37
-    # (Neutrium compilation). Rails, stanchions, fittings.
+    # Stainless steel, typical dull, 20 C: eps 0.21, alpha 0.50; polished alpha 0.37.
+    # Rails, stanchions, fittings.
+    # https://neutrium.net/articles/heat-transfer/total-normal-emissivities-of-selected-materials/
     "bare_metal": Zone(0.21, (0.37, 0.50), 0.50, "none", 0.0),
     # Rubber, soft, grey, rough, 25 C: 0.859; hard glossy 0.945 (Neutrium
     # compilation). Fenders and inflatable tubes. Judgement: absorptance grey to black,
@@ -354,7 +371,6 @@ def under(zone: Zone, layer: WearLayer) -> Zone:
     )
 
 
-# Judgement: one paint scheme covers a hull's sides, its superstructure and its funnel.
 PAINTED: frozenset[ZoneName] = frozenset(
     {"paint_hull", "paint_superstructure", "funnel"}
 )
@@ -363,20 +379,21 @@ PAINTED: frozenset[ZoneName] = frozenset(
 @dataclass(frozen=True)
 class Environment:
     """The air, sea and sun a facet balances against. Wind is the air's speed past
-    the facet.
+    the facet. `sun_elevation_rad` is None, or 0 or less, with no sun. `fog_cover` is
+    the emissivity overhead of fog under the clouds, `beam_transmittance` what it leaves
+    of the beam.
     """
 
     t_air_k: float
     t_sea_k: float
     wind_m_s: float
-    sun_elevation_rad: float | None  # None, or at or below the horizon: no sun
+    sun_elevation_rad: float | None
     cloud_fraction: float = 0.0
     # Erbs, Klein & Duffie's, for a sun behind the cloud; None leaves the beam to
     # `cloud_fraction`.
     sun_diffuse_fraction: float | None = None
     cloud_base_m: float = 0.0
     atmosphere: Atmosphere = ATMOSPHERE
-    # Fog under the clouds: its emissivity overhead, and what it leaves of the beam.
     fog_cover: float = 0.0
     beam_transmittance: float = 1.0
     fog_sunlight_transmittance: float = 1.0
@@ -515,10 +532,9 @@ def balance_temperature_k(
             eps > 0.0, (q / (eps * STEFAN_BOLTZMANN_W_M2K4)) ** 0.25, np.inf
         )
         linear = np.where(g > 0.0, t_ref + q / g, np.inf)
-    # Past both, each term alone outweighs Q.
     high = np.minimum(np.maximum(radiative, t_ref), linear)
     low = np.zeros_like(high)
-    # Halving from under 2000 K: 64 steps leave less than 1e-15 K.
+    # By hand: halving from under 2000 K, 64 steps leave less than 1e-15 K.
     for _ in range(64):
         mid = 0.5 * (low + high)
         excess = eps * STEFAN_BOLTZMANN_W_M2K4 * mid**4 + g * (mid - t_ref) - q
@@ -563,8 +579,6 @@ def lit_temperature_k(
     beam = direct_beam_w_m2(env.sun_elevation_rad)
     through_cloud = _through_cloud(env)
     direct = through_cloud * env.beam_transmittance
-    # The beam the fog takes and does not absorb arrives as diffuse light, on a
-    # horizontal surface sin e of the beam's.
     passed = env.fog_sunlight_transmittance
     up_sun = math.sin(env.sun_elevation_rad or 0.0)
     scattered = up_sun * max(passed - env.beam_transmittance, 0.0)
@@ -623,12 +637,12 @@ def _ground_k(
 
 
 def _through_cloud(env: Environment) -> float:
-    """The share of the clear sky's beam the cloud lets through."""
+    """The share of the clear sky's beam the cloud lets through, never more than all.
+    The sky's diffuse light is `_DIFFUSE_FRACTION` of that beam.
+    """
     k = env.sun_diffuse_fraction
     if k is None or not env.sun_elevation_rad or env.sun_elevation_rad <= 0.0:
         return 1.0 - env.cloud_fraction
-    # The sky's diffuse light is _DIFFUSE_FRACTION of the clear beam. No cloud passes
-    # more than a clear sky does.
     return min(solar.beam_normal(_DIFFUSE_FRACTION, k, env.sun_elevation_rad), 1.0)
 
 

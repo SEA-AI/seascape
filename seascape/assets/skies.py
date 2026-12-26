@@ -74,8 +74,8 @@ GREY_CLEAR = 0.05
 # Aebi et al. (2018, Sect. 2.1.1): the clear-sky fit is repeated up to 10 times. Also
 # bounds the darkness refit.
 FIT_PASSES = 10
-# The bluest pixel of each FIT_STRIDE square is fitted: the clear sky is smooth.
-# Judgement: 4 px, a sixteenth of the pixels.
+# Judgement: the bluest pixel of each square this wide is fitted, as the clear sky is
+# smooth.
 FIT_STRIDE = 4
 # Judgement: powers of the horizon's nearness and the sun's. Ghonima et al. (2012,
 # Sect. 3.2.1) index their clear sky by the same two angles, as its red-blue ratio

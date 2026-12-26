@@ -36,27 +36,23 @@ RELIEF_M = 12.0
 # the joints lie, about each axis.
 JOINT_M = (5.0, 2.0, 1.0)
 JOINT_TURN_RAD = (0.2, 0.3, 0.5)
-# Judgement: a crack's share of the way to the middle of a block.
+# Judgement: a crack's share of the way to the middle of a block, its depth, and the
+# light it keeps.
 CRACK = 0.04
-# Judgement: a crack's depth.
 CRACK_M = 0.12
-# Judgement: the light a crack keeps.
 CRACK_SHADE = 0.65
 # The dark belt algae and lichen draw above the water. Judgement: its height, how far
 # its edge strays, and the light it keeps.
 SPLASH_M = 0.5
 SPLASH_STRAY_M = 0.3
 SPLASH_SHADE = 0.3
-# Judgement: how far a stem or a boulder leans about its own X.
 LEAN_RAD = 0.05
-# Judgement: how many different boulders to split.
 BOULDERS = 5
 # Judgement: past twice the trees' mean height, what stands around hides little sky.
 SHADE_REACH = 2.0
 # Judgement: what shades a leaf from the sun is mostly its own crown, this far around it
 # over the trees' mean height.
 CROWN_REACH = 0.2
-# Judgement: how far a house turns off its shore's length, one standard deviation.
 HOUSE_TURN_RAD = 0.4
 FOREST = "forest"
 HEIGHT = "height_m"
@@ -190,8 +186,9 @@ def _painted() -> Look:
 
 
 def _radiating(tree_height_m: float, heat: Heat) -> Look:
-    """What an LWIR camera sees, under trees of that mean height."""
-    # Judgement: birches keep a conifer's heat balance.
+    """What an LWIR camera sees, under trees of that mean height. Birches keep a
+    conifer's heat balance.
+    """
     canopy = thermal.canopy(tree_height_m)
     crown = partial(
         canopy_skin,
@@ -268,7 +265,6 @@ def _boulder(tree: bpy.types.NodeTree, stone: Surface) -> bpy.types.NodeSocket:
 def _ledges(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     """The normal of rock broken into ledges, cracks and grit."""
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
-    # Judgement: the relief's lumps are about 17 m across.
     lumps = node(
         tree,
         "ShaderNodeTexNoise",
@@ -335,7 +331,6 @@ def _shore(
 
 def _lichen(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
     where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
-    # Judgement: patches a metre or so across.
     noise = node(
         tree,
         "ShaderNodeTexNoise",
@@ -467,7 +462,6 @@ def _house(
     for site in sites:
         house = bpy.data.objects.new(name, kinds[rng.integers(len(kinds))])
         house.location = site
-        # Judgement: ridges run about along the land's own +X, the length of its shore.
         turn = rng.normal(scale=HOUSE_TURN_RAD)
         house.rotation_euler.z = angles.yaw(land.bearing_deg) + turn
         bpy.context.scene.collection.objects.link(house)
@@ -541,8 +535,6 @@ def _plant(
         )
     ground = node(group, "NodeGroupInput").outputs["Geometry"]
     wooded = _named(group, FOREST)
-    # Numerics: a cell's corners can stand either side of the shore, so it is read at
-    # each stem.
     dry = _named(group, HEIGHT).op("GREATER_THAN", terrain.SPRAY_M)
     open_ground = dry * _named(group, YARD).op("LESS_THAN", 0.5)
     joined = group.nodes.new("GeometryNodeJoinGeometry")
