@@ -25,9 +25,9 @@
 
 ## Judgement
 
-- What goes stale: derived numbers, copied lists, test names, hardware.
+- What goes stale: derived numbers, copied lists, hardware.
 - No restating the diff; no journey; no redundancy; a table over a paragraph.
-- Keep what the code can't say; a judgement says "Judgement:".
+- Keep what the code can't say; a chosen number says "Judgement:" and what another would break.
 - Docstrings match the signature; a stale backticked name.
 - The tics: "X, not just Y", lists padded to three, tacked-on "-ing" clauses, em-dash habits. These are AI-prose tells.
 - A rephrase is never longer than what it replaces.
