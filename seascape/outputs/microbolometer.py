@@ -100,12 +100,32 @@ def falloff(shape: tuple[int, int], hfov_rad: float) -> FloatArray:
     return (1.0 + tan2) ** -2
 
 
+def _outputs(bolometer: Microbolometer) -> list[tuple[float, float]]:
+    """The age and weight of each output the camera's filter still holds, newest first,
+    down to exp(-LAG_TAUS).
+    """
+    keep, rate_hz = bolometer.filter_keep, bolometer.filter_hz
+    if not keep or rate_hz is None:
+        return [(0.0, 1.0)]
+    held = 1 + math.ceil(-LAG_TAUS / math.log(keep))
+    return [(i / rate_hz, (1 - keep) * keep**i) for i in range(held)]
+
+
+def memory_s(bolometer: Microbolometer) -> float:
+    """How far back a reading reaches, through the pixel's lag and the filter."""
+    oldest_s, _ = _outputs(bolometer)[-1]
+    return oldest_s + LAG_TAUS * bolometer.lag_tau_s
+
+
 def lag(
     radiance: FloatArray, camera: Camera, turned: Sequence[tuple[float, FloatArray]]
 ) -> FloatArray:
     """`radiance` as pixels that warm and cool with a time constant tau hold it: each
     averages what it faced a time t ago with weight exp(-t / tau) (Ramanagopal et al.,
     Pixel-Wise Motion Deblurring of Thermal Videos, 2020, eq. 8).
+
+    A camera that filters from frame to frame averages that reading with its last
+    output, at a weight of `filter_keep`.
 
     What it faced is read off the frame itself, turned back. A direction already out of
     the frame reads as the frame's edge.
@@ -119,8 +139,7 @@ def lag(
         turned: The camera's rotation R_now_then at each age in seconds, from age 0 up;
             it turns evenly between them and rests before the oldest.
     """
-    tau_s = camera.microbolometer.lag_tau_s
-    memory_s = LAG_TAUS * tau_s
+    reach_s = memory_s(camera.microbolometer)
     ages_s = np.array([age_s for age_s, _ in turned])
     turns = [R_now_then for _, R_now_then in turned]
     K = np.array(intrinsics(camera))
@@ -141,7 +160,7 @@ def lag(
     )
     path = [
         cv2.perspectiveTransform(corners[None].astype(np.float64), homography(age_s))
-        for age_s in (*ages_s[ages_s < memory_s], memory_s)
+        for age_s in (*ages_s[ages_s < reach_s], reach_s)
     ]
     moved_px = sum(
         np.linalg.norm(b - a, axis=-1).max() for a, b in itertools.pairwise(path)
@@ -149,10 +168,14 @@ def lag(
     if moved_px < STILL_PX:
         return radiance
     edges_s = np.linspace(
-        0.0, memory_s, 1 + max(LAG_TAUS, math.ceil(min(moved_px, width + height)))
+        0.0, reach_s, 1 + max(LAG_TAUS, math.ceil(min(moved_px, width + height)))
     )
-    left = np.exp(-edges_s / tau_s)
-    weights = -np.diff(left) / (1.0 - left[-1])
+    tau_s = camera.microbolometer.lag_tau_s
+    since = sum(
+        weight * -np.expm1(-np.maximum(edges_s - age_s, 0.0) / tau_s)
+        for age_s, weight in _outputs(camera.microbolometer)
+    )
+    weights = np.diff(since) / since[-1]
     smeared = np.zeros_like(radiance)
     for (start_s, end_s), weight in zip(
         itertools.pairwise(edges_s.tolist()), weights, strict=True
