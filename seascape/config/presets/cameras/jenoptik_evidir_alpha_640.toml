@@ -22,3 +22,10 @@ netd_k = 0.02
 fixed_pattern = 0.87
 # EVIDIR alpha GigE datasheet, 02/2026.
 pitch_um = 12.0
+
+[agc]
+# Measured on one, 16 bit at 60 fps, 2026, with its contrast damping at the slowest: a
+# straight ramp of 60 counts a second in each of six steps, up and down.
+# Judgement: 100 counts are a kelvin, as in `outputs/agc.py`. The camera measured has no
+# radiometric calibration to check that against.
+level_rate_k_s = 0.60
