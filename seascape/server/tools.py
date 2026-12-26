@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from seascape import assets
-from seascape.assets import skies
+from seascape.assets import coasts, skies
 from seascape.config import schema_section, schema_sections
 from seascape.outputs import agc, provenance
 from seascape.outputs import preview as pictures
@@ -50,10 +50,10 @@ def _url(state: State, ctx: Context[Any, Any]) -> str:
 
 
 def catalog(ctx: Context[State, Any]) -> dict[str, Any]:
-    """The scenarios `render` starts from (`scenario` reads one), the meshes and skies
-    a scenario can name, and the schema's sections (`schema` reads one). Any field
-    can be a draw instead of a value: `{ uniform = [lo, hi] }` or `{ choice = [...] }`,
-    drawn per seed.
+    """The scenarios `render` starts from (`scenario` reads one), the meshes, skies
+    and coasts a scenario can name, and the schema's sections (`schema` reads one).
+    Any field can be a draw instead of a value: `{ uniform = [lo, hi] }` or
+    `{ choice = [...] }`, drawn per seed.
     """
     return {
         "scenarios": list(_state(ctx).scenarios()),
@@ -71,6 +71,7 @@ def catalog(ctx: Context[State, Any]) -> dict[str, Any]:
             }
             for name, photo in skies.library().items()
         },
+        "coasts": {name: c.description for name, c in coasts.library().items()},
     }
 
 

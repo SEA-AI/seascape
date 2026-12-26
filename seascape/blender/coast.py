@@ -9,7 +9,7 @@ import numpy as np
 
 from seascape.assets import coasts as library
 from seascape.blender.buildings import add_buildings
-from seascape.blender.heat import Heat, emission, reflecting
+from seascape.blender.heat import Heat, emission, reflecting, sheltered
 from seascape.blender.land import (
     FOREST,
     YARD,
@@ -31,8 +31,7 @@ from seascape.blender.rigs import View
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
-from seascape.physics import coasts, earth, terrain, thermal, trees
-from seascape.physics.buildings import Footprint
+from seascape.physics import coasts, terrain, thermal, trees
 
 
 def add_coast(
@@ -43,7 +42,8 @@ def add_coast(
     hulls: Sequence[Hull],
     views: Sequence[View] | None = None,
 ) -> list[float]:
-    """Add `coast`; return how high it can stand, trees and buildings included.
+    """Add `coast`; return how high its ground with trees, its walls and its
+    hills stand.
 
     Args:
         scenario: Its seed and sky.
@@ -103,39 +103,16 @@ def add_coast(
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
     plant([island], scenario.sky, heat, views)
     draws = substream(seed, "coast/buildings")
-    town = [_founded(s, land, spot, radius_m, draws) for s in chart.structures]
+    town = [coasts.founded(s, land, spot, radius_m, draws) for s in chart.structures]
     style = library.library()[coast.chart].style
-    built = add_buildings("coast_town", town, style, heat, draws, views)
+    around = heat and sheltered(heat)
+    built = add_buildings("coast_town", town, style, around, draws, views)
     far_m = _hills(chart, spot, radius_m, look, tall_m, heat)
     return [
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
         max(corner[2] for corner in built.bound_box),
         far_m,
     ]
-
-
-def _founded(
-    structure: coasts.Structure,
-    land: coasts.Ground,
-    spot: coasts.Spot,
-    radius_m: float,
-    rng: np.random.Generator,
-) -> Footprint:
-    """A structure in world, on the ground under its corners; a pier's deck over the
-    sea.
-    """
-    outline = spot.world(structure.outline_m)
-    height_m = coasts.walls_m(structure, rng)
-    if structure.kind == "pier":
-        quay = structure.area_m2 > coasts.PIER_M2
-        floor_m = coasts.QUAY_M - height_m if quay else coasts.DECK_M
-        foot_m = -coasts.FOOTING_M if quay else floor_m
-    else:
-        under_m = land.at(structure.outline_m)
-        floor_m = max(float(np.median(under_m)), coasts.DECK_M)
-        foot_m = min(float(under_m.min()), floor_m) - coasts.FOOTING_M
-    sea_m = float(earth.sea_z_m(*outline.mean(axis=0), radius_m))
-    return Footprint(outline, sea_m + floor_m, sea_m + foot_m, height_m, structure.kind)
 
 
 def _hills(
@@ -146,20 +123,18 @@ def _hills(
     tall_m: float,
     heat: Heat | None,
 ) -> float:
-    """The land around the chart's square, bare under the look of its cover; return its
-    summit's height.
+    """The land around the chart's square, without plants: forest where its cover is
+    trees, else ground. Return its summit's height.
     """
     far = chart.far
-    n = len(far.cover)
     middles_m = far.middles_m
     p_chart = np.stack(np.meshgrid(middles_m, middles_m, indexing="ij"), axis=-1)
     outside = np.abs(p_chart).max(axis=-1) > chart.half_m
-    sea = np.isin(far.cover, (coasts.WATER, coasts.NONE)) | np.isnan(far.ground_m)
-    up_m = np.where(sea | ~outside, -terrain.SEABED_M, np.nan_to_num(far.ground_m))
+    dry_m = np.maximum(far.ground_m, coasts.SHORE_M)
+    up_m = np.where(far.sea | ~outside, -terrain.SEABED_M, dry_m)
     wooded = far.cover == coasts.TREES
-    masks = {FOREST: np.zeros((n, n)), YARD: np.zeros((n, n))}
     grid = middles_m, middles_m, up_m
-    obj, _ = ground("coast_hills", grid, spot, radius_m, masks, look.ground)
+    obj, _ = ground("coast_hills", grid, spot, radius_m, {}, look.ground)
     obj.data.materials.append(_canopy(tall_m, heat))
     corners = np.empty(4 * len(obj.data.polygons), np.int32)
     obj.data.polygons.foreach_get("vertices", corners)

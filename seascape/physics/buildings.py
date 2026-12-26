@@ -329,8 +329,7 @@ def grow(
 ) -> None:
     """Adds a building to `faces`, whole."""
     outline = tidied(np.asarray(footprint.outline_m, dtype=float))
-    mapped = len(outline) >= 3 and abs(area_m2(outline)) >= 1.0
-    if not mapped or footprint.height_m <= 0.0:
+    if len(outline) < 3 or abs(area_m2(outline)) < 1.0:
         return
     if area_m2(outline) < 0.0:
         outline = outline[::-1]

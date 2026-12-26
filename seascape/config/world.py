@@ -438,8 +438,8 @@ class Coast(Model):
     )
     tree_height_m: float = Field(
         default=15.0,
-        # FAO, Global Forest Resources Assessment 2020: a forest's trees pass 5 m.
-        ge=5.0,
+        # Judgement: lower trees fill a wooded chart with more than memory holds.
+        ge=10.0,
         le=60.0,
         description="Mean height of its trees.",
     )

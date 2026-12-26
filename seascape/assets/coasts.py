@@ -3,6 +3,7 @@
 import tomllib
 from functools import cache
 from importlib import resources
+from pathlib import Path
 
 import numpy as np
 from pydantic import Field
@@ -48,13 +49,19 @@ def library() -> dict[str, Coast]:
         return {name: Coast(**body) for name, body in tomllib.load(handle).items()}
 
 
+def _arrays(path: Path) -> dict[str, np.ndarray]:
+    with np.load(path) as archive:
+        return dict(archive)
+
+
 def load(name: str) -> Chart:
     """The coast `name`, downloaded once."""
     coast = library()[name]
-    drawn, terrain = (
-        np.load(download(f"{name}_{part}", file.url, file.sha256))
+    paths = (
+        download(f"{name}_{part}", file.url, file.sha256)
         for part, file in (("map", coast.map), ("terrain", coast.terrain))
     )
+    drawn, terrain = map(_arrays, paths)
     corner_m, ring_of = drawn["corner_m"], drawn["ring_of"]
     rings = np.split(corner_m.astype(float), np.cumsum(drawn["corners"])[:-1])
     _, outer = np.unique(ring_of, return_index=True)
@@ -70,7 +77,7 @@ def load(name: str) -> Chart:
             float(terrain["far_half_m"]), terrain["far_ground_m"], terrain["far_cover"]
         ),
         structures=[
-            Structure(rings[ring], kind, None if np.isnan(height_m) else height_m)
+            Structure(rings[ring], kind, height_m if height_m > 0.0 else None)
             for ring, kind, height_m in zip(
                 outer, drawn["kind"].tolist(), drawn["height_m"].tolist(), strict=True
             )

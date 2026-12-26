@@ -109,4 +109,4 @@ For bash, `bash_source` in `~/.bashrc`.
 
 ## Licence
 
-Apache-2.0, copyright SEA.AI GmbH. Meshes and skies carry their own licences, in `seascape/assets/assets.toml` and `seascape/assets/skies.toml`; some require attribution, which travels with any released dataset. `seascape/physics/data/water_nk.csv` is CC BY 4.0, from [Nalli et al. 2022](https://doi.org/10.6084/m9.figshare.19341533).
+Apache-2.0, copyright SEA.AI GmbH. Meshes, skies and coasts carry their own licences, in `seascape/assets/assets.toml`, `seascape/assets/skies.toml` and what `seascape assets show` prints for a coast; some require attribution, which travels with any released dataset. `seascape/physics/data/water_nk.csv` is CC BY 4.0, from [Nalli et al. 2022](https://doi.org/10.6084/m9.figshare.19341533).

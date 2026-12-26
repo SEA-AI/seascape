@@ -117,7 +117,7 @@ height_m = 5.0
 
 Whatever the scenario sets itself, or inherits by `extends`, wins over the place, field by field; a list such as `objects` replaces the place's. So start a scenario of places afresh, not from `baseline.toml`. [`scenarios/places.toml`](../scenarios/places.toml) renders one place per seed, and `labels.json` names it under `info.scenario.place`. The places are in `seascape/config/presets/place/`.
 
-`place.coast` puts a real coast around the ownship: a 6 km square of land, woods, buildings and piers, and the hills 15 km around it. The seed picks a shore to face, half the time a built-up one, and a spot `range_m` off it with only water between, where no hull runs aground:
+`place.coast` puts a real coast around the ownship: a 6 km square of land, woods, buildings and piers, and the hills 15 km around it. The seed picks a shore to face, favouring built-up ones, and a spot `range_m` off it with no other land between, where every hull is clear of land and piers:
 
 ```toml
 [place]
@@ -128,7 +128,9 @@ chart = "portsmouth"
 range_m = 800.0
 ```
 
-World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints; they go wherever a chart does. The map knows few heights, so most buildings' are drawn for their kind.
+World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
+
+The charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.
 
 ## Skies
 
