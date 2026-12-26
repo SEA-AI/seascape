@@ -67,7 +67,7 @@ def _write_thermal(
     fmt: ImageFormat,
     tone: agc.Agc,
     camera: Camera,
-    noise: np.random.Generator,
+    noise: microbolometer.Noise,
 ) -> None:
     """Rewrite a float LWIR render beside it as a camera reads it, and delete the exr.
 
@@ -76,7 +76,7 @@ def _write_thermal(
         fmt: The format written; a png holds counts, any other the tone-mapped frame.
         tone: The camera's automatic gain control, kelvin to 8-bit grey.
         camera: Whose lens and focal plane the frame goes through.
-        noise: Draws the focal plane's temporal noise, its NETD.
+        noise: The focal plane's.
     """
     radiance = blend.read(exr)[::-1, :, 0].astype(np.float64)
     t_k = microbolometer.seen(radiance, camera, noise)
@@ -270,7 +270,7 @@ def _shoot(
     rng: np.random.Generator,
     frame: tuple[int | None, float],
     fmt: ImageFormat,
-    thermal: tuple[agc.Agc, np.random.Generator] | None,
+    thermal: tuple[agc.Agc, microbolometer.Noise] | None,
     into: Path,
     passes: Path,
 ) -> tuple[Shot, CameraCalibration | None, list[Path]]:
@@ -282,7 +282,7 @@ def _shoot(
         rng: Draws its sensor's noise.
         frame: The frame's number in a sequence, None for a still, and its time.
         fmt: The format written.
-        thermal: The AGC and NETD noise an ir frame is written through; None keeps
+        thermal: The AGC and noise an ir frame is written through; None keeps
             the render.
         into: The render's folder.
         passes: Where the compositor writes the index pass and the cropped frame.
@@ -369,7 +369,11 @@ def render(
             sc = bpy.context.scene
             tones = {m.name: agc.Agc(m.camera.agc, 1 / outputs.fps) for m in mounts}
             noises = {
-                m.name: substream(scenario.seed, f"microbolometer/{m.name}")
+                m.name: microbolometer.Noise(
+                    m.camera.microbolometer,
+                    substream(scenario.seed, f"microbolometer/{m.name}"),
+                    1 / outputs.fps,
+                )
                 for m in mounts
             }
             outlines = {

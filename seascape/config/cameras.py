@@ -101,6 +101,19 @@ class Microbolometer(Model):
         ge=0.0,
         description="Temporal noise: one standard deviation against a 30 C scene.",
     )
+    noise_tau_s: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="How long the temporal noise lasts: exp(-t / tau) of it is left "
+        "after t, as a camera's temporal filter leaves it. At 0, each frame draws "
+        "its own.",
+    )
+    fixed_pattern: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Noise that keeps its place over a sequence, one standard "
+        "deviation in units of netd_k.",
+    )
     pitch_um: float | None = Field(default=None, gt=0.0, description="Pixel pitch.")
     f_number: float | None = Field(
         default=None, gt=0.0, description="The lens's f-number, for its diffraction."

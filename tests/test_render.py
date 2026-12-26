@@ -40,7 +40,7 @@ from seascape.config import (
     load,
     substream,
 )
-from seascape.outputs import agc, labels
+from seascape.outputs import agc, labels, microbolometer
 from seascape.outputs.calibration import Calibration, CameraCalibration
 from seascape.physics import lwir, thermal, waves
 from seascape.physics.wakes import Wake
@@ -83,7 +83,7 @@ def exr_of(
 
 IDEAL = (
     Camera(band="ir", hfov_deg=24.0, width_px=4, height_px=4),
-    substream(0, "microbolometer"),
+    microbolometer.Noise(Microbolometer(), substream(0, "microbolometer")),
 )
 
 

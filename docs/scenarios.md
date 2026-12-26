@@ -64,15 +64,15 @@ lens.f_number = 5.6
 processing.tone = "emor"
 ```
 
-An LWIR camera can carry a lens and a microbolometer: `lens.vignetting` for natural falloff, and `microbolometer` for the lens's diffraction, the pixel's aperture and NETD noise. The pixel aperture is Cycles' pixel filter, so an exr carries it; the rest acts on a png or jpg.
+An LWIR camera can carry a lens and a microbolometer: `lens.vignetting` for natural falloff, and `microbolometer` for the lens's diffraction, the pixel's aperture and its noise: `netd_k` that fades over `noise_tau_s`, and a `fixed_pattern` that stays in place. The pixel aperture is Cycles' pixel filter, so an exr carries it; the rest acts on a png or jpg.
 
 ```toml
 [rigs.bow.cameras.ir]
-preset = "boson_640_32deg"   # pitch, f-number and NETD
+preset = "boson_640_32deg"   # pitch, f-number and noise
 lens.vignetting = true
 ```
 
-Each camera draws its own noise. `labels.json` records each image's `sensor`, `lens`, `processing`, `microbolometer` and `agc`.
+Each camera draws its own noise. A still, or a sequence's first frame, already carries both parts at full strength. `labels.json` records each image's `sensor`, `lens`, `processing`, `microbolometer` and `agc`.
 
 ## Randomization
 

@@ -3,7 +3,8 @@
 Blender has no 8-14 um band, so diffraction, which scales with wavelength, and noise
 quoted in kelvin act here, between the float render and `agc`.
 
-Limitation: no bolometer lag; the Boson's time constant is unpublished.
+Limitation: no bolometer lag, nominally 8 ms on a Boson (datasheet 102-2013-40 Rev
+340, 2021, table 1).
 """
 
 import functools
@@ -12,7 +13,7 @@ import math
 import numpy as np
 import numpy.typing as npt
 
-from seascape.config import Camera
+from seascape.config import Camera, Microbolometer
 from seascape.physics import lwir, optics
 
 type FloatArray = npt.NDArray[np.float64]
@@ -92,9 +93,41 @@ def falloff(shape: tuple[int, int], hfov_rad: float) -> FloatArray:
     return (1.0 + tan2) ** -2
 
 
-def seen(
-    radiance: FloatArray, camera: Camera, noise: np.random.Generator
-) -> FloatArray:
+class Noise:
+    """One camera's noise over its frames in order, as radiance: a part that fades
+    from frame to frame and a part that stays. The first frame, or a still, draws the
+    noise a camera that has been running has.
+    """
+
+    def __init__(
+        self,
+        bolometer: Microbolometer,
+        rng: np.random.Generator,
+        step_s: float = math.inf,
+    ) -> None:
+        tau_s = bolometer.noise_tau_s
+        self._keep = math.exp(-step_s / tau_s) if tau_s else 0.0
+        self._pattern = bolometer.fixed_pattern
+        self._rng = rng
+        self._parts: tuple[FloatArray, FloatArray] | None = None
+        # The noise is a radiance, so it reads larger in kelvin where the scene is
+        # colder: a NETD varies with dW/dT (Boson datasheet 102-2013-40, sec. 11.1).
+        self._sigma = lwir.band_radiance(NETD_BACKGROUND_K + bolometer.netd_k)
+        self._sigma -= lwir.band_radiance(NETD_BACKGROUND_K)
+
+    def __call__(self, shape: tuple[int, ...]) -> FloatArray:
+        """The next frame's."""
+        fading = self._rng.standard_normal(shape)
+        if self._parts is None:
+            fixed = self._pattern * self._rng.standard_normal(shape)
+        else:
+            last, fixed = self._parts
+            fading = self._keep * last + math.sqrt(1 - self._keep**2) * fading
+        self._parts = fading, fixed
+        return self._sigma * (fading + fixed)
+
+
+def seen(radiance: FloatArray, camera: Camera, noise: Noise) -> FloatArray:
     """The brightness temperature `camera` reads off a rendered `radiance` frame."""
     bolometer = camera.microbolometer
     if camera.lens.vignetting:
@@ -105,9 +138,5 @@ def seen(
             radiance, bolometer.f_number, bolometer.pitch_um * 1e-6, median_k
         )
     if bolometer.netd_k > 0:
-        # The noise is a radiance, so it reads larger in kelvin where the scene is
-        # colder: a NETD varies with dW/dT (Boson datasheet sec. 11.1).
-        sigma = lwir.band_radiance(NETD_BACKGROUND_K + bolometer.netd_k)
-        sigma -= lwir.band_radiance(NETD_BACKGROUND_K)
-        radiance = radiance + sigma * noise.standard_normal(radiance.shape)
+        radiance = radiance + noise(radiance.shape)
     return lwir.brightness_temperature(radiance)
