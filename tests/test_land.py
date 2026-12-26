@@ -913,7 +913,7 @@ def _kelvin(pixel: np.ndarray) -> float:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
-    ground = land._painted().ground
+    ground = land.painted().ground
     floor, rock = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (WOODED, BARE))
     assert floor[1] > 1.5 * floor[2]
     assert rock[1] < 1.1 * rock[2]
@@ -922,7 +922,7 @@ def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_turf_fills_some_of_the_rock_clear_of_the_waves(tmp_path: Path) -> None:
-    ground = land._painted().ground
+    ground = land.painted().ground
     green = []
     for height in (BARE, INLAND):
         _seen(ground, tmp_path / "a.exr", ground=height)
@@ -943,7 +943,7 @@ def test_ledges_are_level_but_for_the_drops_between(
     )
 
     def seen_k() -> np.ndarray:
-        _seen(land._radiating(15.0, low).ground, tmp_path / "a.exr")
+        _seen(land.radiating(15.0, low).ground, tmp_path / "a.exr")
         return lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
 
     ledges_k = seen_k()
@@ -957,7 +957,7 @@ def test_ledges_are_level_but_for_the_drops_between(
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_rock_the_sea_splashes_is_dark(tmp_path: Path) -> None:
-    ground = land._painted().ground
+    ground = land.painted().ground
     wet, dry = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (SPLASHED, BARE))
     # Judgement: more than the belt's share where its edge strays.
     assert 0.2 < wet[1] / dry[1] < 0.6
@@ -966,7 +966,7 @@ def test_rock_the_sea_splashes_is_dark(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_a_leaf_is_lit_the_way_it_faces_from_either_side(tmp_path: Path) -> None:
-    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+    leaf = land.radiating(15.0, SUNNY).leaf["pine"]
     above, below = (
         _kelvin(_seen(leaf, tmp_path / "a.exr", camera_m=z)) for z in (10.0, -10.0)
     )
@@ -976,7 +976,7 @@ def test_a_leaf_is_lit_the_way_it_faces_from_either_side(tmp_path: Path) -> None
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_bark_stays_cooler_than_the_sunny_leaf(tmp_path: Path) -> None:
-    look = land._radiating(15.0, SUNNY)
+    look = land.radiating(15.0, SUNNY)
     leaf, bark = (
         _kelvin(_seen(skin["pine"], tmp_path / "a.exr"))
         for skin in (look.leaf, look.bark)
@@ -987,7 +987,7 @@ def test_bark_stays_cooler_than_the_sunny_leaf(tmp_path: Path) -> None:
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_ground_a_forest_shades_stays_cooler(tmp_path: Path) -> None:
-    look = land._radiating(15.0, SUNNY)
+    look = land.radiating(15.0, SUNNY)
     open_k, shaded_k = (
         _kelvin(
             _seen(look.stone, tmp_path / "a.exr", camera_m=3.0, card=z, across_m=0.5)
@@ -1004,7 +1004,7 @@ def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -
     low_k, tall_k = (
         _kelvin(
             _seen(
-                land._radiating(tall_m, SUNNY).stone,
+                land.radiating(tall_m, SUNNY).stone,
                 tmp_path / "a.exr",
                 camera_m=3.0,
                 card=Vector((0.0, 0.0, 20.0)),
@@ -1022,7 +1022,7 @@ def test_a_forest_s_shade_reaches_as_far_as_its_trees_are_tall(tmp_path: Path) -
 def test_ground_a_forest_hides_from_the_night_sky_stays_warmer(tmp_path: Path) -> None:
     """It mirrors a black sky, or what it mirrors of the card would tell too."""
     night = heat.surroundings(variant(sky={"sun_elevation_deg": -20.0}))
-    ground = land._radiating(15.0, night).ground
+    ground = land.radiating(15.0, night).ground
     open_k, hidden_k = (
         _kelvin(
             _seen(
@@ -1056,7 +1056,7 @@ def test_ground_warms_as_what_it_is_in_the_wind_it_meets(
     windy = heat.surroundings(
         variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 8.0})
     )
-    look = land._radiating(15.0, windy).ground
+    look = land.radiating(15.0, windy).ground
     warm = lwir.band_radiance(290.0)
     seen_k = _kelvin(_seen(look, tmp_path / "a.exr", ground=ground, sky=warm))
     env = (heat.sheltered(windy) if lee else windy).env
@@ -1071,7 +1071,7 @@ def test_turf_in_the_open_meets_the_sea_s_wind(tmp_path: Path) -> None:
     windy = heat.surroundings(
         variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 8.0})
     )
-    looks = land._painted(), land._radiating(15.0, windy)
+    looks = land.painted(), land.radiating(15.0, windy)
     seen = []
     for look, sky in zip(looks, (1.0, lwir.band_radiance(290.0)), strict=True):
         _seen(look.ground, tmp_path / "a.exr", ground=INLAND, sky=sky)
@@ -1089,7 +1089,7 @@ def test_turf_in_the_open_meets_the_sea_s_wind(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
     noon = heat.surroundings(variant(sky={"sun_elevation_deg": 89.0}))
-    looks = land._painted(), land._radiating(15.0, noon)
+    looks = land.painted(), land.radiating(15.0, noon)
     seen = []
     for look in looks:
         _seen(look.ground, tmp_path / "a.exr", ground=WOODED, across_m=8.0)
@@ -1103,7 +1103,7 @@ def test_the_patches_dark_in_eo_are_the_warm_ones(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("empty_blend")
 def test_no_two_stands_are_as_warm(tmp_path: Path) -> None:
     """A row of flat crowns, each in a stand of its own."""
-    leaf = land._radiating(15.0, SUNNY).leaf["pine"]
+    leaf = land.radiating(15.0, SUNNY).leaf["pine"]
     _seen(leaf, tmp_path / "a.exr", sheets=10, across_m=1700.0)
     seen = lwir.brightness_temperature(blend.read(tmp_path / "a.exr")[..., 0])
     crowns_k = np.median(seen.reshape(SEEN_PX, 10, -1), axis=(0, 2))
@@ -1124,7 +1124,7 @@ def test_a_leaf_in_the_open_warms_by_all_the_sun_that_reaches_it(
     dark = replace(canopy, absorptance=darkest, absorptance_range=(darkest, darkest))
     monkeypatch.setattr(thermal, "canopy", lambda _: dark)
     sunny = heat.surroundings(variant(sky={"sun_elevation_deg": elevation_deg}))
-    leaf = land._radiating(15.0, sunny).leaf["pine"]
+    leaf = land.radiating(15.0, sunny).leaf["pine"]
     seen = _seen(leaf, tmp_path / "a.exr", sky=0.0)[0] / dark.emissivity
     facing = math.sin(math.radians(elevation_deg))
     warmest_k = thermal.lit_temperature_k(dark, sunny.env, facing / darkest, 1.0)
@@ -1153,7 +1153,7 @@ def test_a_tree_is_toned_like_its_neighbours_but_not_the_same(tmp_path: Path) ->
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_the_tree_brightest_in_eo_is_the_coolest(tmp_path: Path) -> None:
-    looks = land._painted(), land._radiating(15.0, SUNNY)
+    looks = land.painted(), land.radiating(15.0, SUNNY)
     seen = []
     for look in looks:
         _seen(look.leaf["pine"], tmp_path / "a.exr", sheets=10, across_m=1700.0)
@@ -1169,7 +1169,7 @@ def test_a_leaf_its_crown_hides_from_the_sun_stays_cooler(tmp_path: Path) -> Non
     third of the sky overhead.
     """
     low = heat.surroundings(variant(sky={"sun_elevation_deg": 20.0}))
-    leaf = land._radiating(15.0, low).leaf["pine"]
+    leaf = land.radiating(15.0, low).leaf["pine"]
     sun = Vector(low.sun)
     open_k, hidden_k = (
         _kelvin(_seen(leaf, tmp_path / "a.exr", card=card, across_m=0.5))

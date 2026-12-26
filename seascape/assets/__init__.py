@@ -6,13 +6,16 @@ import os
 import re
 import shutil
 import tomllib
+import urllib.error
 import urllib.request
 from abc import abstractmethod
 from collections import Counter
 from functools import cache
+from http import HTTPStatus
 from importlib import resources
 from pathlib import Path, PurePosixPath
-from typing import Annotated, ClassVar, Literal, override
+from typing import IO, Annotated, ClassVar, Literal, override
+from urllib.parse import urlsplit
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
@@ -22,6 +25,11 @@ from seascape.physics.thermal import ZoneName
 
 _XDG = os.environ.get("XDG_CACHE_HOME", "")
 CACHE = (Path(_XDG) if _XDG.startswith("/") else Path.home() / ".cache") / "seascape"
+HUB = "huggingface.co"
+# Python's own default is none, so a server that stops sending hangs the build:
+# https://docs.python.org/3/library/socket.html#socket.setdefaulttimeout.
+TIMEOUT_S = 30.0
+_REFUSED = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND)
 MANIFEST = resources.files("seascape.assets") / "assets.toml"
 
 
@@ -404,19 +412,51 @@ def download(name: str, url: str, sha256: str) -> Path:
     return _get(cache_path(name, url), url, sha256)
 
 
-def _get(path: Path, url: str, sha256: str) -> Path:
-    """Download with a socket timeout: the default is none, so a server that stops
-    sending hangs the build forever.
+def _hub_token() -> str | None:
+    """The Hugging Face login its own tools keep, where they keep it:
+    https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables.
     """
+    # A header with the newline a secret file ends in raises an error that quotes it:
+    # test_a_token_s_newline_is_dropped.
+    if token := os.environ.get("HF_TOKEN", "").strip():
+        return token
+    cache = os.environ.get("XDG_CACHE_HOME") or "~/.cache"
+    home = os.environ.get("HF_HOME") or f"{cache}/huggingface"
+    kept = Path(os.environ.get("HF_TOKEN_PATH") or f"{home}/token").expanduser()
+    return kept.read_text().strip() or None if kept.exists() else None
+
+
+def _open(url: str) -> IO[bytes]:
+    """`url`'s body, logged in to Hugging Face only where it asks for that.
+
+    The token stays off the redirect to the store that serves the file.
+    """
+    try:
+        return urllib.request.urlopen(url, timeout=TIMEOUT_S)
+    except urllib.error.HTTPError as error:
+        if error.code != HTTPStatus.UNAUTHORIZED or urlsplit(url).hostname != HUB:
+            raise
+    request = urllib.request.Request(url)
+    if token := _hub_token():
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        try:
+            return urllib.request.urlopen(request, timeout=TIMEOUT_S)
+        except urllib.error.HTTPError as error:
+            if error.code not in _REFUSED:
+                raise
+    raise PermissionError(
+        f"{url} is private: log in to Hugging Face with an account that can read it,"
+        " by `uvx hf auth login` or HF_TOKEN"
+    )
+
+
+def _get(path: Path, url: str, sha256: str) -> Path:
     if path.exists() and digest(path) == sha256:
         return path
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic.replacing(path) as part:
-        with (
-            urllib.request.urlopen(url, timeout=30) as response,
-            part.open("wb") as out,
-        ):
+        with _open(url) as response, part.open("wb") as out:
             shutil.copyfileobj(response, out)
         if (got := digest(part)) != sha256:
             raise ValueError(f"{url}: sha256 {got}, manifest says {sha256}")

@@ -15,6 +15,7 @@ services:
       - SEASCAPE_MAX_VARIANTS
       - SEASCAPE_MAX_SAMPLES
       - SEASCAPE_MCP_SECRET
+      - HF_TOKEN
     volumes:
       - cache:/root/.cache/seascape
       - ${SEASCAPE_RENDERS:-./renders}:/root/.cache/seascape/renders

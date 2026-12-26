@@ -13,7 +13,7 @@ from seascape.assets import manifest
 from seascape.config.cameras import Band, Mount, Name, Rig
 from seascape.config.draws import substream
 from seascape.config.objects import MAX_HULLS, Farm, Object, Ownship, Targets, Turn
-from seascape.config.world import Land, Place, Sea, Sky
+from seascape.config.world import Coast, Land, Place, Sea, Sky
 from seascape.model import Model, ScenarioWarning
 from seascape.physics import waves
 from seascape.physics.atmosphere import SURFACE_SEA_K
@@ -150,6 +150,11 @@ class Scenario(Model):
     outputs: Outputs = Field(default_factory=Outputs)
 
     @property
+    def coast(self) -> Coast | None:
+        """The real land around it, if its place has any."""
+        return self.place.coast if self.place else None
+
+    @property
     def mounts(self) -> list[Mount]:
         """Every camera as rendered, with its rig; an exr renders the rig's own."""
         exr = self.outputs.format == "exr"
@@ -221,6 +226,12 @@ class Scenario(Model):
         )
         if hulls > MAX_HULLS:
             raise ValueError(f"{hulls} hulls; a scenario holds at most {MAX_HULLS}")
+        return self
+
+    @model_validator(mode="after")
+    def _one_kind_of_land(self) -> "Scenario":
+        if self.land and self.coast is not None:
+            raise ValueError("land would lie on the place's own coast: leave one out")
         return self
 
     @model_validator(mode="after")

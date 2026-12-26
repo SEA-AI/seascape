@@ -17,7 +17,7 @@ from PIL import Image, ImageColor
 
 from seascape import assets, cli, logger, previs, processes, rigview, server
 from seascape import render as renderer
-from seascape.assets import skies
+from seascape.assets import coasts, skies
 from seascape.config import Scenario, load, loader
 from seascape.outputs import brand, labels
 from seascape.outputs.calibration import Calibration, CameraCalibration
@@ -86,7 +86,7 @@ assert "bpy" not in sys.modules
     [
         (("render", "no_such.toml"), "does not exist"),
         (("build", BASELINE, "--band", "uv"), "'uv' is not one of"),
-        (("assets", "show", "no_such"), "no mesh or sky"),
+        (("assets", "show", "no_such"), "no mesh, sky or coast"),
         (("assets", "top", "no_such"), "no mesh 'no_such'"),
     ],
 )
@@ -96,10 +96,16 @@ def test_a_usage_mistake_is_exit_2(run: Run, args: tuple, says: str) -> None:
     assert says in failed.stderr
 
 
-def test_the_listing_names_every_mesh_and_sky(run: Run) -> None:
+def test_the_listing_names_every_mesh_sky_and_coast(run: Run) -> None:
     listing = run("assets", "list").stdout
-    for name in [*assets.manifest(), *skies.library()]:
+    for name in [*assets.manifest(), *skies.library(), *coasts.library()]:
         assert name in listing, name
+
+
+def test_show_credits_a_coast_s_sources(run: Run) -> None:
+    shown = run("assets", "show", "portsmouth")
+    for source in ("OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover"):
+        assert source in shown.stdout
 
 
 def test_show_gives_one_asset(run: Run) -> None:

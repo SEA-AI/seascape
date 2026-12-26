@@ -27,7 +27,7 @@ from seascape.blender.heat import Heat, sheltered
 from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
 from seascape.blender.rigs import View
-from seascape.config import Land, Scenario, substream
+from seascape.config import Land, Scenario, Sky, substream
 from seascape.physics import earth, sight, terrain, thermal, trees
 
 # Judgement: a ledge's height, how much of it is the drop to the next, and how far the
@@ -69,6 +69,7 @@ FOREST = "forest"
 HEIGHT = "height_m"
 YARD = "yard"
 
+type Grown = list[tuple[trees.SpeciesName, bpy.types.Mesh]]
 type Surface = Callable[
     [bpy.types.NodeTree, bpy.types.NodeSocket], bpy.types.NodeSocket
 ]
@@ -101,6 +102,7 @@ class Island(NamedTuple):
     obj: bpy.types.Object
     hill: sight.Hill
     layers: list[Layer]
+    rng: np.random.Generator
 
 
 class Look(NamedTuple):
@@ -130,15 +132,15 @@ def add_land(
     if not scenario.land:
         return []
     looks = (
-        [_painted()] * len(scenario.land)
+        [painted()] * len(scenario.land)
         if heat is None
-        else [_radiating(land.tree_height_m, heat) for land in scenario.land]
+        else [radiating(land.tree_height_m, heat) for land in scenario.land]
     )
-    rocks = _boulders(substream(scenario.seed, "land/boulders"))
+    rocks = boulder_meshes(substream(scenario.seed, "land/boulders"))
     grown = substream(scenario.seed, "land/trees")
     wooded = any(land.tree_cover for land in scenario.land)
     stand, undergrowth = (
-        _grown(mix if wooded else {}, grown) for mix in (trees.STAND, trees.BUSHES)
+        grown_trees(mix if wooded else {}, grown) for mix in (trees.STAND, trees.BUSHES)
     )
     kinds = []
     if any(land.houses for land in scenario.land):
@@ -151,82 +153,107 @@ def add_land(
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
         shape = substream(scenario.seed, f"land/{i}/ground")
         settling = substream(scenario.seed, f"land/{i}/houses")
-        obj, hill, sites = _ground(
+        obj, hill, sites = _island(
             f"land_{i}", land, radius_m, look.ground, shape, settling
         )
         _house(f"house_land_{i}", kinds, sites, land, settling)
         tall_m = land.tree_height_m
-        stones = _collection(f"boulders_{i}", [(rock, [look.stone]) for rock in rocks])
-        layers = [
-            Layer(
-                found=stones,
-                spacing_m=terrain.BOULDER_SPACING_M,
-                size_m=terrain.BOULDER_M,
-                wooded=0.0,
-                bare=terrain.BOULDER_COVER,
-            )
-        ]
+        layers = [stones(str(i), rocks, look, terrain.BOULDER_COVER)]
         if land.tree_cover:
-            layers += [
-                Layer(
-                    found=_wood(f"trees_{i}", stand, look),
-                    spacing_m=trees.SPACING * tall_m,
-                    size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
-                    wooded=1.0,
-                    bare=0.0,
-                ),
-                Layer(
-                    found=_wood(f"bushes_{i}", undergrowth, look),
-                    spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
-                    size_m=(
-                        trees.BUSH_SPREAD[0] * tall_m,
-                        trees.BUSH_SPREAD[1] * tall_m,
-                    ),
-                    wooded=1.0,
-                    bare=trees.BUSH_STRAY * land.tree_cover,
-                ),
-            ]
-        islands.append(Island(obj, hill, layers))
+            stray = trees.BUSH_STRAY * land.tree_cover
+            layers += wood(
+                str(i), (stand, undergrowth), look, tall_m, closest_bush_m, stray
+            )
+        planting = substream(scenario.seed, f"land/{i}/planting")
+        islands.append(Island(obj, hill, layers, planting))
         tops_m.append(land.height_m + trees.SPREAD[1] * tall_m)
-    if views is not None:
-        sky = scenario.sky
-        shines = heat is None and sky.sun_elevation_deg is not None and sky.sun_up
-        _hide(islands, views, sky.sun_vector if shines else None)
-    for i, island in enumerate(islands):
-        _plant(
-            island.obj, island.layers, substream(scenario.seed, f"land/{i}/planting")
-        )
+    plant(islands, scenario.sky, heat, views)
     return tops_m
 
 
-def _painted() -> Look:
+def plant(
+    islands: Sequence[Island],
+    sky: Sky,
+    heat: Heat | None,
+    views: Sequence[View] | None,
+) -> None:
+    """Grow each island's layers: only what `views` see, or what shades it, if given."""
+    if views is not None:
+        shines = heat is None and sky.sun_elevation_deg is not None and sky.sun_up
+        _hide(islands, views, sky.sun_vector if shines else None)
+    for island in islands:
+        _plant(island.obj, island.layers, island.rng)
+
+
+def stones(name: str, rocks: list[bpy.types.Mesh], look: Look, cover: float) -> Layer:
+    """Boulders on `cover` of the places for one on bare rock."""
+    return Layer(
+        found=_collection(f"boulders_{name}", [(rock, [look.stone]) for rock in rocks]),
+        spacing_m=terrain.BOULDER_SPACING_M,
+        size_m=terrain.BOULDER_M,
+        wooded=0.0,
+        bare=cover,
+    )
+
+
+def wood(
+    name: str,
+    grown: tuple[Grown, Grown],
+    look: Look,
+    tall_m: float,
+    closest_bush_m: float,
+    stray: float,
+) -> list[Layer]:
+    """A forest `tall_m` on average, of `grown`'s trees over its bushes, which `stray`
+    onto that share of the open ground.
+    """
+    stand, undergrowth = grown
+    return [
+        Layer(
+            found=_wood(f"trees_{name}", stand, look),
+            spacing_m=trees.SPACING * tall_m,
+            size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
+            wooded=1.0,
+            bare=0.0,
+        ),
+        Layer(
+            found=_wood(f"bushes_{name}", undergrowth, look),
+            spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
+            size_m=(trees.BUSH_SPREAD[0] * tall_m, trees.BUSH_SPREAD[1] * tall_m),
+            wooded=1.0,
+            bare=stray,
+        ),
+    ]
+
+
+def painted() -> Look:
     """What an EO camera sees; the same on every island."""
     return Look(
-        ground=_material(
+        ground=material(
             "ground", partial(_floor, rock=_shore, turf=_moss, forest=_moss)
         ),
-        stone=_material("stone", partial(_boulder, stone=_stone)),
+        stone=material("stone", partial(_boulder, stone=_stone)),
         leaf={
-            name: _material(
+            name: material(
                 f"leaf_{name}",
                 partial(
                     _crown,
-                    foliage=partial(_matte, ends=kind.leaf_rgb, passed=kind.passed),
+                    foliage=partial(matte, ends=kind.leaf_rgb, passed=kind.passed),
                 ),
             )
             for name, kind in trees.SPECIES.items()
         },
         bark={
-            name: _material(
+            name: material(
                 f"bark_{name}",
-                partial(_lit, surface=partial(_matte, ends=kind.bark_rgb)),
+                partial(lit, surface=partial(matte, ends=kind.bark_rgb)),
             )
             for name, kind in trees.SPECIES.items()
         },
     )
 
 
-def _radiating(tree_height_m: float, heat: Heat) -> Look:
+def radiating(tree_height_m: float, heat: Heat) -> Look:
     """What an LWIR camera sees, under trees of that mean height. Birches keep a
     conifer's heat balance.
     """
@@ -242,11 +269,11 @@ def _radiating(tree_height_m: float, heat: Heat) -> Look:
     rock = partial(under, zone=thermal.ROCK, heat=heat, name="rock")
     turf = partial(under, zone=thermal.SOIL, heat=heat, name="turf")
     floor = partial(under, zone=thermal.SOIL, heat=sheltered(heat), name="floor")
-    leaf = _material("leaf", partial(_crown, foliage=crown))
-    bark = _material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
+    leaf = material("leaf", partial(_crown, foliage=crown))
+    bark = material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
     return Look(
-        ground=_material("ground", partial(_floor, rock=rock, turf=turf, forest=floor)),
-        stone=_material("stone", partial(_boulder, stone=rock)),
+        ground=material("ground", partial(_floor, rock=rock, turf=turf, forest=floor)),
+        stone=material("stone", partial(_boulder, stone=rock)),
         leaf=dict.fromkeys(trees.SPECIES, leaf),
         bark=dict.fromkeys(trees.SPECIES, bark),
     )
@@ -265,9 +292,10 @@ def _patchy(
     return ground_skin(tree, normal, zone, heat, name, shade_m, dark.socket)
 
 
-def _material(
+def material(
     name: str, surface: Callable[[bpy.types.NodeTree], bpy.types.NodeSocket]
 ) -> bpy.types.Material:
+    """A material whose nodes `surface` makes."""
     material = bpy.data.materials.new(name)
     tree = material.node_tree
     tree.nodes.clear()
@@ -421,7 +449,8 @@ def _mixed(
     return colour.outputs["Result"]
 
 
-def _lit(tree: bpy.types.NodeTree, surface: Surface) -> bpy.types.NodeSocket:
+def lit(tree: bpy.types.NodeTree, surface: Surface) -> bpy.types.NodeSocket:
+    """`surface` facing the way its mesh does."""
     return surface(tree, tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"])
 
 
@@ -432,7 +461,7 @@ def _crown(tree: bpy.types.NodeTree, foliage: Surface) -> bpy.types.NodeSocket:
     return foliage(tree, vector(tree, "SCALE", geometry["Normal"], outward))
 
 
-def _matte(
+def matte(
     tree: bpy.types.NodeTree,
     normal: bpy.types.NodeSocket,
     ends: tuple[tuple[float, ...], tuple[float, ...]],
@@ -453,7 +482,7 @@ def _matte(
     return mix_shader(tree, passed, back, through)
 
 
-def _ground(
+def _island(
     name: str,
     land: Land,
     radius_m: float,
@@ -467,23 +496,49 @@ def _ground(
     in `YARD` around a house, else 0.
     """
     x_m, y_m, height = terrain.island(land.width_m, land.depth_m, land.height_m, rng)
-    p_land = np.stack(np.meshgrid(x_m, y_m, indexing="ij"), axis=-1).reshape(-1, 2)
-    p_world = land.centre_m + p_land @ land.R_world_land.T
-    up = height.ravel()
-    faces = terrain.quads(*height.shape)
-    mesh = bpy.data.meshes.new(name)
-    points = np.column_stack([p_world, up + earth.sea_z_m(*p_world.T, radius_m)])
-    mesh.from_pydata(
-        points.tolist(),
-        [],
-        faces[(up[faces] > -terrain.SEABED_M).any(axis=1)].tolist(),
-        shade_flat=False,
-    )
     wooded = terrain.wooded(height, land.tree_cover, rng)
     sites, lift_m, yard = terrain.settled(
         x_m, y_m, height, wooded, land.houses, settling
     )
-    for key, values in ((FOREST, wooded & ~yard), (YARD, yard), (HEIGHT, height)):
+    masks = {FOREST: wooded & ~yard, YARD: yard}
+    pose = land.centre_m, land.R_world_land
+    obj, hill = ground(name, (x_m, y_m, height), pose, radius_m, masks, material)
+    n = len(obj.data.vertices)
+    points = floats(obj.data.vertices, "co", 3 * n).reshape(-1, 3)
+    return obj, hill, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
+
+
+def ground(
+    name: str,
+    grid: tuple[np.ndarray, np.ndarray, np.ndarray],
+    pose: tuple[tuple[float, float], np.ndarray],
+    radius_m: float,
+    masks: Mapping[str, np.ndarray],
+    material: bpy.types.Material,
+) -> tuple[bpy.types.Object, sight.Hill]:
+    """Ground down to the seabed, in world axes, and its grid. Each vertex carries its
+    `HEIGHT` over the sea.
+
+    Args:
+        name: The object's.
+        grid: x (N,) and y (M,) in the ground's own frame, and its height over the sea
+            (N, M).
+        pose: That frame's origin and rotation (2, 2) in world.
+        radius_m: Earth's effective radius.
+        masks: (N, M) each, by the attribute that carries 1 where it holds.
+        material: Its skin.
+    """
+    x_m, y_m, height = grid
+    p_world_land, R_world_land = pose
+    p_land = np.stack(np.meshgrid(x_m, y_m, indexing="ij"), axis=-1).reshape(-1, 2)
+    p_world = p_world_land + p_land @ R_world_land.T
+    up = height.ravel()
+    points = np.column_stack([p_world, up + earth.sea_z_m(*p_world.T, radius_m)])
+    faces = terrain.quads(*height.shape)
+    faces = faces[(up[faces] > -terrain.SEABED_M).any(axis=1)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(points.tolist(), [], faces.tolist(), shade_flat=False)
+    for key, values in (*masks.items(), (HEIGHT, height)):
         mesh.attributes.new(key, "FLOAT", "POINT").data.foreach_set(
             "value", values.ravel().astype(np.float32)
         )
@@ -491,9 +546,9 @@ def _ground(
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     hill = sight.Hill(
-        x_m, y_m, points[:, 2].reshape(height.shape), land.centre_m, land.R_world_land
+        x_m, y_m, points[:, 2].reshape(height.shape), p_world_land, R_world_land
     )
-    return obj, hill, points[sites] + lift_m[:, None] * [0.0, 0.0, 1.0]
+    return obj, hill
 
 
 def _hide(
@@ -519,7 +574,7 @@ def _hide(
         if all(np.linalg.norm(eye - e) > EYE_STEP_M for e in eyes):
             eyes.append(eye)
     skylines = [sight.Skyline(eye, [island.hill for island in islands]) for eye in eyes]
-    for obj, hill, layers in islands:
+    for obj, hill, layers, _ in islands:
         n = len(obj.data.vertices)
         ground = floats(obj.data.vertices, "co", 3 * n).reshape(-1, 3)
         up_m = floats(obj.data.attributes[HEIGHT].data, "value", n)
@@ -602,9 +657,9 @@ def _house(
         bpy.context.scene.collection.objects.link(house)
 
 
-def _grown(
+def grown_trees(
     mix: Mapping[trees.SpeciesName, int], rng: np.random.Generator
-) -> list[tuple[trees.SpeciesName, bpy.types.Mesh]]:
+) -> Grown:
     """Trees 1 m tall, `mix` of each species, with a slot for bark, then for leaves."""
     grown = []
     for species, count in mix.items():
@@ -624,7 +679,7 @@ def _grown(
     return grown
 
 
-def _boulders(rng: np.random.Generator) -> list[bpy.types.Mesh]:
+def boulder_meshes(rng: np.random.Generator) -> list[bpy.types.Mesh]:
     """Boulders 1 m across, with one slot."""
     made = []
     for _ in range(BOULDERS):
@@ -638,7 +693,7 @@ def _boulders(rng: np.random.Generator) -> list[bpy.types.Mesh]:
 
 def _wood(
     name: str,
-    grown: list[tuple[trees.SpeciesName, bpy.types.Mesh]],
+    grown: Grown,
     look: Look,
 ) -> bpy.types.Collection:
     return _collection(

@@ -10,13 +10,15 @@ import numpy as np
 
 from seascape.blender import sea
 from seascape.blender.blend import empty
+from seascape.blender.coast import add_coast
 from seascape.blender.compositor import respond, set_output
-from seascape.blender.heat import surroundings
+from seascape.blender.heat import Heat, surroundings
 from seascape.blender.land import add_land
 from seascape.blender.rigs import View, add_rigs, stabilise, views
 from seascape.blender.sky import add_haze, add_world, sea_light
 from seascape.blender.vessels import (
     Afloat,
+    Footprint,
     Hulls,
     OverlapError,
     add_ownship,
@@ -169,16 +171,35 @@ def ownship_afloat(scenario: Scenario, path: Path) -> Callable[[float], np.ndarr
     return waterline_pose(path, at_sea_level, hull, wind + swell, tall)
 
 
-def _refuse_meetings(
+def _apart(
     scenario: Scenario, solid: list[bpy.types.Object], ownship: bpy.types.Object
-) -> None:
-    """Raise if two of `solid` meet, or if one of them or the ownship meets land."""
+) -> list[Footprint]:
+    """Where `solid` and the ownship lie in every frame.
+
+    Raises:
+        OverlapError: Two of `solid` meet, or one of them or the ownship meets an
+            island.
+    """
     roots = solid if ownship in solid else [*solid, ownship]
     hulls = footprints(roots, len(scenario.outputs.times_s))
     if meeting := overlaps(hulls[: len(solid)]):
         raise OverlapError(f"hulls inside each other: {meeting}")
     if stranded := aground(hulls, scenario.land):
         raise OverlapError(f"hulls aground: {stranded}")
+    return hulls
+
+
+def _shores(
+    scenario: Scenario,
+    radius_m: float,
+    heat: Heat | None,
+    hulls: Sequence[Footprint],
+    views: Sequence[View] | None,
+) -> list[float]:
+    """Add the place's coast, or the scenario's islands; return how high each stands."""
+    if (coast := scenario.coast) is not None:
+        return add_coast(scenario, coast, radius_m, heat, hulls, views)
+    return add_land(scenario, radius_m, heat, views)
 
 
 def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
@@ -232,9 +253,9 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
     T_waterline_ownship = lifted(scenario.ownship.rise_m)
     waterline = waterline_pose(path, up_m, hull, wind + swell, tall)
     solid = [a.root for a in afloat] + list(chain(*turbines.values()))
-    _refuse_meetings(scenario, solid, vessel)
+    laid = _apart(scenario, solid, vessel)
     seen = views(scenario, band, rigs.cameras)
-    summits_m = add_land(scenario, radius_m, heat, seen if cull else None)
+    summits_m = _shores(scenario, radius_m, heat, laid, seen if cull else None)
     tops_m = [root["height_m"] for root in chain(*targets.values())]
     far_m = max(far_m, _sightline_m(scenario, tops_m + summits_m))
     for camera in rigs.cameras.values():

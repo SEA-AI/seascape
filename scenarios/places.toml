@@ -2,7 +2,11 @@
 
 # A Watchkeeper on a boat at a place the seed draws; the place brings its own sky, sea
 # and traffic. It extends nothing, as whatever the scenario sets wins over the place.
-place = { choice = [{ preset = "open_sea" }] }
+place = { choice = [
+    { preset = "open_sea" },
+    { preset = "portsmouth" },
+    { preset = "scandinavian_shore" },
+] }
 
 [rigs.bow]
 preset = "watchkeeper"

@@ -3,7 +3,11 @@
 import hashlib
 import re
 import tomllib
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
+from email.message import Message
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -134,3 +138,70 @@ def test_an_asset_s_draught_lies_in_its_own_range() -> None:
     carrier = assets.manifest()["bulk_carrier"].model_dump(exclude={"zones"})
     with pytest.raises(ValidationError, match="outside draught_range_m"):
         assets.Hull.model_validate(carrier | {"draught_range_m": (5.0, 10.0)})
+
+
+PRIVATE = "https://huggingface.co/datasets/a/b/resolve/c/map.npz"
+
+
+@pytest.fixture
+def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Hugging Face whose files only the token `good` reads, and no login."""
+
+    def urlopen(asked: str | urllib.request.Request, **_: float) -> BytesIO:
+        if isinstance(asked, str):
+            code = 404 if "missing" in asked else 401
+            raise urllib.error.HTTPError(asked, code, "refused", Message(), None)
+        sent = asked.unredirected_hdrs["Authorization"]
+        if sent == "Bearer good":
+            return BytesIO(BODY)
+        code = 503 if sent == "Bearer busy" else 401
+        raise urllib.error.HTTPError(asked.full_url, code, "refused", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(assets, "CACHE", tmp_path / "cache")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_HOME", raising=False)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HF_TOKEN_PATH", raising=False)
+
+
+@pytest.mark.usefixtures("hub")
+def test_a_private_file_is_read_with_the_login_kept(tmp_path: Path) -> None:
+    (tmp_path / "huggingface").mkdir()
+    (tmp_path / "huggingface" / "token").write_text("good\n")
+    assert assets.download("map", PRIVATE, DIGEST).read_bytes() == BODY
+
+
+@pytest.mark.usefixtures("hub")
+@pytest.mark.parametrize("token", ["", "expired"])
+def test_a_private_file_says_how_to_log_in(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HF_TOKEN", token)
+    with pytest.raises(PermissionError, match="hf auth login") as refused:
+        assets.download("map", PRIVATE, DIGEST)
+    assert "expired" not in str(refused.value)
+
+
+@pytest.mark.usefixtures("hub")
+def test_a_token_s_newline_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HF_TOKEN", "good\n")
+    assert assets.download("map", PRIVATE, DIGEST).read_bytes() == BODY
+
+
+@pytest.mark.usefixtures("hub")
+@pytest.mark.parametrize(
+    ("url", "token", "code"),
+    [
+        pytest.param("https://example.com/map.npz", "good", 401, id="another host"),
+        pytest.param(PRIVATE.replace("map", "missing"), "good", 404, id="missing"),
+        pytest.param(PRIVATE, "busy", 503, id="busy"),
+    ],
+)
+def test_only_a_private_file_on_the_hub_asks_for_a_login(
+    url: str, token: str, code: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HF_TOKEN", token)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        assets.download("map", url, DIGEST)
+    assert refused.value.code == code
