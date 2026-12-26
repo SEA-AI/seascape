@@ -288,18 +288,17 @@ def spot(
     beyond[~dry] += np.sqrt(2) * chart.far.cell_m
 
     def off(inside: np.ndarray, p_chart: np.ndarray) -> np.ndarray:
-        """`inside` at (..., 2); past the square, as the far cover has it, and by
-        its edge whichever is nearer land.
+        """How far inland (..., 2) lies: well inside the square by `inside`, near its
+        edge and past it by whichever of that and the far cover puts land nearer.
         """
+        past_m = np.abs(p_chart).max(axis=-1) - chart.half_m
         cell = np.floor((p_chart + chart.half_m) / cell_m).astype(int)
-        on = np.all((cell >= 0) & (cell < len(inland)), axis=-1)
+        near = inside[tuple(np.moveaxis(np.clip(cell, 0, len(inside) - 1), -1, 0))]
+        near = np.where(past_m < 0.0, near, np.minimum(near, -past_m))
         far = np.floor((p_chart + chart.far.half_m) / chart.far.cell_m).astype(int)
         far = np.clip(far, 0, len(dry) - 1)
-        out = beyond[far[..., 0], far[..., 1]]
-        apart = np.abs(p_chart[on]).max(axis=-1) < chart.half_m - MARGIN_M
-        near = inside[tuple(cell[on].T)]
-        out[on] = np.where(apart, near, np.maximum(near, out[on]))
-        return out
+        nearer = np.maximum(near, beyond[far[..., 0], far[..., 1]])
+        return np.where(past_m < -MARGIN_M, near, nearer)
 
     along_m = np.arange(0.0, range_m - 3 * cell_m, cell_m)
     for aim, way in zip(aims, ways.tolist(), strict=True):
