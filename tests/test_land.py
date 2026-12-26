@@ -316,7 +316,12 @@ def _grown(
 @pytest.mark.parametrize(
     ("sky", "views", "hill"),
     [
-        pytest.param({}, [_view(0.0, 0.0), _view(1600.0, 170.0)], {}, id="two-sides"),
+        pytest.param(
+            {},
+            [_view(0.0, 0.0), _view(1600.0, 170.0)],
+            {"depth_m": 400.0},
+            id="two-sides",
+        ),
         pytest.param(
             {"sun_elevation_deg": 5.0, "sun_bearing_deg": 270.0},
             [_view(0.0, 25.0)],
@@ -329,9 +334,7 @@ def _grown(
             {"range_m": 10_000.0, "width_m": 3000.0, "height_m": 10.0},
             id="low-sun-on-a-coast-below-the-horizon",
         ),
-        pytest.param(
-            {}, [_view(0.0, 0.0, fisheye=True)], {"depth_m": 400.0}, id="fisheye"
-        ),
+        pytest.param({}, [_view(0.0, 0.0, fisheye=True)], {}, id="fisheye"),
     ],
 )
 def test_no_plant_left_out_is_seen_or_shades_what_is(
