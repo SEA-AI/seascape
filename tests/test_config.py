@@ -45,6 +45,7 @@ SCENARIOS = Path(__file__).parents[1] / "scenarios"
 BASELINE = SCENARIOS / "baseline.toml"
 HERO = SCENARIOS.parent / "docs" / "hero.toml"
 RANDOMIZED = SCENARIOS / "randomized.toml"
+ARCHIPELAGO = SCENARIOS / "archipelago.toml"
 DATASET = SCENARIOS / "dataset.toml"
 AUTONOMICS = SCENARIOS / "autonomics-dataset.toml"
 SCHEMA = Path(__file__).parents[1] / "schema" / "scenario.json"
@@ -423,7 +424,7 @@ def test_a_scenario_points_at_the_committed_schema(path: Path) -> None:
     assert (path.parent / line.removeprefix("#:schema ")).resolve() == SCHEMA
 
 
-@pytest.mark.parametrize("path", [DATASET, AUTONOMICS])
+@pytest.mark.parametrize("path", [ARCHIPELAGO, DATASET, AUTONOMICS])
 def test_a_randomized_example_loads(path: Path) -> None:
     load(path)
 

@@ -1218,6 +1218,202 @@
       ],
       "type": "string"
     },
+    "Land": {
+      "additionalProperties": false,
+      "description": "An island, or a coast when it is wider than the view.\n\nIts own frame, `land`: +X right and +Y ahead along `bearing_deg`, +Z up, about\n`centre_m` on the sea.",
+      "properties": {
+        "range_m": {
+          "title": "Range M",
+          "description": "From the ownship at the start to the nearest its shore can be.",
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "bearing_deg": {
+          "title": "Bearing Deg",
+          "description": "Of its middle, clockwise from world +Y, the ownship's bow at the start.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "width_m": {
+          "title": "Width M",
+          "description": "Across the line of sight.",
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 20000.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "depth_m": {
+          "title": "Depth M",
+          "description": "Along the line of sight.",
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 5000.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "height_m": {
+          "title": "Height M",
+          "description": "Of its summit over the sea, trees aside.",
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 500.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "tree_height_m": {
+          "title": "Tree Height M",
+          "description": "Mean height of its conifers.",
+          "default": 15.0,
+          "anyOf": [
+            {
+              "maximum": 60.0,
+              "minimum": 5.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "tree_cover": {
+          "title": "Tree Cover",
+          "description": "Share under forest of its ground clear of the sea's spray.",
+          "default": 0.8,
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        }
+      },
+      "required": [
+        "range_m",
+        "bearing_deg",
+        "width_m",
+        "depth_m",
+        "height_m"
+      ],
+      "title": "Land",
+      "type": "object"
+    },
     "Lens": {
       "additionalProperties": false,
       "description": "What the optics do beyond the pinhole.",
@@ -5305,6 +5501,33 @@
         {
           "items": {
             "$ref": "#/$defs/Object"
+          },
+          "type": "array"
+        },
+        {
+          "$ref": "#/$defs/Uniform"
+        },
+        {
+          "$ref": "#/$defs/LogUniform"
+        },
+        {
+          "$ref": "#/$defs/Triangular"
+        },
+        {
+          "$ref": "#/$defs/Integer"
+        },
+        {
+          "$ref": "#/$defs/Choice"
+        }
+      ]
+    },
+    "land": {
+      "title": "Land",
+      "description": "Islands and coasts.",
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Land"
           },
           "type": "array"
         },

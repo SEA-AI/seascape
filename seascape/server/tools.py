@@ -110,7 +110,8 @@ async def render(
     `sky.sun_elevation_deg`. `overrides` are TOML lines merged over the scenario:
     `sky.sun_bearing_deg = 90`, `sea.wind_speed_mps = { uniform = [2, 12] }`. A list
     such as `objects` replaces the whole list. `variants` renders that many seeds,
-    skipping one whose hulls meet. `warnings` lists what the scenario ignored.
+    skipping one whose hulls meet or run aground. `warnings` lists what the scenario
+    ignored.
     """
     state = _state(ctx)
     settings = state.settings

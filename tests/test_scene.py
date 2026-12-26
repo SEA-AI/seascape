@@ -64,6 +64,7 @@ from seascape.blender.vessels import (
 from seascape.config import (
     Band,
     Camera,
+    Land,
     Mount,
     Object,
     Outputs,
@@ -824,8 +825,8 @@ def test_a_lighter_ownship_sees_as_far_as_its_rig_raised_by_the_rise() -> None:
     (root,) = built.targets["yacht"]
 
     assert sea.sea_reach_m(lighter) == pytest.approx(sea.sea_reach_m(raised))
-    assert scene._sightline_m(lighter, [root]) == pytest.approx(
-        scene._sightline_m(raised, [root])
+    assert scene._sightline_m(lighter, [root["height_m"]]) == pytest.approx(
+        scene._sightline_m(raised, [root["height_m"]])
     )
 
 
@@ -2279,6 +2280,22 @@ def test_a_heading_from_the_line_of_sight_turns_from_the_bearing() -> None:
             "ownship",
             id="target inside the ownship",
         ),
+        pytest.param(
+            {
+                "objects": [target("yacht", 900.0)],
+                "land": [
+                    Land(
+                        range_m=850.0,
+                        bearing_deg=0.0,
+                        width_m=200.0,
+                        depth_m=100.0,
+                        height_m=5.0,
+                    )
+                ],
+            },
+            "aground: .*yacht",
+            id="target on land",
+        ),
     ],
 )
 def test_hulls_inside_each_other_are_refused(
@@ -2323,7 +2340,7 @@ def test_a_built_turbine_measures_its_manifest_height() -> None:
     # Past the tips at top dead centre, wherever the rotor's spin has them.
     k = scenario.sea.refraction_k
     eye_m = max(rig.height_m for rig in scenario.rigs.values())
-    assert scene._sightline_m(scenario, [root]) == pytest.approx(
+    assert scene._sightline_m(scenario, [root["height_m"]]) == pytest.approx(
         earth.horizon_m(eye_m, k) + earth.horizon_m(root["height_m"], k)
     )
 

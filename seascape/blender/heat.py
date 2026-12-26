@@ -167,6 +167,17 @@ def zone_skin(
     return material
 
 
+def ground_skin(name: str, zone: thermal.Zone, heat: Heat) -> bpy.types.Material:
+    """Land's skin: `zone` at its heat balance, scattering the sky it does not emit."""
+    material = bpy.data.materials.new(name)
+    tree = material.node_tree
+    tree.nodes.clear()
+    emission = _emission(tree, zone, heat, name)
+    skin = _reflecting(tree, emission, zone.emissivity, None)
+    node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
+    return material
+
+
 def _emission(
     tree: bpy.types.NodeTree, zone: thermal.Zone, heat: Heat, name: str
 ) -> bpy.types.NodeSocket:

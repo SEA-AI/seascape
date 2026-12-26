@@ -95,7 +95,7 @@ A table set over a choice of tables goes into every option, so `--set sky.visibi
 
 An object's `count` makes that many (0 makes none), each drawn anew, and `heading_from = "line_of_sight"` turns its `heading_deg` from the line from the ownship to it, so 0 points away and 180 towards. [`scenarios/dataset.toml`](../scenarios/dataset.toml) draws its hulls that way.
 
-`seed` decides every draw, and `--variants` renders consecutive seeds, each into a folder named for its seed when there are several. A seed whose hulls meet is skipped for the next:
+`seed` decides every draw, and `--variants` renders consecutive seeds, each into a folder named for its seed when there are several. A seed whose hulls meet or run aground is skipped for the next:
 
 ```bash
 uv run seascape render scenarios/dataset.toml --variants 8 -o out/
@@ -172,6 +172,25 @@ staggered = false      # true shifts every other row half a spacing
 ```
 
 `scenarios/turbine.toml`, `scenarios/wind-farm.toml` and `scenarios/floating-farm.toml` show one turbine, a grid and a staggered floating farm. A floating turbine stands as still as one on a monopile.
+
+## Land
+
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock under a conifer forest, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+
+```toml
+[[land]]
+range_m = 900.0     # to the nearest its shore can be
+bearing_deg = 0.0   # of its middle
+width_m = 5000.0    # across the line of sight
+depth_m = 500.0
+height_m = 25.0     # of its summit, trees aside
+tree_height_m = 15.0
+tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+```
+
+In LWIR the forest stays close to the air's temperature and bare rock follows the sun. [`scenarios/archipelago.toml`](../scenarios/archipelago.toml) draws a far shore, two islands and a skerry.
+
+Limitations: the wind and waves ignore land, so set `sea.fetch_km` for sheltered water; there are no buildings, snow or broadleaved trees; `previs` does not draw it.
 
 ## Sequences
 
