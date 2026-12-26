@@ -48,21 +48,33 @@ def _worn(finish: Finish) -> thermal.Zone:
     return replace(zone, absorptance=mean, absorptance_range=(low, high))
 
 
+def surface(
+    tree: bpy.types.NodeTree,
+    finish: Finish,
+    heat: Heat | None,
+    own: bpy.types.NodeSocket,
+) -> bpy.types.NodeSocket:
+    """`finish` as the band sees it. `own` is how grimy this house is, 0 to 1, which
+    only LWIR shows.
+
+    Limitation: nothing shades a house from the sun, not even its own eaves.
+    """
+    if heat is None:
+        matte = node(tree, "ShaderNodeBsdfDiffuse", {"Color": (*finish.rgb, 1.0)})
+        return matte.outputs["BSDF"]
+    zone = _worn(finish)
+    normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    glow = ranged(tree, zone, heat, f"house_{finish.zone}", normal, 1.0, own)
+    mirror = finish.zone if finish.zone in SPECULAR_ZONES else None
+    return reflecting(tree, glow, zone.emissivity, mirror)
+
+
 def _skin(finish: Finish, heat: Heat | None) -> bpy.types.Material:
-    """Limitation: nothing shades a house from the sun, not even its own eaves."""
     material = bpy.data.materials.new("house")
     tree = material.node_tree
     tree.nodes.clear()
-    if heat is None:
-        matte = node(tree, "ShaderNodeBsdfDiffuse", {"Color": (*finish.rgb, 1.0)})
-        skin = matte.outputs["BSDF"]
-    else:
-        zone = _worn(finish)
-        normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
-        own = tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
-        glow = ranged(tree, zone, heat, f"house_{finish.zone}", normal, 1.0, own)
-        mirror = finish.zone if finish.zone in SPECULAR_ZONES else None
-        skin = reflecting(tree, glow, zone.emissivity, mirror)
+    own = tree.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
+    skin = surface(tree, finish, heat, own)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 

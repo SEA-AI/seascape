@@ -8,11 +8,12 @@ import numpy as np
 from pydantic import (
     Field,
     WithJsonSchema,
+    field_validator,
     model_validator,
 )
 
 from seascape import angles
-from seascape.assets import skies
+from seascape.assets import coasts, skies
 from seascape.model import Model, ScenarioWarning
 from seascape.physics import aerosol, lwir, skin, terrain, trees
 from seascape.physics.atmosphere import ATMOSPHERE, SURFACE_AIR_K, T_SEA_K, Atmosphere
@@ -417,9 +418,53 @@ class Land(Model):
         return terrain.offshore_m(p_land, self.width_m, self.depth_m) < within_m
 
 
+class Coast(Model):
+    """A real coast around the ownship. The seed picks which of its shores the ownship
+    faces, across open water and clear of every hull.
+    """
+
+    chart: Annotated[
+        str, WithJsonSchema({"type": "string", "enum": sorted(coasts.library())})
+    ] = Field(description="Its map, from seascape/assets/coasts.toml.")
+    range_m: float = Field(
+        ge=100.0,
+        le=3000.0,
+        description="From the ownship at the start to the shore it faces.",
+    )
+    bearing_deg: float = Field(
+        default=0.0,
+        description="Of that shore, clockwise from world +Y, the ownship's bow at the "
+        "start.",
+    )
+    tree_height_m: float = Field(
+        default=15.0,
+        # FAO, Global Forest Resources Assessment 2020: a forest's trees pass 5 m.
+        ge=5.0,
+        le=60.0,
+        description="Mean height of its trees.",
+    )
+    boulders: float = Field(
+        default=0.1,
+        ge=0.0,
+        le=1.0,
+        description="Share of the places for a boulder on its bare ground that hold "
+        "one: a harbour's few to a skerry's many.",
+    )
+
+    @field_validator("chart")
+    @classmethod
+    def _charted(cls, chart: str) -> str:
+        if chart not in coasts.library():
+            raise ValueError(f"no coast {chart!r}: {sorted(coasts.library())}")
+        return chart
+
+
 class Place(Model):
     """Where the scene is. Its preset also holds the sky, sea and objects typical there,
     for the scenario to leave out or change.
     """
 
     name: str = Field(min_length=1, description="What the place is called.")
+    coast: Coast | None = Field(
+        default=None, description="The real land around it; open sea without."
+    )

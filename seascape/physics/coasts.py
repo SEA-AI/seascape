@@ -1,0 +1,267 @@
+"""A real coast: its ground, what stands on it, and a spot on its water to look from.
+
+A chart's own frame, `chart`: +X east, +Y north and +Z up, about its middle. Its grids
+are (X, Y), each value at its cell's middle.
+"""
+
+from collections.abc import Sequence
+from typing import NamedTuple
+
+import cv2
+import numpy as np
+
+from seascape.physics import terrain
+from seascape.physics.buildings import Kind
+
+# Judgement: a town's quay and streets show at this, as a boulder's width does.
+CELL_M = 8.0
+# ESA WorldCover's classes: Product User Manual v2.0, 2022, table 3,
+# https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf.
+TREES, GRASS, BUILT, WATER, NONE = 10, 30, 50, 80, 0
+# Judgement: how steeply a shore rises from the sea and falls under it, the height that
+# takes it to, how far inland the satellite's height takes over, in the open and in a
+# town, and a town's quay over the sea.
+SHORE_SLOPE, SEABED_SLOPE, SHORE_M = 0.28, 0.35, 2.2
+INLAND_M, TOWN_INLAND_M = 45.0, 20.0
+QUAY_M = 2.6
+# Judgement: the relief no satellite sees, its spread and its longest.
+RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
+# Judgement: a town is where this share of the ground this many cells about is built on.
+TOWN, TOWN_CELLS = 0.3, 9
+# Judgement: a storey, and walls where the map gives none: a house's two storeys, a
+# small shed's, a large one's, a block's two to four, a church's and a tower's.
+STOREY_M = 3.1
+WALLS_M: dict[Kind, tuple[float, float]] = {
+    "house": (4.5, 6.5),
+    "block": (5.5, 11.0),
+    "shed": (4.0, 9.0),
+    "church": (7.0, 11.0),
+    "tower": (12.0, 25.0),
+    "pier": (0.6, 0.6),
+}
+SMALL_SHED_M2, SMALL_SHED_M = 60.0, 3.0
+# Judgement: a pier under this carries a slab this high on piles; a larger is a quay.
+PIER_M2, DECK_M = 1500.0, 0.7
+# Judgement: how far walls run on into the ground.
+FOOTING_M = 2.0
+# Judgement: half the views face any shore, half what is built up about it.
+BUILT_VIEWS = 0.5
+BUILT_REACH_M = 250.0
+# Judgement: no boat's camera comes nearer a shore, nor its aim nearer the chart's edge.
+OFFING_M, MARGIN_M = 60.0, 400.0
+SPOTS = 4096
+
+
+class Structure(NamedTuple):
+    """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
+    height, None where nobody mapped it.
+    """
+
+    outline_m: np.ndarray
+    kind: Kind
+    height_m: float | None
+
+    @property
+    def area_m2(self) -> float:
+        """Its plan's."""
+        x, y = (self.outline_m - self.outline_m[0]).T
+        return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+
+
+class Relief(NamedTuple):
+    """A square's ground over the sea, NaN where it is all sea, and its WorldCover."""
+
+    half_m: float
+    ground_m: np.ndarray
+    cover: np.ndarray
+
+    @property
+    def cell_m(self) -> float:
+        """The grid's step."""
+        return 2 * self.half_m / len(self.cover)
+
+    @property
+    def middles_m(self) -> np.ndarray:
+        """Its cells' middles, along either axis."""
+        return -self.half_m + (np.arange(len(self.cover)) + 0.5) * self.cell_m
+
+
+class Chart(NamedTuple):
+    """A coast as mapped: which cells of its square are land, the ground there and
+    around it, and what stands on it.
+    """
+
+    half_m: float
+    land: np.ndarray
+    near: Relief
+    far: Relief
+    structures: Sequence[Structure]
+
+
+class Ground(NamedTuple):
+    """A chart's ground on an even grid of points."""
+
+    x_m: np.ndarray
+    """(N,), and the same along +Y."""
+    up_m: np.ndarray
+    """(N, N), over the sea."""
+    wooded: np.ndarray
+    built: np.ndarray
+
+    def at(self, p_chart: np.ndarray) -> np.ndarray:
+        """Its height at each of `p_chart` (M, 2)."""
+        half_m = float(self.x_m[-1]) + CELL_M / 2
+        return _sampled(self.up_m, half_m, p_chart[:, None])[:, 0]
+
+
+class Spot(NamedTuple):
+    """The chart's pose in world."""
+
+    p_world_chart: tuple[float, float]
+    R_world_chart: np.ndarray
+
+    def world(self, p_chart: np.ndarray) -> np.ndarray:
+        """`p_chart` (..., 2) in world."""
+        return self.p_world_chart + p_chart @ self.R_world_chart.T
+
+
+def _sampled(
+    grid: np.ndarray, half_m: float, p_chart: np.ndarray, how: int = cv2.INTER_LINEAR
+) -> np.ndarray:
+    """`grid` over a square at `p_chart` (N, M, 2), held at its edge outside."""
+    at = (p_chart + half_m) * len(grid) / (2 * half_m) - 0.5
+    x, y = np.moveaxis(at.astype(np.float32), -1, 0)
+    return cv2.remap(grid, y, x, how, borderMode=cv2.BORDER_REPLICATE)
+
+
+def inland_m(chart: Chart) -> np.ndarray:
+    """How far each cell of `land` lies from the shore, negative at sea."""
+    land = chart.land.astype(np.uint8)
+    dry, wet = (
+        cv2.distanceTransform(side, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        for side in (land, 1 - land)
+    )
+    return (dry - wet) * (2 * chart.half_m / len(land))
+
+
+def ground(chart: Chart, rng: np.random.Generator) -> Ground:
+    """The satellite's ground, met at the mapped shore by a beach or a quay."""
+    half_m = chart.half_m
+    n = round(2 * half_m / CELL_M) + 1
+    x_m = np.linspace(-half_m, half_m, n)
+    p_chart = np.stack(np.meshgrid(x_m, x_m, indexing="ij"), axis=-1)
+    inland = _sampled(inland_m(chart), half_m, p_chart)
+    near = chart.near
+    cover = _sampled(near.cover, near.half_m, p_chart, cv2.INTER_NEAREST)
+    seen_m = _sampled(np.nan_to_num(near.ground_m), near.half_m, p_chart)
+    streets = (cover == BUILT).astype(np.float32)
+    town = cv2.blur(streets, (TOWN_CELLS, TOWN_CELLS)) > TOWN
+    rough_m = 1.0 + RELIEF_M * terrain.fractal((n, n), CELL_M, RELIEF_REACH_M, rng)
+    beach = np.clip(inland * SHORE_SLOPE, 0.0, SHORE_M)
+    beach += np.clip(inland / INLAND_M, 0.0, 1.0) * rough_m
+    quay = np.clip(inland, 0.0, 1.0) * QUAY_M
+    reach_m = np.where(town, TOWN_INLAND_M, INLAND_M)
+    seen_m *= np.clip(inland / reach_m, 0.0, 1.0)
+    dry = np.maximum(seen_m, np.where(town, quay, beach))
+    seabed = np.maximum(inland * SEABED_SLOPE, -terrain.SEABED_M)
+    up_m = np.where(inland > 0.0, dry, seabed)
+    plots = np.zeros((n, n), np.uint8)
+    for structure in chart.structures:
+        corners = (structure.outline_m[:, ::-1] + half_m) / CELL_M
+        cv2.fillPoly(plots, [np.round(corners * 16).astype(np.int32)], 1, shift=4)
+    built = cv2.dilate(plots, np.ones((3, 3), np.uint8)) > 0
+    wooded = (cover == TREES) & (up_m > terrain.SPRAY_M) & ~built
+    built |= town & (cover != TREES) & (cover != GRASS)
+    return Ground(x_m, up_m, wooded, built)
+
+
+def walls_m(structure: Structure, rng: np.random.Generator) -> float:
+    """Its walls' height as mapped, or else drawn for its kind."""
+    drawn = float(rng.uniform(*WALLS_M[structure.kind]))
+    if structure.height_m is not None:
+        return structure.height_m
+    if structure.kind == "shed" and structure.area_m2 < SMALL_SHED_M2:
+        return SMALL_SHED_M
+    return drawn
+
+
+def _built_up(chart: Chart, cells: np.ndarray) -> np.ndarray:
+    """How much is built about each of the land's `cells` (N, 2), as the square root of
+    its volume, so one large block does not take every view.
+    """
+    n = len(chart.land)
+    volume = np.zeros((n, n), np.float32)
+    for structure in chart.structures:
+        if structure.kind == "pier":
+            continue
+        middle_m = structure.outline_m.mean(axis=0)
+        x, y = np.floor((middle_m + chart.half_m) * n / (2 * chart.half_m)).astype(int)
+        height_m = structure.height_m or np.mean(WALLS_M[structure.kind])
+        volume[x, y] += structure.area_m2 * height_m
+    reach = round(BUILT_REACH_M * n / (2 * chart.half_m)) | 1
+    return np.sqrt(np.maximum(cv2.blur(volume, (reach, reach)), 0.0))[tuple(cells.T)]
+
+
+def _facing(bearing_rad: float) -> np.ndarray:
+    """(2, 2), a level body's right and ahead when it faces that way."""
+    sin, cos = np.sin(bearing_rad), np.cos(bearing_rad)
+    return np.array([[cos, sin], [-sin, cos]])
+
+
+def spot(
+    chart: Chart,
+    range_m: float,
+    bearing_rad: float,
+    hulls: Sequence[tuple[float, np.ndarray]],
+    rng: np.random.Generator,
+) -> Spot | None:
+    """A spot on the water, `range_m` off a drawn piece of shore with nothing but water
+    before it, where every hull stays afloat; None where no draw finds one.
+
+    Args:
+        chart: The coast.
+        range_m: From the world's origin to the shore it faces.
+        bearing_rad: Of that shore, clockwise from world +Y.
+        hulls: Each one's radius, and its (east, north) in world in every frame, (F, 2).
+        rng: Its draws.
+    """
+    inland = inland_m(chart)
+    cell_m = 2 * chart.half_m / len(inland)
+    shore = np.argwhere(chart.land & (inland < 2 * cell_m))
+    at_m = (shore + 0.5) * cell_m - chart.half_m
+    clear = np.abs(at_m).max(axis=1) < chart.half_m - MARGIN_M
+    shore, at_m = shore[clear], at_m[clear]
+    built = _built_up(chart, shore)
+    weight = np.full(len(shore), 1.0 / len(shore))
+    if built.any():
+        weight += BUILT_VIEWS / (1.0 - BUILT_VIEWS) * built / built.sum()
+    aims = at_m[rng.choice(len(shore), SPOTS, p=weight / weight.sum())]
+    ways = rng.uniform(0.0, 2 * np.pi, SPOTS)
+
+    def off(p_chart: np.ndarray) -> np.ndarray:
+        """`inland` at (..., 2); past the square, as the far cover has it."""
+        cell = np.floor((p_chart + chart.half_m) / cell_m).astype(int)
+        on = np.all((cell >= 0) & (cell < len(inland)), axis=-1)
+        far = np.floor((p_chart + chart.far.half_m) / chart.far.cell_m).astype(int)
+        far = np.clip(far, 0, len(chart.far.cover) - 1)
+        sea = np.isin(chart.far.cover[far[..., 0], far[..., 1]], (WATER, NONE))
+        out = np.where(sea, -np.inf, np.inf)
+        out[on] = inland[tuple(cell[on].T)]
+        return out
+
+    along_m = np.arange(0.0, range_m - 3 * cell_m, cell_m)
+    for aim, way in zip(aims, ways.tolist(), strict=True):
+        ahead = _facing(way)[:, 1]
+        eye = aim - range_m * ahead
+        if np.abs(eye).max() > chart.half_m or off(eye[None])[0] > -OFFING_M:
+            continue
+        if off(eye + along_m[:, None] * ahead).max() >= 0.0:
+            continue
+        R_chart_world = _facing(way - bearing_rad)
+        if all(
+            off(eye + p_world @ R_chart_world.T).max() < -radius_m
+            for radius_m, p_world in hulls
+        ):
+            east, north = -eye @ R_chart_world
+            return Spot((float(east), float(north)), R_chart_world.T)
+    return None

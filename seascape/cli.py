@@ -16,7 +16,7 @@ import click
 from tqdm import tqdm
 
 from seascape import assets, logger, outputs, processes
-from seascape.assets import skies
+from seascape.assets import coasts, skies
 from seascape.config import (
     BANDS,
     RECORDED,
@@ -692,7 +692,7 @@ def serve(host: str, port: int, scenarios: Path) -> None:
 
 @main.group("assets")
 def assets_() -> None:
-    """The meshes and skies a scenario can name."""
+    """The meshes, skies and coasts a scenario can name."""
 
 
 def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> None:
@@ -720,7 +720,7 @@ def _cached(here: bool) -> str:
 
 @assets_.command("list")
 def list_() -> None:
-    """List every mesh and sky, and whether it is cached."""
+    """List every mesh, sky and coast, and whether it is cached."""
     meshes = assets.manifest()
     _table(
         ("MESH", "KIND", "CLASS", "SIZE", "TRIANGLES", "TEXTURES", "LICENCE", "CACHED"),
@@ -748,19 +748,29 @@ def list_() -> None:
             for name in order
         ],
     )
-    click.echo("\nMeshes go in a scenario's `asset`, skies in `sky.hdri`.")
+    click.echo()
+    _table(
+        ("COAST", "WHERE", "CACHED"),
+        [
+            (name, coast.description, _cached(coast.cached(name)))
+            for name, coast in coasts.library().items()
+        ],
+    )
+    click.echo(
+        "\nMeshes go in a scenario's `asset`, skies in `sky.hdri` and coasts in"
+        " `place.coast.chart`."
+    )
 
 
 def _names(_ctx: click.Context, _param: click.Parameter, incomplete: str) -> list[str]:
-    return [
-        n for n in [*assets.manifest(), *skies.library()] if n.startswith(incomplete)
-    ]
+    every = [*assets.manifest(), *skies.library(), *coasts.library()]
+    return [n for n in every if n.startswith(incomplete)]
 
 
 @assets_.command()
 @click.argument("name", shell_complete=_names)
 def show(name: str) -> None:
-    """Describe one mesh or sky."""
+    """Describe one mesh, sky or coast."""
     if name in assets.manifest():
         mesh = assets.manifest()[name]
         fields = {
@@ -789,8 +799,20 @@ def show(name: str) -> None:
             "url": photo.url,
             "cached": str(path) if path.exists() else "-",
         }
+    elif name in coasts.library():
+        coast = coasts.library()[name]
+        fields = {
+            "description": coast.description,
+            "map": coast.map.url,
+            "map credit": coasts.MAP_CREDIT,
+            "terrain": coast.terrain.url,
+            "terrain credit": coasts.TERRAIN_CREDIT,
+            "cached": _cached(coast.cached(name)),
+        }
     else:
-        raise click.BadParameter(f"no mesh or sky {name!r}; see `seascape assets list`")
+        raise click.BadParameter(
+            f"no mesh, sky or coast {name!r}; see `seascape assets list`"
+        )
     width = max(map(len, fields))
     for key, value in fields.items():
         click.echo(f"{click.style(key.ljust(width), bold=True)}  {value}")

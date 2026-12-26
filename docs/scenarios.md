@@ -117,6 +117,19 @@ height_m = 5.0
 
 Whatever the scenario sets itself, or inherits by `extends`, wins over the place, field by field; a list such as `objects` replaces the place's. So start a scenario of places afresh, not from `baseline.toml`. [`scenarios/places.toml`](../scenarios/places.toml) renders one place per seed, and `labels.json` names it under `info.scenario.place`. The places are in `seascape/config/presets/place/`.
 
+`place.coast` puts a real coast around the ownship: a 6 km square of land, woods, buildings and piers, and the hills 15 km around it. The seed picks a shore to face, half the time a built-up one, and a spot `range_m` off it with only water between, where no hull runs aground:
+
+```toml
+[place]
+name = "portsmouth"
+
+[place.coast]
+chart = "portsmouth"
+range_m = 800.0
+```
+
+World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints; they go wherever a chart does. The map knows few heights, so most buildings' are drawn for their kind.
+
 ## Skies
 
 By default the sky is Blender's Sky Texture: clear, at any sun elevation down to twilight. `sky.hdri` puts a photographed sky in its place, one of Poly Haven's pure skies listed in [`seascape/assets/skies.toml`](../seascape/assets/skies.toml), fetched into the asset cache on first use. The photo turns so its sun sits at `sun_bearing_deg`. Its elevation is the photographed one, or none where no disc shows, so a scenario with `hdri` leaves `sun_elevation_deg` out. Set `sky.sun_diffuse_fraction` to put a sun behind a photo's cloud; it then takes `sun_elevation_deg`. LWIR keeps its own clear sky and takes the photo's sun and clouds, each cloud a blackbody as warm as the air at `cloud_base_m`, seen through the air under it. Its haze is the open sea's; `sky.haze_type = "rural"`, for wind off the land, hides less at the same visibility, except in fog, under 1 km, which is the same for both. `seascape assets list` labels each sky by cloud cover and sun band, such as "clear low sun"; the server's `catalog` gives them as fields. Each photo's cloud genus sets `cloud_base_m` unless the scenario does; a cirrus sky is LOWTRAN's standard cirrus and ignores it. A photo's radiance is in its own exposure, so an exr build compares only with builds of the same sky.

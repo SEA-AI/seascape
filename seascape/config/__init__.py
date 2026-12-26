@@ -36,7 +36,7 @@ from seascape.config.loader import (
 )
 from seascape.config.objects import Farm, Fishtail, Move, Object, Ownship, Targets, Turn
 from seascape.config.scenario import RECORDED, ImageFormat, Outputs, Quality, Scenario
-from seascape.config.world import Land, Place, Sea, Sky, WarmLayer
+from seascape.config.world import Coast, Land, Place, Sea, Sky, WarmLayer
 
 __all__ = [
     "BANDS",
@@ -46,6 +46,7 @@ __all__ = [
     "Band",
     "Camera",
     "Clahe",
+    "Coast",
     "Crop",
     "Farm",
     "Fishtail",

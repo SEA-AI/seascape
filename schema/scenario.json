@@ -607,6 +607,151 @@
       "title": "Clahe",
       "type": "object"
     },
+    "Coast": {
+      "additionalProperties": false,
+      "description": "A real coast around the ownship. The seed picks which of its shores the ownship\nfaces, across open water and clear of every hull.",
+      "properties": {
+        "chart": {
+          "title": "Chart",
+          "description": "Its map, from seascape/assets/coasts.toml.",
+          "anyOf": [
+            {
+              "enum": [
+                "portsmouth",
+                "sandhamn"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "range_m": {
+          "title": "Range M",
+          "description": "From the ownship at the start to the shore it faces.",
+          "anyOf": [
+            {
+              "maximum": 3000.0,
+              "minimum": 100.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "bearing_deg": {
+          "title": "Bearing Deg",
+          "description": "Of that shore, clockwise from world +Y, the ownship's bow at the start.",
+          "default": 0.0,
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "tree_height_m": {
+          "title": "Tree Height M",
+          "description": "Mean height of its trees.",
+          "default": 15.0,
+          "anyOf": [
+            {
+              "maximum": 60.0,
+              "minimum": 5.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "boulders": {
+          "title": "Boulders",
+          "description": "Share of the places for a boulder on its bare ground that hold one: a harbour's few to a skerry's many.",
+          "default": 0.1,
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        }
+      },
+      "required": [
+        "chart",
+        "range_m"
+      ],
+      "title": "Coast",
+      "type": "object"
+    },
     "Crop": {
       "additionalProperties": false,
       "description": "A camera's frames less rows and columns at their edges.",
@@ -3074,6 +3219,33 @@
             {
               "minLength": 1,
               "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
+        "coast": {
+          "description": "The real land around it; open sea without.",
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coast"
+            },
+            {
+              "type": "null"
             },
             {
               "$ref": "#/$defs/Uniform"
