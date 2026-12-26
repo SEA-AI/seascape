@@ -1640,6 +1640,32 @@
             }
           ]
         },
+        "row_readout_s": {
+          "title": "Row Readout S",
+          "description": "Time from one row's readout to the next's, top to bottom, which shears a turning camera's picture. The middle row is read at the frame's time. A still has none.",
+          "default": 0.0,
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "netd_k": {
           "title": "Netd K",
           "description": "Temporal noise: one standard deviation against a 30 C scene.",

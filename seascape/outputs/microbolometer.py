@@ -167,6 +167,37 @@ def lag(
     return smeared
 
 
+def read_out(
+    radiance: FloatArray, camera: Camera, turned: Sequence[tuple[float, FloatArray]]
+) -> FloatArray:
+    """`radiance` as read one row after another while the camera turns, the middle row
+    at the frame's time (Carmichael et al., TRNeRF, WACV 2025, eq. 5).
+
+    The camera turns through the readout as it did since the frame before, the newest
+    two of `turned`. The limitations and the arguments are `lag`'s.
+    """
+    if len(turned) < 2:
+        return radiance
+    age_s, R_now_then = turned[1]
+    height, width = radiance.shape
+    K = np.array(intrinsics(camera))
+    turn, _ = cv2.Rodrigues(R_now_then)
+    rows = np.arange(height)
+    ages_s = ((height - 1) / 2 - rows) * camera.microbolometer.row_readout_s
+    cols = np.arange(width)
+    pixels = np.stack([cols, np.zeros(width), np.ones(width)])
+    seen_x, seen_y = np.empty((2, height, width), np.float32)
+    for row, row_age_s in zip(rows, ages_s, strict=True):
+        pixels[1] = row
+        R_now_row, _ = cv2.Rodrigues(turn * row_age_s / age_s)
+        x, y, z = K @ R_now_row @ np.linalg.inv(K) @ pixels
+        seen_x[row], seen_y[row] = x / z, y / z
+    read = cv2.remap(
+        radiance, seen_x, seen_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+    )
+    return read.astype(np.float64)
+
+
 class Noise:
     """One camera's noise over its frames in order, as radiance: a part that fades
     from frame to frame and a part that stays. The first frame, or a still, draws the
@@ -219,6 +250,8 @@ def seen(
     bolometer = camera.microbolometer
     if bolometer.lag_tau_s > 0 and turned:
         radiance = lag(radiance, camera, turned)
+    if bolometer.row_readout_s > 0 and turned:
+        radiance = read_out(radiance, camera, turned)
     if camera.lens.vignetting:
         radiance = radiance * falloff(radiance.shape, math.radians(camera.hfov_deg))
     if bolometer.f_number is not None and bolometer.pitch_um is not None:
