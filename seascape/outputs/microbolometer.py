@@ -148,7 +148,9 @@ def lag(
     )
     if moved_px < STILL_PX:
         return radiance
-    edges_s = np.linspace(0.0, memory_s, 1 + max(LAG_TAUS, math.ceil(moved_px)))
+    edges_s = np.linspace(
+        0.0, memory_s, 1 + max(LAG_TAUS, math.ceil(min(moved_px, width + height)))
+    )
     left = np.exp(-edges_s / tau_s)
     weights = -np.diff(left) / (1.0 - left[-1])
     smeared = np.zeros_like(radiance)

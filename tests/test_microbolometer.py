@@ -178,3 +178,26 @@ def test_a_steady_camera_s_lag_leaves_its_frame_alone() -> None:
     radiance = np.random.default_rng(0).uniform(30.0, 40.0, (64, 640))
     steady = [(0.0, np.eye(3)), (0.1, np.eye(3))]
     assert (microbolometer.lag(radiance, lagging(0.02), steady) == radiance).all()
+
+
+def test_a_turn_out_and_back_between_frames_smears() -> None:
+    turned = [(0.0, np.eye(3)), (0.01, faced(1.0)), (0.02, np.eye(3))]
+    row = microbolometer.lag(port_half(), lagging(0.02), turned)[32]
+    assert 0.0 < row[325] < 1.0
+
+
+def test_a_camera_reads_the_smeared_frame() -> None:
+    camera = lagging(0.02)
+    noise = microbolometer.Noise(camera.microbolometer, substream(0, "test"), 0.1)
+    turned = [(0.0, np.eye(3)), (0.1, faced(3.0))]
+    radiance = 30.0 + port_half()
+    seen_k = microbolometer.seen(radiance, camera, noise, turned)
+    smeared = microbolometer.lag(radiance, camera, turned)
+    assert seen_k == pytest.approx(lwir.brightness_temperature(smeared))
+    assert seen_k[32, 325] > seen_k[32, 600]
+
+
+def test_a_lag_takes_no_fisheye() -> None:
+    camera = lagging(0.02).model_dump() | {"lens": {"fisheye": (0.1, 0.0, 0.0, 0.0)}}
+    with pytest.raises(ValueError, match="pinhole"):
+        Camera.model_validate(camera)
