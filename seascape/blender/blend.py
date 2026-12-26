@@ -49,8 +49,7 @@ def animate(
     index: int = -1,
 ) -> None:
     """A key per frame, not an extrapolated curve: on the curved sea a hull follows
-    neither a line nor a sine. Straight between keys, where a lagging camera's motion
-    blur looks: a smooth curve would brake at the last key.
+    neither a line nor a sine.
     """
     for frame, t in enumerate(times_s):
         if index < 0:
@@ -59,14 +58,6 @@ def animate(
             getattr(owner, data_path)[index] = value_at(t)
         if len(times_s) > 1:
             owner.keyframe_insert(data_path, index=index, frame=frame)
-    if len(times_s) == 1:
-        return
-    path = owner.path_from_id(data_path)
-    (bag,) = owner.id_data.animation_data.action.layers[0].strips[0].channelbags
-    for curve in bag.fcurves:
-        if curve.data_path == path:
-            for key in curve.keyframe_points:
-                key.interpolation = "LINEAR"
 
 
 def drive(

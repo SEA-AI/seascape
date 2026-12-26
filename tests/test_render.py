@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 from seascape import angles, render
 from seascape.blender import blend, compositor, scene, sea
@@ -931,93 +931,45 @@ def test_a_sequence_carries_its_noise_from_frame_to_frame(tmp_path: Path) -> Non
     assert np.corrcoef(first, second)[0, 1] == pytest.approx(math.exp(-1), abs=0.1)
 
 
-def _turning(**bolometer: float) -> Scenario:
-    """A small camera that turns at 30 deg/s for its first second, then holds."""
-    return variant(
-        OPEN_SEA,
-        cameras={
-            "ir": {"width_px": 160, "height_px": 32, "microbolometer": bolometer},
-        },
-        turn={"top_rate_deg_s": 30.0, "moves": [{"to_deg": 30.0, "hold_s": 0.5}]},
-        outputs={"fps": 10, "duration_s": 1.6, "bands": ["ir"], "samples": {"ir": 64}},
-    )
-
-
 @pytest.mark.render
-def test_a_lagging_camera_smears_the_picture_and_not_the_labels(
-    tmp_path: Path,
+def test_a_lag_follows_the_pan_of_a_ptu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """At its last turning frame, and not once it holds."""
-    tau_s, plate_m, away_m, glow = 0.03, 6.0, 50.0, 1e5
-    scenario = _turning(lag_tau_s=tau_s)
-    built = scene.build(scenario, "ir")
-    shutter_s = bpy.context.scene.render.motion_blur_shutter / scenario.outputs.fps
-    assert shutter_s == pytest.approx(compositor.LAG_TAUS * tau_s)
-    render._index_output(tmp_path)
-    render._video_output(tmp_path)
-    (mount,) = scenario.band_mounts("ir")
-    bpy.context.scene.frame_set(10)
-    bpy.ops.mesh.primitive_plane_add(size=plate_m)
-    plate = bpy.context.object
-    plate.matrix_world = built.cameras[mount.name].matrix_world @ Matrix.Translation(
-        (0.0, 0.0, -away_m)
+    """Each frame takes every earlier one its five time constants reach."""
+    real, taken = microbolometer.lag, []
+
+    def spy(radiance: np.ndarray, camera: Camera, turned: list) -> np.ndarray:
+        taken.append(turned)
+        return real(radiance, camera, turned)
+
+    monkeypatch.setattr(microbolometer, "lag", spy)
+    scenario = variant(
+        OPEN_SEA,
+        rig={"ptu": {}},
+        cameras={
+            "ir": {
+                "width_px": 80,
+                "height_px": 64,
+                "microbolometer": {"lag_tau_s": 0.03},
+            }
+        },
+        turn={"ptu": "bow", "top_rate_deg_s": 30.0, "moves": [{"to_deg": 9.0}]},
+        outputs={
+            "duration_s": 0.4,
+            "fps": 10,
+            "bands": ["ir"],
+            "format": "png",
+            "samples": {"ir": 1},
+        },
     )
-    plate.pass_index = 7
-    material = bpy.data.materials.new("glow")
-    plate.data.materials.append(material)
-    tree = material.node_tree
-    emission = tree.nodes.new("ShaderNodeEmission")
-    emission.inputs["Strength"].default_value = glow
-    output = tree.nodes["Material Output"]
-    tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
 
-    def shoot(frame: int) -> tuple[np.ndarray, np.ndarray]:
-        """The plate's columns in the index pass, and the picture's middle rows."""
-        bpy.context.scene.frame_set(frame)
-        (_, _, index, image), _, _ = render._shoot(
-            built,
-            mount,
-            substream(0, "sensor"),
-            (frame, scenario.outputs.times_s[frame]),
-            "exr",
-            None,
-            tmp_path,
-            tmp_path,
-        )
-        assert set(index[16]) == {0, 7}
-        return np.flatnonzero(index[16]), image[8:24, :, 0].mean(axis=0) / glow
+    render.render(scenario, tmp_path)
 
-    turning_px, turning = shoot(10)
-    held_px, held = shoot(14)
-    earlier_px, _ = shoot(9)
-
-    focal_px = 80 / math.tan(math.radians(mount.camera.hfov_deg) / 2)
-    # Judgement: a pixel's rounding at either edge.
-    width_px = pytest.approx(focal_px * plate_m / away_m, abs=1.0)
-    for columns in (turning_px, held_px, earlier_px):
-        assert (np.diff(columns) == 1).all()
-        assert len(columns) == width_px
-    assert (held_px == turning_px).all()
-    turned_px = focal_px * math.tan(math.radians(3.0))
-    assert earlier_px[0] - turning_px[0] == pytest.approx(turned_px, abs=1.0)
-    past = slice(turning_px[-1] + 2, turning_px[-1] + 22)
-    trail_px = focal_px * math.radians(30.0) * tau_s
-    distance_px = np.arange(1, 21) + 0.5
-    # Judgement: Cycles' noise at 64 samples, and the edge's place within its pixel.
-    assert turning[past] == pytest.approx(np.exp(-distance_px / trail_px), abs=0.05)
-    assert held[past] == pytest.approx(0.0, abs=0.01)
-
-
-@pytest.mark.usefixtures("empty_blend")
-@pytest.mark.parametrize(("tau_s", "lags"), [(0.04, True), (0.0, False)])
-def test_a_camera_sets_its_own_lag_over_the_last_ones(tau_s: float, lags: bool) -> None:
-    render_settings = bpy.context.scene.render
-    render_settings.use_motion_blur = not lags
-    (mount,) = _turning(lag_tau_s=tau_s).band_mounts("ir")
-
-    respond(mount, substream(0, "sensor"))
-
-    assert render_settings.use_motion_blur == lags
+    assert [len(turned) for turned in taken] == [1, 2, 3, 3]
+    ages_s, turns = zip(*taken[3], strict=True)
+    assert ages_s == pytest.approx([0.0, 0.1, 0.2])
+    faced_x = [R_now_then[0, 2] for R_now_then in turns]
+    assert faced_x == pytest.approx([0.0, *(-np.sin(np.radians([3.0, 6.0])))], abs=1e-6)
 
 
 @pytest.mark.render

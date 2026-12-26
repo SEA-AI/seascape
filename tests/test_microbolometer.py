@@ -120,3 +120,61 @@ def test_a_fixed_pattern_stays_when_the_rest_averages_away() -> None:
         math.hypot(1.5, left_of_fading), abs=0.02
     )
     assert noise[0].std() == pytest.approx(math.hypot(1.5, 1.0), abs=0.03)
+
+
+def lagging(tau_s: float) -> Camera:
+    return Camera(
+        band="ir",
+        hfov_deg=24.0,
+        width_px=640,
+        height_px=64,
+        microbolometer=Microbolometer(lag_tau_s=tau_s),
+    )
+
+
+def port_half() -> np.ndarray:
+    """A frame whose left half glows."""
+    radiance = np.zeros((64, 640))
+    radiance[:, :320] = 1.0
+    return radiance
+
+
+def faced(to_port_deg: float) -> np.ndarray:
+    """R_now_then of a camera that faced this far to port of where it does."""
+    a = math.radians(to_port_deg)
+    return np.array(
+        [
+            [math.cos(a), 0.0, -math.sin(a)],
+            [0.0, 1.0, 0.0],
+            [math.sin(a), 0.0, math.cos(a)],
+        ]
+    )
+
+
+@pytest.mark.parametrize("step_s", [0.1, 1 / 30], ids=["one step", "several"])
+def test_a_turn_to_starboard_smears_an_edge_to_the_right(step_s: float) -> None:
+    tau_s, rate_deg_s = 0.02, 30.0
+    camera = lagging(tau_s)
+    turned = [(i * step_s, faced(rate_deg_s * i * step_s)) for i in range(5)]
+
+    row = microbolometer.lag(port_half(), camera, turned)[32]
+
+    trail_px = camera.focal_px * math.radians(rate_deg_s) * tau_s
+    distance_px = np.arange(80) + 0.5
+    assert row[:319] == pytest.approx(1.0)
+    # Judgement: a pixel's width of a trail of 16 px, and the window's lost 1 %.
+    assert row[320:400] == pytest.approx(np.exp(-distance_px / trail_px), abs=0.03)
+
+
+def test_a_smear_outlasts_the_turn() -> None:
+    """One time constant after a jump of 21 deg, exp(-1) of the old view is left."""
+    tau_s = 0.02
+    turned = [(0.0, np.eye(3)), (tau_s, np.eye(3)), (tau_s + 1e-6, faced(21.0))]
+    row = microbolometer.lag(port_half(), lagging(tau_s), turned)[32]
+    assert row[400] == pytest.approx(math.exp(-1), abs=0.01)
+
+
+def test_a_steady_camera_s_lag_leaves_its_frame_alone() -> None:
+    radiance = np.random.default_rng(0).uniform(30.0, 40.0, (64, 640))
+    steady = [(0.0, np.eye(3)), (0.1, np.eye(3))]
+    assert (microbolometer.lag(radiance, lagging(0.02), steady) == radiance).all()

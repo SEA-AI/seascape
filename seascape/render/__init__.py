@@ -8,7 +8,7 @@ centikelvin, a jpg as 8-bit grey through `agc.Agc`.
 
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
 from itertools import chain
@@ -51,11 +51,6 @@ from seascape.outputs import (
 from seascape.outputs.calibration import CameraCalibration
 from seascape.physics import earth
 
-LABELS = "labels"
-# Judgement: a trail the pixel's own aperture hides. A lower one spends a second scene
-# load on boats that only roll; a higher one leaves a visible smear out.
-MIN_TRAIL_PX = 0.25
-
 
 def _frame(path: Path) -> np.ndarray:
     """An image as written, top row first: RGB, or its one channel."""
@@ -73,6 +68,7 @@ def _write_thermal(
     tone: agc.Agc,
     camera: Camera,
     noise: microbolometer.Noise,
+    turned: Sequence[tuple[float, np.ndarray]] = (),
 ) -> None:
     """Rewrite a float LWIR render beside it as a camera reads it, and delete the exr.
 
@@ -82,9 +78,10 @@ def _write_thermal(
         tone: The camera's automatic gain control, kelvin to 8-bit grey.
         camera: Whose lens and focal plane the frame goes through.
         noise: The camera's, carried from frame to frame.
+        turned: How the camera turned up to the frame, as `microbolometer.lag` takes it.
     """
     radiance = blend.read(exr)[::-1, :, 0].astype(np.float64)
-    t_k = microbolometer.seen(radiance, camera, noise)
+    t_k = microbolometer.seen(radiance, camera, noise, turned)
     out = exr.with_suffix(f".{fmt}")
     if fmt == "png":
         image, params = agc.counts(t_k), []
@@ -104,15 +101,9 @@ def _index_output(folder: Path) -> bpy.types.CompositorNodeOutputFile:
     Args:
         folder: Where the passes are written.
     """
-    sc = bpy.context.scene
-    labelled = sc.view_layers.new(LABELS)
-    labelled.use_motion_blur, labelled.samples = False, 1
-    labelled.use = False
-    for layer in (bpy.context.view_layer, labelled):
-        layer.use_pass_object_index = True
-    tree = sc.compositing_node_group
-    layers = tree.nodes.new("CompositorNodeRLayers")
-    layers.name = "index.layers"
+    bpy.context.view_layer.use_pass_object_index = True
+    tree = bpy.context.scene.compositing_node_group
+    layers = next(n for n in tree.nodes if n.bl_idname == "CompositorNodeRLayers")
     output = tree.nodes.new("CompositorNodeOutputFile")
     output.name = "index.output"
     output.directory = str(folder)
@@ -229,42 +220,24 @@ def _render_still(path: Path, what: str) -> None:
         )
 
 
-def _trail_px(built: scene.Built, mount: Mount, time_s: float) -> float:
-    """How far a turning camera's picture trails the scene at most, in pixels: what a
-    far point in a corner or the centre of the frame moves in one lag time constant.
-
-    Args:
-        built: The scene, at `time_s`.
-        mount: The camera.
-        time_s: The frame's time; the sequence starts at rest at 0.
+def _turned(
+    built: scene.Built, mount: Mount, times_s: Sequence[float]
+) -> list[tuple[float, np.ndarray]]:
+    """How `mount`'s camera turned up to the last of `times_s`, as far back as its lag
+    remembers: `microbolometer.lag`'s ages and rotations.
     """
-    before_s = max(time_s - mount.camera.microbolometer.lag_tau_s, 0.0)
-    R_world_now, R_world_then = (
-        (built.ownship_pose(t) @ built.head_poses[mount.rig_name](t))[:3, :3]
-        for t in (time_s, before_s)
-    )
-    camera = built.cameras[mount.name]
-    corners = np.array(camera.data.view_frame(scene=bpy.context.scene))
-    rays = np.vstack([corners, corners.mean(axis=0)])
-    rays = rays @ np.array(camera.matrix_world.to_3x3()).T
-    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
-    moved_rad = np.linalg.norm(rays @ (R_world_then @ R_world_now.T).T - rays, axis=1)
-    return float(moved_rad.max()) / (camera.data.angle_x / mount.camera.width_px)
-
-
-def _blur(trails: bool) -> None:
-    """Render the next frame with motion blur or without. With it, rays start at random
-    moments and scramble the object index, which then comes from the labels' own view
-    layer, at the price of loading the scene twice.
-
-    Args:
-        trails: Whether the camera turns fast enough for its lag to show.
-    """
-    sc = bpy.context.scene
-    sc.render.use_motion_blur = trails
-    sc.view_layers[LABELS].use = trails
-    layers = sc.compositing_node_group.nodes["index.layers"]
-    layers.layer = LABELS if trails else bpy.context.view_layer.name
+    memory_s = microbolometer.LAG_TAUS * mount.camera.microbolometer.lag_tau_s
+    ages_s = [times_s[-1] - t_s for t_s in reversed(times_s)]
+    kept_s = ages_s[: 1 + sum(age_s < memory_s for age_s in ages_s)]
+    R_world_camera = [
+        np.array(scene.calibrate(built, mount, "", t_s).extrinsics["world"])[:3, :3]
+        for t_s in reversed(times_s[-len(kept_s) :])
+    ]
+    R_camera_world = R_world_camera[0].T
+    return [
+        (age_s, R_camera_world @ then)
+        for age_s, then in zip(kept_s, R_world_camera, strict=True)
+    ]
 
 
 type Shot = tuple[Mount, CameraCalibration, np.ndarray, np.ndarray]
@@ -317,7 +290,7 @@ def _shoot(
     built: scene.Built,
     mount: Mount,
     rng: np.random.Generator,
-    frame: tuple[int | None, float],
+    frame: tuple[int | None, Sequence[float]],
     fmt: ImageFormat,
     thermal: tuple[agc.Agc, microbolometer.Noise] | None,
     into: Path,
@@ -329,7 +302,8 @@ def _shoot(
         built: The scene, at the frame's time.
         mount: The camera to render through.
         rng: Draws its sensor's noise.
-        frame: The frame's number in a sequence, None for a still, and its time.
+        frame: The frame's number in a sequence, None for a still, and the times of
+            the frames up to it.
         fmt: The format written.
         thermal: The AGC and noise an ir frame is written through; None keeps
             the render.
@@ -340,7 +314,8 @@ def _shoot(
         The labelled frame as its mount, calibration, object index and image; the
         camera as rendered, if a video records it; and the files written.
     """
-    number, time_s = frame
+    number, times_s = frame
+    time_s = times_s[-1]
     scene.look_through(built.cameras, mount, rng)
     video = mount.video if fmt != "exr" else None
     crop = video[1] if video and isinstance(video[1], Crop) else None
@@ -351,7 +326,6 @@ def _shoot(
     bpy.context.scene.render.filepath = str(into / stem(mount.name, number))
     ext = "exr" if thermal else fmt
     rendered = into / f"{stem(mount.name, number)}.{ext}"
-    _blur(_trail_px(built, mount, time_s) > MIN_TRAIL_PX)
     _render_still(rendered, f"camera {mount.name}'s frame")
     camera = scene.calibrate(built, mount, f"{stem(mount.name, number)}.{fmt}", time_s)
     own = mount._replace(camera=mount.rig.cameras[mount.camera_name])
@@ -372,7 +346,8 @@ def _shoot(
             index = index[rows, crop.left_px : width - crop.right_px]
     if thermal:
         tone, noise = thermal
-        _write_thermal(rendered, fmt, tone, mount.camera, noise)
+        turned = _turned(built, mount, times_s)
+        _write_thermal(rendered, fmt, tone, mount.camera, noise, turned)
     written.append(into / camera.image)
     taken = (mount, camera, np.rint(index).astype(int), _frame(into / camera.image))
     return taken, source if video else None, written
@@ -439,7 +414,10 @@ def render(
                         built,
                         mount,
                         substream(scenario.seed, f"sensor/{mount.name}"),
-                        (frame if sequence else None, time_s),
+                        (
+                            frame if sequence else None,
+                            outputs.times_s[: frame + 1],
+                        ),
                         outputs.format,
                         (tones[mount.name], noises[mount.name]) if thermal else None,
                         into,

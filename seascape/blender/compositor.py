@@ -329,42 +329,9 @@ def _set_diffraction(tree: bpy.types.NodeTree, camera: Camera) -> None:
     psf["f_number"], psf["pitch_m"] = f_number, pitch_m
 
 
-# Judgement: 0.7 % is left after five. Fewer cut the trail short, more spend samples on
-# moments that weigh nothing.
-LAG_TAUS = 5.0
-
-
-def _lag(tau_s: float) -> None:
-    """Smear the picture over what its pixels saw before it, as a bolometer's lag does:
-    motion blur whose shutter closes at the frame's time and weighs a moment t earlier
-    by exp(-t / tau). Nothing moves before the first frame. The waves, which a shader
-    draws, stand still in the blur.
-
-    Args:
-        tau_s: The lag's time constant; 0 has none.
-    """
-    render = bpy.context.scene.render
-    render.use_motion_blur = tau_s > 0
-    if tau_s == 0:
-        return
-    render.motion_blur_position = "END"
-    render.motion_blur_shutter = LAG_TAUS * tau_s * render.fps / render.fps_base
-    mapping = render.motion_blur_shutter_curve
-    points = mapping.curves[0].points
-    # Straight lines between 17 stay within 1 % of the exponential:
-    # test_a_lagging_camera_smears_the_picture_and_not_the_labels.
-    x = np.linspace(0.0, 1.0, 17)
-    while len(points) < len(x):
-        points.new(0.5, 0.5)
-    for point, at in zip(points, x, strict=True):
-        point.location = (at, math.exp(-LAG_TAUS * (1.0 - at)))
-        point.handle_type = "VECTOR"
-    mapping.update()
-
-
 def respond(mount: Mount, noise: np.random.Generator) -> None:
-    """Set Cycles' pixel filter, the lag and the compositor's camera to a mount's; a
-    build without a compositor takes only the first two.
+    """Set Cycles' pixel filter and the compositor's camera to a mount's; a build
+    without a compositor takes only the filter.
 
     Args:
         mount: The camera whose lens, sensor and processing the compositor takes.
@@ -377,7 +344,6 @@ def respond(mount: Mount, noise: np.random.Generator) -> None:
     else:
         cycles.pixel_filter_type = props["pixel_filter_type"].default
         cycles.filter_width = props["filter_width"].default
-    _lag(mount.camera.microbolometer.lag_tau_s)
     tree = bpy.context.scene.compositing_node_group
     if tree is None:
         return
