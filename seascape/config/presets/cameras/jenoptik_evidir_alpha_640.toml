@@ -16,5 +16,9 @@ lag_tau_s = 0.010
 row_readout_s = 30e-6
 # <= 20 mK, conditions not given (EVIDIR alpha GigE datasheet, 02/2026).
 netd_k = 0.02
-# Same datasheet.
+# Measured on a still one with its temporal filter off, 16 bit at 60 fps, 2026: 0.79 to
+# 0.97 on three patches of a wall. 2 % of the rest carried over to the next frame, so
+# `noise_tau_s` stays 0.
+fixed_pattern = 0.87
+# EVIDIR alpha GigE datasheet, 02/2026.
 pitch_um = 12.0
