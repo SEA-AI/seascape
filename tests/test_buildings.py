@@ -414,7 +414,7 @@ def test_a_house_any_camera_sees_is_whole() -> None:
         buildings.add_buildings(
             "town", town, "nordic", None, np.random.default_rng(3), views
         ).data
-        for views in ([ahead], [ahead, astern])
+        for views in ([ahead], [astern, ahead])
     )
     assert len(both.vertices) == len(alone.vertices) > 5 * 4
 
