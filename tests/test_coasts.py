@@ -414,9 +414,12 @@ def _placed(monkeypatch: pytest.MonkeyPatch) -> dict[str, np.ndarray]:
 
 
 def _paving(corners: np.ndarray) -> np.ndarray:
-    """The built quays' paving as triangles, (N, 3, 3), of their placed `corners`."""
+    """The built quays' paving as triangles, (N, 3, 3), of their placed `corners`. The
+    tops of cars and containers have four corners.
+    """
     polygons = bpy.data.objects["coast_quays"].data.polygons
-    return corners[[p.vertices for p in polygons if p.material_index == Part.DECK]]
+    decks = [p.vertices for p in polygons if p.material_index == Part.DECK]
+    return corners[[deck for deck in decks if len(deck) == 3]]
 
 
 @pytest.mark.usefixtures("empty_blend", "harboured")
