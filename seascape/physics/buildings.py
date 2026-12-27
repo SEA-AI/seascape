@@ -949,12 +949,19 @@ def _bay_windows(faces: Faces, design: _Design, beside: Sequence[np.ndarray]) ->
         ]
         plans = [p for a, b in fronts for p in _bay_plans(a, b, design.bay_m)]
         rings = [*beside, outline]
-        free = [p for p in plans if not any(within(r, p[1:3]).any() for r in rings)]
+        free = [p for p in plans if not any(_crosses(r, p) for r in rings)]
         # Judgement: a front is open for more than half its length.
         if len(free) > len(plans) / 2:
             for k, plan in enumerate(free, 1):
                 _bay_window(faces, design, plan, 64.0 * k)
             return
+
+
+def _crosses(ring: np.ndarray, plan: np.ndarray) -> bool:
+    """Whether a bay's three walls, `plan` (4, 2), run through `ring`."""
+    # Judgement: a point every 15 cm or so finds any house.
+    walls = np.linspace(plan[:-1], plan[1:], 9)[1:]
+    return bool(within(ring, walls.reshape(-1, 2)[:-1]).any())
 
 
 def _bay_plans(a: np.ndarray, b: np.ndarray, bay_m: float) -> list[np.ndarray]:

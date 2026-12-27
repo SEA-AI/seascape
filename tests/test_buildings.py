@@ -283,6 +283,14 @@ def test_a_terraced_house_has_its_bays_on_the_street() -> None:
         assert pane[:, 1].max() < 5.5
 
 
+def test_a_bay_window_keeps_clear_of_a_thin_shed() -> None:
+    """One thinner than the bay is deep, so no corner of a bay stands in it."""
+    shed = np.array([[-1.0, -0.7], [10.0, -0.7], [10.0, -0.1], [-1.0, -0.1]])
+    panes = [pane for house in _bays((shed,)) for pane in house]
+    assert panes
+    assert all(pane[:, 1].min() >= 0.0 for pane in panes)
+
+
 def test_a_tower_block_has_no_bay_windows() -> None:
     assert not any(_bays(kind="block", height_m=20.0))
 
