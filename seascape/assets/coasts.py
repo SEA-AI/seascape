@@ -65,10 +65,13 @@ class Coast(FrozenModel):
 
     def cached(self, name: str) -> bool:
         """Whether every file has been downloaded; a build checks them."""
-        files = {"map": self.map, "terrain": self.terrain, **self.landmarks}
+        files = [
+            ("map", self.map),
+            ("terrain", self.terrain),
+            *self.landmarks.items(),
+        ]
         return all(
-            cache_path(f"{name}_{part}", file.url).exists()
-            for part, file in files.items()
+            cache_path(f"{name}_{part}", file.url).exists() for part, file in files
         )
 
 

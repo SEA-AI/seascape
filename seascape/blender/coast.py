@@ -164,7 +164,11 @@ def _landmark(chart: str, which: str) -> list[bpy.types.Object]:
     """
     objects = load_mesh(library.landmark(chart, which))
     parts = [obj for obj in objects if obj.parent is None]
-    found = {s.material.name for obj in objects for s in obj.material_slots}
+    found = {
+        skin.name if skin else "(none)"
+        for mesh in mesh_objects(parts)
+        for skin in (list(mesh.data.materials) or [None])
+    }
     zoned = library.library()[chart].landmarks[which].zones
     if found != set(zoned):
         raise ValueError(f"{which}: materials {sorted(found)}, zones {sorted(zoned)}")

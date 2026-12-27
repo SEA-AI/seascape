@@ -18,7 +18,7 @@ from seascape.assets import digest
 from seascape.blender import coast, land, scene, vessels
 from seascape.blender.buildings import add_buildings
 from seascape.blender.heat import Heat, surroundings
-from seascape.blender.meshes import box_corners
+from seascape.blender.meshes import box_corners, load_mesh
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, thermal, trees
@@ -677,14 +677,16 @@ def test_landmarks_radiate_as_their_zones(
     monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
 ) -> None:
     """Two of them, whose materials share names, one with the coast's stones."""
-    _mapped(monkeypatch, _chart(), {"east": obelisk, "west": obelisk})
+    zones = {"stone": "paint_hull", "glass": "glass"}
+    west = obelisk.model_copy(update={"zones": zones})
+    _mapped(monkeypatch, _chart(), {"east": obelisk, "west": west})
     around = surroundings(_ashore())
     coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
     shaft, door = "thermal_paint_superstructure_dry", "thermal_glass_dry"
     assert _skins("east", "west") == {
         "east/shaft": shaft,
         "east/door": door,
-        "west/shaft": shaft,
+        "west/shaft": "thermal_paint_hull_dry",
         "west/door": door,
     }
 
@@ -695,4 +697,17 @@ def test_a_landmark_with_an_unzoned_material_is_named(
     half = obelisk.model_copy(update={"zones": {"stone": "paint_superstructure"}})
     _mapped(monkeypatch, _chart(), {"obelisk": half})
     with pytest.raises(ValueError, match=r"obelisk.*glass"):
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+
+
+@pytest.mark.usefixtures("obelisk")
+def test_a_landmark_with_a_bare_part_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    def bared(path: Path) -> set[bpy.types.Object]:
+        parts = load_mesh(path)
+        lid = bpy.data.objects.new("lid", bpy.data.meshes.new("lid"))
+        bpy.context.scene.collection.objects.link(lid)
+        return parts | {lid}
+
+    monkeypatch.setattr("seascape.blender.coast.load_mesh", bared)
+    with pytest.raises(ValueError, match=r"obelisk.*none"):
         coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
