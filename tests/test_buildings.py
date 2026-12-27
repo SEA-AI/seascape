@@ -142,6 +142,20 @@ def test_a_high_rise_has_a_flat_roof() -> None:
     assert not any(_of(_grown(HOUSE, "block", 40.0, s), Part.ROOF) for s in SEEDS)
 
 
+def test_three_boats_in_four_carry_a_mast_over_their_hull() -> None:
+    """The rest are motor boats, lower than their hull is long."""
+    hull = np.array([[1.2, 0.0], [1.6, 5.5], [0.0, 10.0], [-1.6, 5.5], [-1.2, 0.0]])
+    tops = []
+    for seed in range(200):
+        corners = np.array(_grown(hull, "boat", 1.0, seed).corners)
+        assert (np.abs(corners[:, 0]) <= 1.6 + 1e-6).all()
+        tops.append(corners[:, 2].max() - FLOOR_M - 1.0)
+    masts = np.array(tops) > 10.0
+    # Judgement: the draw's spread over 200 boats is 3 %, so 10 % clears it.
+    assert masts.mean() == pytest.approx(0.75, abs=0.1)
+    assert np.array(tops)[~masts].max() < 3.0
+
+
 def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
     def top_m(outline: np.ndarray, height_m: float) -> float:
         return max(c[2] for c in _grown(outline, "church", height_m, 0).corners)

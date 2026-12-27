@@ -618,6 +618,8 @@
             {
               "enum": [
                 "bergen",
+                "cascais",
+                "port_la_foret",
                 "portsmouth",
                 "sandhamn",
                 "smogen"

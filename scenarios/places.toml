@@ -6,6 +6,8 @@ place = { choice = [
     { preset = "open_sea" },
     { preset = "portsmouth" },
     { preset = "scandinavian_shore" },
+    { preset = "port_la_foret" },
+    { preset = "cascais" },
 ] }
 
 [rigs.bow]

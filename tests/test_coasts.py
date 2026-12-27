@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import bpy
+import cv2
 import numpy as np
 import pytest
 from mathutils import Matrix
@@ -67,6 +68,36 @@ def _spot(
 
 def _chart_point(spot: coasts.Spot, p_world: np.ndarray) -> np.ndarray:
     return (p_world - spot.p_world_chart) @ spot.R_world_chart
+
+
+def test_boats_berth_clear_of_land_piers_and_each_other() -> None:
+    pontoons = [
+        Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None),
+        Structure(_square(22.0, -60.0, 2.4, 110.0), "pier", None),
+    ]
+    quay = Structure(_square(-60.0, -60.0, 20.0, 110.0), "pier", None)
+    boats = coasts.moored(_chart([*pontoons, quay]), np.random.default_rng(0))
+    # By hand: a side of 110 m has room for 23 boats of 12.5 m with 0.7 m between.
+    assert len(boats) > 23
+    spread = np.zeros((1200, 1200), np.uint8)
+    for solid in (*pontoons, *boats):
+        plan = np.zeros_like(spread)
+        corners = (solid.outline_m[:, ::-1] + [120.0, 60.0]) * 10.0
+        cv2.fillPoly(plan, [np.round(corners).astype(np.int32)], 1)
+        spread += plan
+    assert spread.max() == 1
+    ends = np.vstack([boat.outline_m for boat in boats])
+    land_cell_m = 4.0
+    assert ends[:, 1].max() < land_cell_m
+    assert np.abs(ends[:, 0] - 11.0).max() < 11.0 + 1.2 + 0.7 + 12.5
+
+
+@pytest.mark.parametrize("x_m", [4.0 - HALF_M, HALF_M - 4.0])
+def test_no_boat_berths_past_the_chart_s_edge(x_m: float) -> None:
+    pontoon = Structure(_square(x_m, -200.0, 2.4, 110.0), "pier", None)
+    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0))
+    assert boats
+    assert max(np.abs(boat.outline_m).max() for boat in boats) <= HALF_M
 
 
 @pytest.mark.parametrize("bearing_deg", [30.0, -90.0])
@@ -312,6 +343,10 @@ def test_a_building_stands_on_its_ground_and_a_pier_over_the_sea() -> None:
     assert max(summits_m) >= town[:, 2].max()
     deck = up_m[np.isclose(up_m, coasts.DECK_M + 0.6, atol=0.05)]
     assert len(deck) == 4 * 3
+    boats = np.array([v.co for v in bpy.data.objects["coast_boats"].data.vertices])
+    keel_m = boats[:, 2] - earth.sea_z_m(*boats[:, :2].T, RADIUS_M)
+    assert keel_m.min() < 0.0
+    assert keel_m.max() > 7.0
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")
@@ -441,20 +476,23 @@ def test_a_coast_is_drawn_in_thermal_too() -> None:
 
 
 @pytest.mark.usefixtures("charted")
-def test_a_town_is_out_of_the_sea_s_wind(monkeypatch: pytest.MonkeyPatch) -> None:
-    winds = []
+def test_a_town_is_out_of_the_sea_s_wind_and_its_boats_are_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    winds = {}
 
     def felt(
         name: str, town: list[Footprint], style: Style, heat: Heat, *rest: Any
     ) -> bpy.types.Object:
-        winds.append(heat.env.wind_m_s)
+        winds[name] = heat.env.wind_m_s
         return add_buildings(name, town, style, heat, *rest)
 
     monkeypatch.setattr("seascape.blender.coast.add_buildings", felt)
     scenario = _ashore()
     scene.build(scenario, "ir", cull=True)
     sea_m_s = scenario.sea.wind_speed_mps
-    assert winds == [pytest.approx(thermal.sheltered_wind_m_s(sea_m_s))]
+    assert winds["coast_town"] == pytest.approx(thermal.sheltered_wind_m_s(sea_m_s))
+    assert winds["coast_boats"] == pytest.approx(sea_m_s)
 
 
 @pytest.mark.usefixtures("empty_blend")

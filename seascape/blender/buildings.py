@@ -93,6 +93,7 @@ def add_buildings(
     heat: Heat | None,
     rng: np.random.Generator,
     views: Sequence[View] | None = None,
+    wall: thermal.Zone | None = None,
 ) -> bpy.types.Object:
     """Every structure of `footprints`, in one object.
 
@@ -103,6 +104,7 @@ def add_buildings(
         heat: The LWIR build's surroundings; None in EO.
         rng: Spawns a stream for each, so drawing one plain changes no other.
         views: Draw plain blocks outside these; None draws every building whole.
+        wall: What the walls are of; None takes the region's.
     """
     faces = Faces()
     plain = np.zeros(len(footprints), dtype=bool)
@@ -114,17 +116,21 @@ def add_buildings(
             block(faces, footprint)
         else:
             grow(faces, footprint, style, own)
-    return raised(name, faces, style, heat)
+    return raised(name, faces, style, heat, wall)
 
 
 def raised(
-    name: str, faces: Faces, style: Style, heat: Heat | None
+    name: str,
+    faces: Faces,
+    style: Style,
+    heat: Heat | None,
+    wall: thermal.Zone | None = None,
 ) -> bpy.types.Object:
     """`faces` as one object, in the band's materials."""
     mesh = _mesh(name, faces)
     for part in Part:
-        wall = SKINS.get(part, WALLS[style])
-        mesh.materials.append(_skin(part, wall, MANNERS[style].surround, heat))
+        skin = SKINS.get(part, wall or WALLS[style])
+        mesh.materials.append(_skin(part, skin, MANNERS[style].surround, heat))
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
     return made
