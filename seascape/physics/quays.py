@@ -40,6 +40,9 @@ KERB_M = FLOOR_M + 0.01
 # paving to cover all of that: test_no_ground_shows_before_a_wall_or_through_its_paving.
 DUG_M = math.sqrt(2) * CELL_M + 0.5
 PAVED_M = 2 * DUG_M + 1.0
+# Judgement: the furthest anything standing on a quay reaches from its wall, or up:
+# test_nothing_standing_reaches_past_what_a_view_is_checked_for.
+REACH_M = 15.0
 # Judgement: a wall is built anew where it turns this much, and at least this often.
 TURN_RAD, STRETCH_M = 0.35, 160.0
 # Judgement: a line that turns less holds a straight railing.

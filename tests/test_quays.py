@@ -244,6 +244,18 @@ def test_a_quay_out_of_view_is_a_plain_wall() -> None:
     assert tops[1] > coasts.QUAY_M + 4.0
 
 
+def test_nothing_standing_reaches_past_what_a_view_is_checked_for() -> None:
+    chart = _chart()
+    (shore,) = _laid(chart)[0]
+    low_m, high_m = shore.edge_m.min(axis=0), shore.edge_m.max(axis=0)
+    for seed in range(12):
+        at = np.array(_dressed(chart, seed).corners)
+        standing = at[at[:, 2] > quays.FLOOR_M + 0.5]
+        off_m = np.maximum(low_m - standing[:, :2], standing[:, :2] - high_m)
+        assert 5.0 < off_m.max() < quays.REACH_M
+        assert standing[:, 2].max() < quays.REACH_M
+
+
 def test_every_quay_face_is_flat_and_has_a_size() -> None:
     for face in _corners(_dressed(_chart([PIER]))):
         a, b, c, *_ = face
