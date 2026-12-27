@@ -83,6 +83,17 @@ def test_grey_on_a_clear_sky_is_cloud() -> None:
     assert cloud[ABOVE_2_DEG, :250].max() < 0.05
 
 
+def test_no_cloud_hides_the_disc_a_photo_shows() -> None:
+    photo = skies.library()["kloofendal_48d_partly_cloudy"]
+    assert photo.sun_elevation_deg is not None
+    hiding = skies.shading(np.ones((H, W)), photo)
+    row = round((90.0 - photo.sun_elevation_deg) / 180.0 * H)
+    column = round((photo.sun_bearing_deg + 90.0) % 360.0 / 360.0 * W)
+    assert hiding[row, column] == 0.0
+    # By hand: 10 degrees off is past the aureole.
+    assert hiding[row - round(10.0 / 180.0 * H), column] == 1.0
+
+
 def test_a_shaded_base_is_cloud_only_past_dark() -> None:
     sky = _clear_sky()
     base = np.s_[50:54, 318:322]
