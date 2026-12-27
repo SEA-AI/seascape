@@ -246,7 +246,7 @@ def _daylight(
     if wake is not None:
         bubbles = bubbles.op("MAXIMUM", wake.bubbles)
     through = through * (bubbles + 1.0)
-    color = body_color(sea.chlorophyll_mg_m3, SEAWATER_IOR)
+    color = body_color(sea.chlorophyll_mg_m3, sea.sediment_g_m3, SEAWATER_IOR)
     body = node(
         tree,
         "ShaderNodeBsdfDiffuse",

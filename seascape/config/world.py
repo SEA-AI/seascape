@@ -112,6 +112,15 @@ class Sea(Model):
         description="Chlorophyll in the water. Sets its colour, from clear blue to a "
         "green bloom.",
     )
+    # Wozniak et al. 2011, doi:10.5697/oc.53-3.691, table 1: the most suspended matter
+    # in the samples the colour is measured on.
+    sediment_g_m3: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=15.7,
+        description="Silt and other matter adrift in the water, g/m^3 or mg/l. Turns "
+        "it paler and grey-green, as in harbours and estuaries; 0 in the open sea.",
+    )
     slick_cover: float = Field(
         default=0.0,
         ge=0.0,

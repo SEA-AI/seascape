@@ -13,6 +13,7 @@ from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.terrain import Shore
+from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
 
 LIBRARY = resources.files("seascape.assets") / "coasts.toml"
@@ -30,9 +31,28 @@ TERRAIN_CREDIT = (
 )
 
 
+class Landmark(File):
+    """One building a place is known by, modelled whole: metres, its foot at the origin
+    and its front to the glTF's +Z.
+
+    Attributes:
+        east_m: From the chart's middle, as `north_m`.
+        facing_deg: Where its front looks, clockwise from the chart's north.
+        zones: What each of its materials is in LWIR.
+    """
+
+    description: str = Field(min_length=1)
+    east_m: float
+    north_m: float
+    facing_deg: float = Field(ge=0.0, lt=360.0)
+    licence: str = Field(min_length=1)
+    attribution: str = Field(min_length=1)
+    zones: dict[str, ZoneName] = Field(min_length=1)
+
+
 class Coast(FrozenModel):
-    """A coast's two files, what its houses, woods and shore look like, and how high
-    over its mean sea the tide marks its quays.
+    """A coast's two files, its landmarks, what its houses, woods and shore look like,
+    and how high over its mean sea the tide marks its quays.
     """
 
     description: str = Field(min_length=1)
@@ -42,11 +62,18 @@ class Coast(FrozenModel):
     high_water_m: float = Field(ge=0.0)
     map: File
     terrain: File
+    landmarks: dict[str, Landmark] = Field(default_factory=dict)
 
     def cached(self, name: str) -> bool:
-        """Whether both files have been downloaded; `load` checks them."""
-        files = (("map", self.map), ("terrain", self.terrain))
-        return all(cache_path(f"{name}_{part}", f.url).exists() for part, f in files)
+        """Whether every file has been downloaded; a build checks them."""
+        files = [
+            ("map", self.map),
+            ("terrain", self.terrain),
+            *self.landmarks.items(),
+        ]
+        return all(
+            cache_path(f"{name}_{part}", file.url).exists() for part, file in files
+        )
 
 
 @cache
@@ -59,6 +86,12 @@ def library() -> dict[str, Coast]:
 def _arrays(path: Path) -> dict[str, np.ndarray]:
     with np.load(path) as archive:
         return dict(archive)
+
+
+def landmark(name: str, which: str) -> Path:
+    """The mesh of the landmark `which` on the coast `name`, downloaded once."""
+    file = library()[name].landmarks[which]
+    return download(f"{name}_{which}", file.url, file.sha256)
 
 
 def load(name: str) -> Chart:
