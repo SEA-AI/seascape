@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 type Kind = Literal["house", "block", "shed", "church", "tower", "pier"]
-type Style = Literal["nordic", "british"]
+type Style = Literal["nordic", "british", "breton", "portuguese"]
 type Roof = Literal["flat", "gabled", "hipped", "mansard"]
 type Rgb = tuple[float, float, float]
 
@@ -34,6 +34,11 @@ RISE_M, EAVES_M, EAVES_DEEP_M = (3.8, 5.5), 0.45, 0.22
 MANSARD_M = (6.0, 4.5, 3.2, 2.2, 1.4)
 # Judgement: a balcony's slab, and its rail's top over the floor.
 SLAB_M, RAIL_M = 0.2, 1.0
+# Judgement: an iron rail's bars, their scrolls as a little more width, and its foot and
+# handrail.
+BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
+# Judgement: the most storeys under an old town's iron balconies.
+IRON_LEVELS = 6
 
 
 class Footprint(NamedTuple):
@@ -51,8 +56,9 @@ class Footprint(NamedTuple):
 
 
 class Part(IntEnum):
-    """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, and only
-    a `ROOF` tiles: a `DECK` is roofing in sheets, or paving.
+    """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, a
+    `RAIL` is open between its bars, and only a `ROOF` has tiles: a `DECK` is roofing
+    in sheets, or paving.
     """
 
     WALL = 0
@@ -60,6 +66,7 @@ class Part(IntEnum):
     ROOF = 2
     DECK = 3
     QUAY = 4
+    RAIL = 5
 
 
 class Facade(NamedTuple):
@@ -144,7 +151,14 @@ class Faces:
 
 
 class Manner(NamedTuple):
-    """How a region builds. `pitched` to `dormers` are chances."""
+    """How a region builds.
+
+    `pitched` to `dormers` are chances, and so is `iron`: of a shallow balcony with an
+    iron rail at every tall window, in place of deep ones. A church's `spire` rises
+    `spire_rise` times its tower's side. `surround` is the stone round the windows of
+    most houses. With `gable_chimneys` a house has one on each gable, of its walls'
+    colour.
+    """
 
     walls: tuple[Rgb, ...]
     roofs: tuple[Rgb, ...]
@@ -154,9 +168,20 @@ class Manner(NamedTuple):
     dormers: float
     pitch_rad: tuple[float, float]
     chimney_every_m: float
+    spire: Rgb
+    spire_rise: float
+    iron: float = 0.0
+    surround: Rgb | None = None
+    gable_chimneys: bool = False
 
 
-# Judgement: brick and slate, and painted timber.
+# Judgement: grey stone, weathered copper, pale stone, and iron painted dark green.
+STONE: Rgb = (0.3, 0.29, 0.27)
+COPPER: Rgb = (0.06, 0.12, 0.1)
+LIMESTONE: Rgb = (0.5, 0.47, 0.41)
+IRON: Rgb = (0.02, 0.03, 0.025)
+# Judgement: brick and slate, painted timber, white render under slate, and white,
+# ochre and tiled fronts under clay tile.
 MANNERS: dict[Style, Manner] = {
     "british": Manner(
         walls=(
@@ -175,6 +200,8 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.4,
         pitch_rad=(0.6, 0.8),
         chimney_every_m=6.0,
+        spire=COPPER,
+        spire_rise=2.4,
     ),
     "nordic": Manner(
         walls=(
@@ -196,9 +223,56 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.5,
         pitch_rad=(0.55, 0.85),
         chimney_every_m=12.0,
+        spire=COPPER,
+        spire_rise=2.4,
+    ),
+    "breton": Manner(
+        walls=(
+            (0.68, 0.67, 0.64),
+            (0.66, 0.65, 0.61),
+            (0.7, 0.69, 0.66),
+            (0.6, 0.56, 0.48),
+            (0.3, 0.28, 0.25),
+        ),
+        roofs=((0.07, 0.075, 0.085), (0.09, 0.09, 0.1)),
+        pitched=0.95,
+        hipped=0.1,
+        balconies=0.15,
+        dormers=0.6,
+        pitch_rad=(0.75, 0.9),
+        chimney_every_m=9.0,
+        spire=STONE,
+        spire_rise=3.0,
+        surround=STONE,
+        gable_chimneys=True,
+    ),
+    "portuguese": Manner(
+        walls=(
+            (0.62, 0.54, 0.42),
+            (0.66, 0.62, 0.53),
+            (0.58, 0.44, 0.31),
+            *((0.68, 0.66, 0.6),) * 4,
+            (0.64, 0.57, 0.47),
+            (0.56, 0.38, 0.26),
+            (0.7, 0.68, 0.64),
+            (0.6, 0.42, 0.14),
+            (0.3, 0.37, 0.46),
+            (0.3, 0.4, 0.33),
+        ),
+        roofs=((0.34, 0.16, 0.1), (0.3, 0.14, 0.085), (0.36, 0.2, 0.13)),
+        pitched=0.55,
+        hipped=0.75,
+        balconies=0.85,
+        dormers=0.2,
+        pitch_rad=(0.3, 0.42),
+        chimney_every_m=12.0,
+        spire=(0.34, 0.16, 0.1),
+        spire_rise=0.5,
+        iron=0.7,
+        surround=LIMESTONE,
     ),
 }
-# Judgement: sheet cladding, bitumen and gravel, brick, stone, render, planks, copper.
+# Judgement: sheet cladding, bitumen and gravel, brick, render, planks.
 CLADDING: tuple[Rgb, ...] = (
     (0.35, 0.36, 0.36),
     (0.24, 0.28, 0.32),
@@ -208,10 +282,8 @@ CLADDING: tuple[Rgb, ...] = (
 )
 FELT: Rgb = (0.17, 0.165, 0.16)
 BRICK: Rgb = (0.2, 0.09, 0.065)
-STONE: Rgb = (0.3, 0.29, 0.27)
 PLASTER: Rgb = (0.55, 0.54, 0.51)
 PLANK: Rgb = (0.17, 0.16, 0.14)
-COPPER: Rgb = (0.06, 0.12, 0.1)
 RAILS: tuple[Rgb, ...] = ((0.55, 0.54, 0.52), (0.2, 0.24, 0.26), (0.3, 0.32, 0.33))
 
 
@@ -249,6 +321,7 @@ class _Design:
     trim: Rgb
     tile: Rgb
     facade: Facade
+    iron: bool
 
     @property
     def storey_m(self) -> float:
@@ -392,7 +465,9 @@ def grow(
         if roof == "flat" or not _mansard(faces, design, rng):
             _flat(faces, design, rng)
     many = design.kind == "block" and design.levels >= 3
-    if many and rng.random() < design.manner.balconies:
+    if design.iron:
+        _iron_balconies(faces, design, rng)
+    elif many and rng.random() < design.manner.balconies:
         _balconies(faces, design, rng)
 
 
@@ -437,6 +512,11 @@ def _design(
         levels = 1
         # Judgement: tall and narrow.
         facade = Facade(width=0.25, height=0.7, seed=facade.seed)
+    railed = footprint.kind in ("house", "block") and 2 <= levels <= IRON_LEVELS
+    iron = railed and manner.iron > 0.0 and rng.random() < manner.iron
+    if iron:
+        # Judgement: a door to each balcony, nearly as tall as its storey.
+        facade = facade._replace(width=rng.uniform(0.32, 0.42), height=0.74)
     return _Design(
         outline=outline,
         box=boxed(outline),
@@ -451,6 +531,7 @@ def _design(
         trim=_pick(rng, (PLASTER,)),
         tile=_pick(rng, manner.roofs),
         facade=BLANK if shed else facade,
+        iron=iron,
     )
 
 
@@ -541,7 +622,11 @@ def _pitched(
             faces.add(hip, Part.ROOF, design.tile)
         else:
             _gable(faces, design, design.outline[[a, b]], ridge_m)
-    if not shed:
+    if manner.gable_chimneys and not (shed or hipped):
+        for end in (-1, 1):
+            at = box.middle + end * box.along * (box.long_m / 2 - 0.6)
+            _chimney(faces, design, at, ridge_m, rng, design.wall)
+    elif not shed:
         for _ in range(max(1, int(box.long_m // manner.chimney_every_m))):
             along = rng.uniform(-0.5, 0.5) * (box.long_m - 2 * max(back, 0.0) - 1.0)
             _chimney(faces, design, box.middle + box.along * along, ridge_m, rng)
@@ -616,10 +701,11 @@ def _chimney(
     at: np.ndarray,
     roof_m: float,
     rng: np.random.Generator,
+    rgb: Rgb | None = None,
 ) -> None:
     half = rng.uniform(0.3, 0.55)
     box = design.box._replace(middle=at, long_m=2 * half, short_m=0.8)
-    rgb = shade(BRICK if rng.random() < 0.7 else STONE, rng.uniform(0.7, 1.3))
+    rgb = rgb or shade(BRICK if rng.random() < 0.7 else STONE, rng.uniform(0.7, 1.3))
     top_m = roof_m + rng.uniform(0.8, 1.5)
     faces.box(box.plan(), roof_m - 1.6, top_m, rgb, top=shade(rgb, 0.3))
 
@@ -749,6 +835,48 @@ def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
                 _balcony(faces, plan, float(floor), design.trim, rail)
 
 
+def _iron_balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """A shallow balcony at each window over the ground floor, and at times one along
+    the whole first floor, as on the old houses of Lisbon.
+    """
+    slab = design.manner.surround or design.trim
+    # Judgement: by the look of Lisbon's, less than a step deep.
+    deep = rng.uniform(0.35, 0.6)
+    joined = rng.random() < 0.3
+    for a, b in zip(design.outline, np.roll(design.outline, -1, 0), strict=True):
+        long_m = math.dist(a, b)
+        if long_m <= WINDOWED_M:
+            continue
+        along = (b - a) / long_m
+        out = np.array([along[1], -along[0]]) * deep
+        n = max(1, round(long_m / design.bay_m))
+        bay = long_m / n
+        half = min(0.5 * design.facade.width + 0.12, 0.45) * bay
+        for level in range(1, design.levels):
+            spans = [((k + 0.5) * bay - half, (k + 0.5) * bay + half) for k in range(n)]
+            if joined and level == 1:
+                spans = [(spans[0][0], spans[-1][1])]
+            floor_m = design.floor_m + level * design.storey_m
+            for start, stop in spans:
+                left, right = a + along * start, a + along * stop
+                plan = np.array([left, left + out, right + out, right])
+                _open_balcony(faces, plan, floor_m, slab)
+
+
+def _open_balcony(faces: Faces, plan: np.ndarray, floor_m: float, slab: Rgb) -> None:
+    """A stone slab under rails whose `bays` are metres along and up."""
+    under_m = floor_m - 0.5 * SLAB_M
+    faces.add([(*p, floor_m) for p in plan], Part.TRIM, slab)
+    faces.add([(*p, under_m) for p in plan[::-1]], Part.TRIM, slab)
+    for a, b in pairwise(plan):
+        edge = [(*a, under_m), (*b, under_m), (*b, floor_m), (*a, floor_m)]
+        faces.add(edge, Part.TRIM, slab)
+        wide, low, high = math.dist(a, b), floor_m, floor_m + RAIL_M
+        corners = [(*a, low), (*b, low), (*b, high), (*a, high)]
+        metres = [(0.0, 0.0), (wide, 0.0), (wide, RAIL_M), (0.0, RAIL_M)]
+        faces.add(corners, Part.RAIL, IRON, metres)
+
+
 def _balcony(
     faces: Faces, plan: np.ndarray, floor_m: float, slab: Rgb, rail: Rgb
 ) -> None:
@@ -763,7 +891,7 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A steep nave with a spire inside one end; on a cross or another plan that no one
     ridge spans, a mansard with the spire over its middle where the plan has room.
     """
-    box, top_m = design.box, design.top_m
+    box, top_m, manner = design.box, design.top_m, design.manner
     # Judgement: a tower's width of its nave's, and its walls' and spire's height of
     # that width.
     side = min(0.45 * box.short_m, 8.0)
@@ -783,7 +911,12 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
         return
     faces.band((tower, design.foot_m), (tower, belfry_m), Part.TRIM, design.wall)
     tip = at + 0.05 * (tower - at)
-    faces.band((tower, belfry_m), (tip, belfry_m + 2.4 * side), Part.DECK, COPPER)
+    faces.band(
+        (tower, belfry_m),
+        (tip, belfry_m + manner.spire_rise * side),
+        Part.DECK,
+        manner.spire,
+    )
 
 
 def _nave(faces: Faces, design: _Design) -> None:
