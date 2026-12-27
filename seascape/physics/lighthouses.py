@@ -44,7 +44,7 @@ WINDOW_M, WINDOWED_M = (0.6, 1.1), 3.0
 # Judgement: the lantern roof's overhang.
 OVERHANG_M = 0.15
 # Judgement: how shabby, 0 to 1: painted every few years, but out in every storm.
-WORN = 0.35
+WORN = 0.6
 
 
 class Stage(NamedTuple):

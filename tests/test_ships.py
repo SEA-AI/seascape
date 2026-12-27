@@ -243,6 +243,18 @@ def test_a_gaff_points_up_and_aft() -> None:
     assert np.linalg.norm(corners - peak, axis=1).min() < 0.2
 
 
+def test_a_hull_wears_most_and_ropes_not_at_all() -> None:
+    faces = grown(SHIP)
+    wear = dict(zip(faces.colours, faces.wear, strict=True))
+    assert wear[TARRED] == wear[ENSIGN] == 0.0 < wear[BUFF] < wear[BLACK] == wear[RED]
+
+
+def test_the_painted_hull_and_rudder_under_water_are_iron() -> None:
+    faces = grown(SHIP)
+    drawn = zip(faces.parts, faces.colours, strict=True)
+    assert {part for part, rgb in drawn if rgb == RED} == {Part.IRON}
+
+
 def test_no_plank_covers_the_stern_s_windows() -> None:
     """From outside, each pane is the first thing met on the way in to it."""
     faces = grown(SHIP)

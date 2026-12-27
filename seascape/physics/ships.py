@@ -19,8 +19,11 @@ GILT: Rgb = (0.45, 0.28, 0.06)
 RUST: Rgb = (0.09, 0.05, 0.035)
 ENSIGN: Rgb = (0.3, 0.015, 0.025)
 NAVY: Rgb = (0.01, 0.015, 0.08)
-# Judgement: how shabby, 0 to 1: a museum paints it every few years.
-WORN = 0.25
+# Judgement: how shabby, 0 to 1: a museum paints it, but not every year.
+WORN = 0.5
+# Judgement: what wears less by its paint: gilt and spars are touched up first, and
+# rope and cloth don't rust.
+WEARS = {GILT: 0.25, BUFF: 0.25, FADED: 0.25, TARRED: 0.0, NAVY: 0.0, ENSIGN: 0.0}
 # Judgement: how far under water the hull goes on, deeper than a harbour's waves.
 UNDER_M = 1.5
 # Judgement: the red paint over the water, the white line on it, and the white rail.
@@ -168,7 +171,7 @@ class Ship(NamedTuple):
 
 def grown(ship: Ship) -> Faces:
     """`ship` about her middle, her waterline at 0 and her bow to +Y."""
-    faces = Faces(worn=WORN)
+    faces = Faces()
     _hull(faces, ship)
     _gallery(faces, ship)
     _moorings(faces, ship)
@@ -182,6 +185,7 @@ def grown(ship: Ship) -> Faces:
     for mast in ship.masts:
         _mast(faces, ship, mast)
     _stays(faces, ship)
+    faces.wear = [WEARS.get(rgb, WORN) for rgb in faces.colours]
     return faces
 
 
@@ -294,7 +298,9 @@ def _moorings(faces: Faces, ship: Ship) -> None:
     # Judgement: a rudder 2.6 m long and half a metre thick, up to the counter.
     blade = np.array([[-0.25, -2.6], [0.25, -2.6], [0.25, 0.3], [-0.25, 0.3]])
     top_m = GALLERY[0] * ship.rail_m
-    faces.box(blade + np.array([0.0, aft_m]), -UNDER_M, top_m, RED)
+    plan = blade + np.array([0.0, aft_m])
+    faces.band((plan, -UNDER_M), (plan, top_m), Part.IRON, RED)
+    faces.add([(*p, top_m) for p in plan], Part.IRON, RED)
     # Judgement: a chain falls by twice what it reaches aft.
     round_m = _stern(ship, GALLERY[0], 0.0)
     for i in (4, 7, 10, 13):

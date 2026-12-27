@@ -66,6 +66,8 @@ SOOT = (0.4, 0.36, 0.3)
 BARE = (0.24, 0.22, 0.19)
 ALGAE = (0.12, 0.115, 0.085)
 MOSS = (0.1, 0.1, 0.06)
+# Judgement: rust, and the chalk that sun and salt make of old paint.
+RUST, SALT = (0.12, 0.05, 0.022), (0.2, 0.19, 0.18)
 # Judgement: what the tide leaves on a wall, from its top down.
 STAIN, SLIME, WEED = (0.11, 0.1, 0.08), (0.09, 0.1, 0.045), (0.035, 0.035, 0.015)
 # Judgement: a balcony or eaves further than this shades no wall.
@@ -271,8 +273,12 @@ def _aged(
         return _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
     x, y, z = separate(tree, at)
     runs = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.08).socket), 0.6)
+    if part is Part.IRON:
+        return _rusty(tree, at, worn, _mixed(tree, runs * worn * 0.4, colour, SALT))
     if window is None:
-        return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
+        drips = _over(tree, _streaks(tree, at), 1.0 - worn * 0.75)
+        dirt = Num(tree, clamped(tree, runs * worn * 0.9 + drips * 0.35))
+        return _mixed(tree, dirt, colour, _sooty(tree, rgb))
     under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
     foot = Num(tree, clamped(tree, 1.0 - window.above * 0.8))
     wet = foot * 0.45 + blotches * 0.25
@@ -285,6 +291,35 @@ def _aged(
     colour = _mixed(tree, dirt, colour, _sooty(tree, rgb))
     damp = _over(tree, blotches - window.above * 1.4, 0.0) * worn * 0.9
     return _mixed(tree, damp, colour, ALGAE)
+
+
+def _rusty(
+    tree: bpy.types.NodeTree,
+    at: bpy.types.NodeSocket,
+    worn: Num,
+    colour: bpy.types.NodeSocket,
+) -> bpy.types.NodeSocket:
+    """Painted iron's `colour` with rust that runs down it in patches, and weed where
+    the sea wets it.
+
+    Judgement: every share and size here is set by hand, against photographs of moored
+    ships.
+    """
+    up_m = Num(tree, separate(tree, at)[2])
+    over = _streaks(tree, at) + _noise(tree, at, 9.0) * 0.12 + worn * 0.65 - 1.06
+    rusted = Num(tree, clamped(tree, over * 3.5))
+    colour = _mixed(tree, rusted * 0.75, colour, RUST)
+    frayed_m = up_m - _noise(tree, at, 0.8) * 0.6 - _noise(tree, at, 4.0) * 0.3
+    weedy = 1.0 - _over(tree, frayed_m, 0.0)
+    return _mixed(tree, weedy * worn, colour, SLIME)
+
+
+def _streaks(tree: bpy.types.NodeTree, at: bpy.types.NodeSocket) -> Num:
+    """What runs down a wall in thin lines, more in some places than in others."""
+    x, y, z = separate(tree, at)
+    along = combine(tree, x, y, (Num(tree, z) * 0.08).socket)
+    lines = _noise(tree, along, 3.0) * 0.65 + _noise(tree, along, 11.0) * 0.35
+    return lines * (_noise(tree, at, 0.25) * 0.8 + 0.4)
 
 
 def _rendered(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> Num:
