@@ -1,9 +1,11 @@
 """A town's buildings as one mesh, and what their walls, windows and roofs look like."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import NamedTuple
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -52,6 +54,8 @@ SKINS: dict[Part, thermal.Zone] = {
     Part.RAIL: thermal.ZONES["paint_hull"],
     Part.IRON: thermal.ZONES["paint_hull"],
 }
+# Judgement: between a round tower's 15 degrees a side and an octagon's 45.
+ROUND_RAD = math.radians(40.0)
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
 # damp walls and on old roofs.
@@ -131,9 +135,14 @@ def raised(
     style: Style,
     heat: Heat | None,
     wall: thermal.Zone | None = None,
+    rounded: bool = False,
 ) -> bpy.types.Object:
-    """`faces` as one object, in the band's materials."""
+    """`faces` as one object, in the band's materials; where `rounded`, sides that turn
+    under `ROUND_RAD` shade as one curve.
+    """
     mesh = _mesh(name, faces)
+    if rounded:
+        _round(mesh)
     for part in Part:
         skin = SKINS.get(part, wall or WALLS[style])
         mesh.materials.append(_skin(part, skin, MANNERS[style].surround, heat))
@@ -175,10 +184,20 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     for key, values in ((SHOPS, looks[:, 2]), (WEAR, np.array(faces.wear, "f4"))):
         made = mesh.attributes.new(key, "FLOAT", "FACE")
         made.data.foreach_set("value", values)
-    made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "POINT")
+    made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "CORNER")
     made.data.foreach_set("vector", bays.ravel())
     mesh.update(calc_edges=True)
     return mesh
+
+
+def _round(mesh: bpy.types.Mesh) -> None:
+    drawn = bmesh.new()
+    drawn.from_mesh(mesh)
+    bmesh.ops.remove_doubles(drawn, verts=drawn.verts, dist=1e-3)
+    drawn.to_mesh(mesh)
+    drawn.free()
+    mesh.shade_smooth()
+    mesh.set_sharp_from_angle(angle=ROUND_RAD)
 
 
 def _skin(

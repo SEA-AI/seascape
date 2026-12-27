@@ -140,7 +140,7 @@ def add_coast(
     ]
     town = [
         coasts.founded(structure, land, spot, radius_m, draws)
-        for structure in coasts.steepled(coasts.cleared(chart, stands))
+        for structure in coasts.cleared(chart, stands)
         if not structure.quay
     ]
     around = heat and sheltered(heat)
@@ -221,7 +221,7 @@ def _landmark(
     """
     if isinstance(mark, library.Lighthouse):
         faces = lighthouses.grown(mark.tower)
-        parts = [raised(which, faces, style, heat, thermal.BRICK)]
+        parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=True)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)

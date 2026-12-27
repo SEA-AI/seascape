@@ -39,8 +39,10 @@ SLAB_M, RAIL_M = 0.2, 1.0
 BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
 # Judgement: a church tower's widest.
 TOWER_M = 8.0
-# Judgement: a church narrower than this is a chapel, its walls this share of that high.
-CHAPEL_M, CHAPEL_WALLS = 9.0, 0.55
+# Judgement: a church narrower than this is a chapel.
+CHAPEL_M = 9.0
+# Judgement: a mapped tower narrower than this is a point on the map, not a plan.
+POINT_M = 4.0
 # Judgement: a tower's bare cornerstones' width, in its sides.
 CORNERSTONE = 0.18
 # Judgement: a dome and the knob on it, as (share of its width, of its height).
@@ -52,10 +54,20 @@ IRON_LEVELS = 6
 BAY_LEVELS, BAY_OUT_M, BAY_EVERY = 4, 0.8, 2
 # Judgement: the most storeys of a wooden house.
 WOODEN_LEVELS = 4
-# Judgement: a corner board's width, and how far it stands off its wall.
-BOARD_M, BOARD_OUT_M = 0.18, 0.04
+# Judgement: a corner board's width, and how far what is on a wall stands off it, which
+# keeps the two from sharing a plane.
+BOARD_M, PROUD_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
 BOATHOUSE_M2 = 200.0
+
+
+class BellTower(NamedTuple):
+    """A church's tower on a map: its outline (N, 2), and its height, spire included,
+    None where nobody mapped it.
+    """
+
+    outline_m: np.ndarray
+    height_m: float | None
 
 
 class Footprint(NamedTuple):
@@ -63,7 +75,7 @@ class Footprint(NamedTuple):
 
     `outline_m` is its corners (N, 2) in world, anticlockwise from above. Its walls rise
     `height_m` from `ground_m`, its floor's height in world, and run down to `foot_m`.
-    `towers` are the outlines of a church's own, where a map has them.
+    `towers` are a church's own, where a map has them.
     """
 
     outline_m: np.ndarray
@@ -71,7 +83,7 @@ class Footprint(NamedTuple):
     foot_m: float
     height_m: float
     kind: Kind
-    towers: tuple[np.ndarray, ...] = ()
+    towers: tuple[BellTower, ...] = ()
 
 
 class Part(IntEnum):
@@ -218,10 +230,11 @@ class Manner(NamedTuple):
     sheds: tuple[Rgb, ...] = ()
 
 
-# Judgement: grey stone, and weathered copper.
+# Judgement: grey stone, and copper gone green.
 STONE: Rgb = (0.3, 0.29, 0.27)
 COPPER: Rgb = (0.06, 0.12, 0.1)
-# Judgement: knapped flint between stone, and copper before it turns green.
+# Judgement: knapped flint between stone, copper before it turns green, pale stones and
+# renders, and iron painted dark green.
 FLINT: Rgb = (0.24, 0.23, 0.21)
 BROWNED: Rgb = (0.11, 0.065, 0.05)
 SANDSTONE: Rgb = (0.4, 0.36, 0.28)
@@ -229,7 +242,8 @@ LIMESTONE: Rgb = (0.5, 0.47, 0.41)
 STUCCO: Rgb = (0.6, 0.58, 0.52)
 WHITE: Rgb = (0.66, 0.65, 0.62)
 IRON: Rgb = (0.02, 0.03, 0.025)
-# Judgement: slats in the shade, and a seed that frames them dark, without stone.
+# Judgement: slats in the shade, drawn as a dark window: as a wall they would soak up
+# the sun and glow in LWIR. The seed frames them dark, without stone.
 LOUVRE: Rgb = (0.03, 0.03, 0.03)
 OPENING = Facade(width=0.96, height=0.96, seed=0.9)
 LEAD: Rgb = (0.14, 0.145, 0.15)
@@ -578,6 +592,10 @@ def block(faces: Faces, footprint: Footprint) -> None:
     faces.worn = 0.0
     top = footprint.ground_m + footprint.height_m
     faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
+    for tower in footprint.towers:
+        # Judgement: a tower is twice as tall as its church's walls.
+        high_m = tower.height_m or 2.0 * footprint.height_m
+        faces.box(tower.outline_m, footprint.foot_m, footprint.ground_m + high_m, STONE)
 
 
 def grow(
@@ -825,8 +843,7 @@ def _gable(faces: Faces, design: _Design, wall: np.ndarray, ridge_m: float) -> N
     if design.kind in ("shed", "church") or n < 1:
         return
     along = (b - a) / wide
-    # Judgement: 4 cm off the wall keeps the two from sharing a plane.
-    at = middle + np.array([along[1], -along[0]]) * 0.04
+    at = middle + np.array([along[1], -along[0]]) * PROUD_M
     left, right = at - along * 1.15 * n, at + along * 1.15 * n
     low, high = top_m + 0.1, top_m + 1.9
     corners = [(*left, low), (*right, low), (*right, high), (*left, high)]
@@ -1011,7 +1028,7 @@ def _corners(
             (at - back * wide_m, at, back),
             (at, at + ahead * wide_m, ahead),
         ):
-            off = np.array([way[1], -way[0]]) * BOARD_OUT_M
+            off = np.array([way[1], -way[0]]) * PROUD_M
             p, q = start + off, stop + off
             corners = [(*p, low_m), (*q, low_m), (*q, high_m), (*p, high_m)]
             faces.add(corners, Part.TRIM, rgb)
@@ -1225,51 +1242,52 @@ def _boat(
 def _church(
     faces: Faces,
     design: _Design,
-    mapped: Sequence[np.ndarray],
+    mapped: Sequence[BellTower],
     rng: np.random.Generator,
 ) -> None:
     """A steep nave, or a mansard on a cross or another plan that no one ridge spans.
 
     Its towers stand where they are `mapped`. Otherwise one stands inside an end of the
     nave, a pair at that end's corners, and one over the middle of another plan where
-    there is room. A chapel is low, with a bell turret on its gable.
+    there is room. An oblong chapel has a bell turret on its gable.
     """
     box, steeples = design.box, design.manner.steeples
     steeple = steeples[int(rng.integers(len(steeples)))]
+    foot_m, top_m = design.foot_m, design.top_m
     chapel = box.short_m < CHAPEL_M and not mapped
-    if chapel:
-        low_m = design.floor_m + CHAPEL_WALLS * box.short_m
-        design = replace(design, top_m=min(design.top_m, low_m))
     # Judgement: a tower's width of its nave's.
     side_m = min((0.25 if steeple.pair else 0.45) * box.short_m, TOWER_M)
     if design.oblong:
         design = replace(design, outline=box.plan())
         ridge_m = _nave(faces, design)
-        if chapel:
-            # Judgement: a turret's width of the chapel's.
-            side_m = 0.16 * box.short_m
-            at = box.middle - box.along * (box.long_m - side_m) / 2
-            foot_m, head_m = design.top_m, ridge_m - 0.5 * side_m
-            design = replace(design, foot_m=foot_m, top_m=head_m)
-            _tower(faces, design, steeple, at, side_m)
-            return
         # Judgement: 30 cm proud of the walls.
         end = box.middle - box.along * ((box.long_m - side_m) / 2 + 0.3)
         aside = box.across * ((box.short_m - side_m) / 2 + 0.3)
         stands = [end - aside, end + aside] if steeple.pair else [end]
+        if chapel:
+            # Judgement: a turret's width of the chapel's.
+            side_m = 0.16 * box.short_m
+            stands = [box.middle - box.along * (box.long_m - side_m) / 2]
+            foot_m, top_m = top_m, ridge_m - 0.5 * side_m
     else:
         _walls(faces, design, design.outline, design.floor_m, design.top_m)
         if not _mansard(faces, design, rng):
             _flat(faces, design, rng)
         room = keeps_to(design.outline, _square(box, box.middle, side_m))
         stands = [box.middle] if room and not chapel else []
+    head_m = top_m + steeple.belfry * side_m
     if not mapped:
         for at in stands:
-            _tower(faces, design, steeple, at, side_m)
-    for outline in mapped:
+            _tower(faces, design, steeple, _square(box, at, side_m), foot_m, head_m)
+    for outline, height_m in mapped:
         known = boxed(outline)
-        wide_m = min(max(known.short_m, side_m), TOWER_M)
-        _tower(faces, design, steeple, known.middle, wide_m)
+        wide_m = min(known.short_m, TOWER_M) if known.short_m > POINT_M else side_m
+        head_m = top_m + steeple.belfry * wide_m
+        if height_m is not None:
+            tip_m = max(steeple.rise, steeple.pinnacles) * wide_m
+            head_m = max(design.floor_m + height_m - tip_m, top_m)
+        plan = _square(box, known.middle, wide_m)
+        _tower(faces, design, steeple, plan, foot_m, head_m)
 
 
 def _square(box: Box, at: np.ndarray, side_m: float) -> np.ndarray:
@@ -1277,15 +1295,20 @@ def _square(box: Box, at: np.ndarray, side_m: float) -> np.ndarray:
 
 
 def _tower(
-    faces: Faces, design: _Design, steeple: Steeple, at: np.ndarray, side_m: float
+    faces: Faces,
+    design: _Design,
+    steeple: Steeple,
+    plan: np.ndarray,
+    foot_m: float,
+    head_m: float,
 ) -> None:
+    """Its walls on `plan`, a square, up to `head_m`, and its cap on them."""
     box, part = design.box, Part.DECK if steeple.sheet else Part.TRIM
-    plan, head_m = _square(box, at, side_m), design.top_m + steeple.belfry * side_m
-    faces.box(plan, design.foot_m, head_m, design.wall)
+    at, side_m = plan.mean(0), math.dist(plan[0], plan[1])
+    faces.box(plan, foot_m, head_m, design.wall)
     if steeple.stones:
-        _corners(
-            faces, plan, design.foot_m, head_m, CORNERSTONE * side_m, steeple.stones
-        )
+        wide_m = CORNERSTONE * side_m
+        _corners(faces, plan, foot_m, head_m, wide_m, steeple.stones)
     _louvres(faces, plan, head_m)
     # Judgement: a pinnacle's width of its tower's side.
     slim_m = 0.16 * side_m
@@ -1341,8 +1364,7 @@ def _louvres(faces: Faces, plan: np.ndarray, head_m: float) -> None:
     for a, b in zip(plan, np.roll(plan, -1, 0), strict=True):
         side_m = math.dist(a, b)
         along = (b - a) / side_m
-        # Judgement: 4 cm off the wall keeps the two from sharing a plane.
-        middle = (a + b) / 2 + 0.04 * np.array([along[1], -along[0]])
+        middle = (a + b) / 2 + PROUD_M * np.array([along[1], -along[0]])
         # Judgement: their half width, foot, springing and tip, in sides.
         half, low, spring, tip = np.array([0.17, 0.85, 0.35, 0.15]) * side_m
         corners = [
@@ -1357,7 +1379,7 @@ def _louvres(faces: Faces, plan: np.ndarray, head_m: float) -> None:
 
 
 def _nave(faces: Faces, design: _Design) -> float:
-    """The height of its ridge."""
+    """Its walls, roof and gables; returns its ridge's height in world."""
     box, top_m, ring = design.box, design.top_m, design.outline
     _walls(faces, design, ring, design.floor_m, top_m)
     ridge_m = top_m + math.tan(design.manner.pitch_rad[1]) * box.short_m / 2

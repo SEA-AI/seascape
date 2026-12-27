@@ -13,7 +13,7 @@ from pydantic import Field, field_validator
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
-from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.lighthouses import Tower
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
@@ -174,10 +174,15 @@ def load(name: str) -> Chart:
         far=Relief(
             float(terrain["far_half_m"]), terrain["far_ground_m"], terrain["far_cover"]
         ),
-        structures=[
-            Structure(rings[ring], kind, height_m if height_m > 0.0 else None)
-            for ring, kind, height_m in zip(
-                outer, drawn["kind"].tolist(), drawn["height_m"].tolist(), strict=True
-            )
-        ],
+        structures=steepled(
+            [
+                Structure(rings[ring], kind, height_m if height_m > 0.0 else None)
+                for ring, kind, height_m in zip(
+                    outer,
+                    drawn["kind"].tolist(),
+                    drawn["height_m"].tolist(),
+                    strict=True,
+                )
+            ]
+        ),
     )

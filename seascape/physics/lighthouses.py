@@ -9,6 +9,7 @@ import numpy as np
 
 from seascape.physics.buildings import (
     DOME,
+    PROUD_M,
     SLAB_M,
     WHITE,
     Facade,
@@ -138,8 +139,7 @@ def _window(
     wide_m, tall_m = WINDOW_M
     middle_m = (low_m + high_m) / 2
     along = (foot[1] - foot[0]) / math.dist(*foot)
-    # Judgement: 4 cm off the wall keeps the two from sharing a plane.
-    out = np.array([along[1], -along[0]]) * 0.04
+    out = np.array([along[1], -along[0]]) * PROUD_M
     corners = []
     for z_m, side in ((-1, -1), (-1, 1), (1, 1), (1, -1)):
         up_m = middle_m + z_m * tall_m / 2

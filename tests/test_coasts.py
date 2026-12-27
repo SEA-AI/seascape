@@ -23,7 +23,7 @@ from seascape.blender.meshes import box_corners, load_mesh
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, quays, thermal, trees
-from seascape.physics.buildings import Footprint, Part, Style
+from seascape.physics.buildings import BellTower, Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.lighthouses import Stage, Tower
 from tests.scenarios import target, variant
@@ -272,7 +272,13 @@ def test_woods_and_streets_grow_where_the_cover_has_them() -> None:
 
 @pytest.mark.parametrize(
     ("kind", "mapped_m", "low_m", "high_m"),
-    [("block", 33.0, 33.0, 33.0), ("house", None, 3.0, 8.0), ("shed", None, 2.0, 4.0)],
+    [
+        ("block", 33.0, 33.0, 33.0),
+        ("house", None, 3.0, 8.0),
+        ("shed", None, 2.0, 4.0),
+        ("church", None, 3.0, 4.0),
+        ("church", 6.2, 6.2, 6.2),
+    ],
 )
 def test_walls_stand_as_mapped_or_as_their_kind(
     kind: coasts.Kind, mapped_m: float | None, low_m: float, high_m: float
@@ -826,13 +832,25 @@ BEAM = library.Lighthouse(
 def test_a_church_takes_the_towers_mapped_in_it() -> None:
     church = Structure(_square(0.0, 0.0, 30.0, 15.0), "church", None)
     twice = church._replace(kind="tower")
-    belfry = Structure(_square(-12.0, 0.0, 5.0, 5.0), "tower", None)
+    belfry = Structure(_square(-12.0, 0.0, 5.0, 5.0), "tower", 27.0)
     beside = Structure(_square(40.0, 0.0, 5.0, 5.0), "tower", None)
-    [own, alone] = coasts.steepled([twice, church, belfry, beside])
+    own, alone = coasts.steepled([twice, church, belfry, beside])
     assert own.kind == "church"
-    np.testing.assert_array_equal(own.towers, [belfry.outline_m])
-    assert alone is not own
+    [taken] = own.towers
+    assert taken.height_m == 27.0
+    np.testing.assert_array_equal(taken.outline_m, belfry.outline_m)
     assert (alone.kind, alone.towers) == ("tower", ())
+
+
+def test_a_church_s_tower_goes_where_its_church_does() -> None:
+    corner = _square(-12.0, 0.0, 5.0, 5.0)
+    outline = _square(0.0, 0.0, 30.0, 15.0)
+    church = Structure(outline, "church", None, (BellTower(corner, None),))
+    spot = coasts.Spot((900.0, 40.0), np.array([(0.0, -1.0), (1.0, 0.0)]))
+    ground = coasts.ground(_chart(), substream(0, "ground"))
+    stood = coasts.founded(church, ground, spot, RADIUS_M, substream(0, "walls"))
+    [tower] = stood.towers
+    np.testing.assert_allclose(tower.outline_m, spot.world(corner))
 
 
 def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:

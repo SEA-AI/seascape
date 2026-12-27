@@ -11,7 +11,15 @@ import cv2
 import numpy as np
 
 from seascape.physics import earth, terrain
-from seascape.physics.buildings import Footprint, Kind, area_m2, boxed, within
+from seascape.physics.buildings import (
+    CHAPEL_M,
+    BellTower,
+    Footprint,
+    Kind,
+    area_m2,
+    boxed,
+    within,
+)
 
 # Judgement: a town's quay and streets show at this, as a boulder's width does.
 CELL_M = 8.0
@@ -67,13 +75,13 @@ SPOTS = 4096
 
 class Structure(NamedTuple):
     """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
-    height, None where nobody mapped it. `towers` are the outlines of a church's own.
+    height, None where nobody mapped it. `towers` are a church's own.
     """
 
     outline_m: np.ndarray
     kind: Kind
     height_m: float | None
-    towers: tuple[np.ndarray, ...] = ()
+    towers: tuple[BellTower, ...] = ()
 
     @property
     def area_m2(self) -> float:
@@ -266,6 +274,12 @@ def _walls_m(structure: Structure) -> tuple[float, float]:
         return structure.height_m, structure.height_m
     if structure.kind == "shed" and structure.area_m2 < SMALL_SHED_M2:
         return SMALL_SHED_M, SMALL_SHED_M
+    if structure.kind == "church":
+        wide_m = boxed(structure.outline_m).short_m
+        if wide_m < CHAPEL_M:
+            # Judgement: half as high as wide, and over a door.
+            low_m = max(0.55 * wide_m, 2.6)
+            return low_m, low_m
     return WALLS_M[structure.kind]
 
 
@@ -359,11 +373,11 @@ def cleared(
 
 
 def steepled(structures: Sequence[Structure]) -> list[Structure]:
-    """`structures` with each tower that stands in a church made that church's own. A
-    tower as big as its church is the church mapped twice, and goes.
+    """`structures` with each tower that stands in a church made that church's own. One
+    of half its church's plan or more is the church mapped twice, and goes.
     """
     churches = [i for i, s in enumerate(structures) if s.kind == "church"]
-    own: dict[int, list[np.ndarray]] = {i: [] for i in churches}
+    own: dict[int, list[BellTower]] = {i: [] for i in churches}
     rest = dict(enumerate(structures))
     for i, tower in enumerate(structures):
         if tower.kind != "tower":
@@ -374,7 +388,7 @@ def steepled(structures: Sequence[Structure]) -> list[Structure]:
                 del rest[i]
                 # Judgement: no bell tower takes half its church's plan.
                 if tower.area_m2 < 0.5 * structures[k].area_m2:
-                    own[k].append(tower.outline_m)
+                    own[k].append(BellTower(tower.outline_m, tower.height_m))
                 break
     return [s._replace(towers=tuple(own.get(i, ()))) for i, s in rest.items()]
 
@@ -406,7 +420,7 @@ def founded(
         sea_m + foot_m,
         height_m,
         structure.kind,
-        tuple(spot.world(tower) for tower in structure.towers),
+        tuple(t._replace(outline_m=spot.world(t.outline_m)) for t in structure.towers),
     )
 
 
