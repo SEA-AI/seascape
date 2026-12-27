@@ -29,10 +29,13 @@ TERRAIN_CREDIT = (
 
 
 class Coast(FrozenModel):
-    """A coast's two files, and what its houses look like."""
+    """A coast's two files, what its houses look like, and how high over its mean sea
+    the tide marks its quays.
+    """
 
     description: str = Field(min_length=1)
     style: Style
+    high_water_m: float = Field(ge=0.0)
     map: File
     terrain: File
 

@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 from seascape.assets import coasts as library
-from seascape.blender.buildings import add_buildings
+from seascape.blender.buildings import add_buildings, raised
 from seascape.blender.heat import Heat, emission, reflecting, sheltered
 from seascape.blender.land import (
     FOREST,
@@ -27,11 +27,11 @@ from seascape.blender.land import (
     stones,
     wood,
 )
-from seascape.blender.rigs import View
+from seascape.blender.rigs import View, boxes_framed
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
-from seascape.physics import coasts, terrain, thermal, trees
+from seascape.physics import coasts, earth, quays, terrain, thermal, trees
 
 
 def add_coast(
@@ -74,9 +74,11 @@ def add_coast(
     tall_m = coast.tree_height_m
     look = painted() if heat is None else radiating(tall_m, heat)
     land = coasts.ground(chart, substream(seed, "coast/ground"))
+    walls = quays.runs(chart, land)
+    dug_m, land = quays.laid(land, walls)
     obj, hill = ground(
         "coast",
-        (land.x_m, land.x_m, land.up_m),
+        (land.x_m, land.x_m, dug_m),
         spot,
         radius_m,
         {FOREST: land.wooded, YARD: land.built},
@@ -103,9 +105,27 @@ def add_coast(
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
     plant([island], scenario.sky, heat, views)
     draws = substream(seed, "coast/buildings")
-    town = [coasts.founded(s, land, spot, radius_m, draws) for s in chart.structures]
-    style = library.library()[coast.chart].style
+    town = [
+        coasts.founded(structure, land, spot, radius_m, draws)
+        for structure in chart.structures
+        if not quays.is_quay(structure)
+    ]
+    entry = library.library()[coast.chart]
+    style = entry.style
     around = heat and sheltered(heat)
+    faces = quays.dressed(
+        chart,
+        walls,
+        entry.high_water_m,
+        _in_view(walls, spot, views),
+        substream(seed, "coast/quays"),
+    )
+    if faces.corners:
+        at = np.array(faces.corners)
+        at[:, :2] = spot.world(at[:, :2])
+        at[:, 2] += earth.sea_z_m(*at[:, :2].T, radius_m)
+        faces.corners = at.tolist()
+        raised("coast_quays", faces, style, heat)
     built = add_buildings("coast_town", town, style, around, draws, views)
     far_m = _hills(chart, spot, radius_m, look, tall_m, heat)
     return [
@@ -113,6 +133,19 @@ def add_coast(
         max(corner[2] for corner in built.bound_box),
         far_m,
     ]
+
+
+def _in_view(
+    walls: Sequence[quays.Run], spot: coasts.Spot, views: Sequence[View] | None
+) -> np.ndarray:
+    """Which of `walls` stand between the sides of any view's frame, (N,)."""
+    if views is None or not walls:
+        return np.ones(len(walls), dtype=bool)
+    lines = [spot.world(run.edge_m) for run in walls]
+    # Judgement: nothing along a quay stands further off it, or higher.
+    low = np.array([(*line.min(0) - 10.0, -10.0) for line in lines])
+    high = np.array([(*line.max(0) + 10.0, 15.0) for line in lines])
+    return np.any([boxes_framed(view, low, high) for view in views], axis=0)
 
 
 def _hills(

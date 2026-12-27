@@ -4,6 +4,9 @@
 [portsmouth]
 description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"
+# Mean high water springs, 4.7 m, over the mean of the four mean high and low waters,
+# 2.8 m (https://www.eoceanic.com/sailing/harbours/438/resources).
+high_water_m = 1.9
 
 [portsmouth.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/map.npz"
@@ -16,6 +19,8 @@ sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
+# Judgement: the Baltic has next to no tide; wind and waves wet a quay this high.
+high_water_m = 0.3
 
 [sandhamn.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/map.npz"

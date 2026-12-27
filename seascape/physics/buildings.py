@@ -51,12 +51,13 @@ class Footprint(NamedTuple):
 
 
 class Part(IntEnum):
-    """What a face is of. Only a `WALL` has windows."""
+    """What a face is of. Only a `WALL` has windows, and only a `QUAY` a tide line."""
 
     WALL = 0
     TRIM = 1
     ROOF = 2
     DECK = 3
+    QUAY = 4
 
 
 class Facade(NamedTuple):
@@ -371,6 +372,8 @@ def grow(
         pier = footprint.kind == "pier"
         rgb = _pick(rng, (PLANK if pier else STONE,))
         faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
+        if pier:
+            _piles(faces, outline, foot, rgb)
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
@@ -388,6 +391,18 @@ def grow(
     many = design.kind == "block" and design.levels >= 3
     if many and rng.random() < design.manner.balconies:
         _balconies(faces, design, rng)
+
+
+def _piles(faces: Faces, outline: np.ndarray, deck_m: float, rgb: Rgb) -> None:
+    """What a pier's deck stands on: posts along its sides, down into the water."""
+    # Judgement: a post's spacing, its width, and its depth past any trough.
+    every_m, half, under_m = 4.0, np.array([0.15, 0.15]), 3.0
+    for a, b in zip(outline, np.roll(outline, -1, 0), strict=True):
+        n = max(1, round(math.dist(a, b) / every_m))
+        for at in np.linspace(a, b, n, endpoint=False):
+            corners = at + half * [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+            post = np.array(corners), deck_m
+            faces.band((post[0], deck_m - under_m), post, Part.TRIM, _shade(rgb, 0.5))
 
 
 def _levels(height_m: float) -> int:

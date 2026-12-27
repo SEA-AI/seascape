@@ -157,14 +157,14 @@ def zone_skin(
 
     clean = emission(tree, zone, heat, name)
     skin = reflecting(tree, clean, zone.emissivity, zone_name)
-    water = _water(tree, heat) if wet or wear_material is not None else None
+    wetted = water(tree, heat) if wet or wear_material is not None else None
     if wear_material is not None:
-        assert water is not None
+        assert wetted is not None
         masks = node(tree, "ShaderNodeGroup", node_tree=wear.masks(crevice))
-        skin = _worn(masks, skin, clean, zone, heat, name, steel, water)
+        skin = _worn(masks, skin, clean, zone, heat, name, steel, wetted)
     if wet:
-        assert water is not None
-        skin = _wetted(tree, skin, water)
+        assert wetted is not None
+        skin = _wetted(tree, skin, wetted)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
 
@@ -210,11 +210,12 @@ def emission(
     return node(tree, "ShaderNodeEmission", {"Color": color}).outputs["Emission"]
 
 
-def _water(tree: bpy.types.NodeTree, heat: Heat) -> bpy.types.NodeSocket:
-    water = node(
+def water(tree: bpy.types.NodeTree, heat: Heat) -> bpy.types.NodeSocket:
+    """What the bulk water has just wetted."""
+    glow = node(
         tree, "ShaderNodeEmission", {"Strength": lwir.band_radiance(heat.t_water_k)}
     )
-    return reflecting(tree, water.outputs["Emission"], thermal.SEA_EMISSIVITY, None)
+    return reflecting(tree, glow.outputs["Emission"], thermal.SEA_EMISSIVITY, None)
 
 
 def _worn(
