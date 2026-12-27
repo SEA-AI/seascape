@@ -617,8 +617,10 @@
           "anyOf": [
             {
               "enum": [
+                "bergen",
                 "portsmouth",
-                "sandhamn"
+                "sandhamn",
+                "smogen"
               ],
               "type": "string"
             },

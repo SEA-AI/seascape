@@ -1,8 +1,8 @@
-# A Scandinavian shore: wooded skerries, timber houses and jetties.
+# A Scandinavian shore: wooded skerries, a granite coast or a city under mountains.
 name = "scandinavian_shore"
 
 [coast]
-chart = "sandhamn"
+chart = { choice = ["sandhamn", "smogen", "bergen"] }
 # Judgement: across a sound to across a fjard.
 range_m = { log_uniform = [180.0, 1300.0] }
 # Judgement: the shore it faces, anywhere but the edge of a narrow camera.

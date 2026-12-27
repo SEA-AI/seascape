@@ -23,3 +23,27 @@ sha256 = "35b208f1aff6d048d4cf55cf9ecc5603ab776c5473adf860054505a91085918e"
 [sandhamn.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/terrain.npz"
 sha256 = "7616f0fd9e7247134f887de8946ff2afadee99de8bfe2cfd6d8ce790d050b15d"
+
+[smogen]
+description = "Smögen, Sweden: fishing villages on bare granite, on the west coast."
+style = "nordic"
+
+[smogen.map]
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/map.npz"
+sha256 = "8a9bd1f8ae9ecfcbaec67411e1c2a337843a0b1f723708835b1ddc3981b08383"
+
+[smogen.terrain]
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/terrain.npz"
+sha256 = "54f01a1399e56f902070c33d767d9895b1145f4db17a76237c27c37495dffb57"
+
+[bergen]
+description = "Bergen, Norway: a city between a fjord and wooded mountains."
+style = "nordic"
+
+[bergen.map]
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/map.npz"
+sha256 = "da87838d1c1e600ab1cd758c86dbbeffd6579a9f939a65c064a67de5e783ad68"
+
+[bergen.terrain]
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/terrain.npz"
+sha256 = "2a80ae095640362d0e67be4353753a4cfce66f89714ac1ae901d58d9af05516c"
