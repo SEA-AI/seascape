@@ -68,6 +68,10 @@ roof = "black"
 # the rest of her sizes, measured by those in two photographs:
 # https://commons.wikimedia.org/wiki/File:HMS_Warrior_(ship,_1860)_-_side_view.JPG and
 # https://commons.wikimedia.org/wiki/File:HMS_warriorjune20092.jpg.
+# Her ports, davits, cowls and steps are measured in
+# https://commons.wikimedia.org/wiki/File:HMS_Warrior_at_Portsmouth_Historic_Dockyard_(August_2025).jpg,
+# and her stern is drawn after
+# https://commons.wikimedia.org/wiki/File:HMS_Warrior_aft_A4.JPG.
 # They put her two taller masts 54 m over the rail, near the 180 feet over the deck of
 # Scientific American, December 1987: test_warrior_s_masts_are_as_tall_as_published.
 [portsmouth.landmarks.hms_warrior]
@@ -86,11 +90,17 @@ sprit_m = 24.0
 sprit_up_m = 21.0
 funnels = [
     { at_m = 12.8, wide_m = 2.7, up_m = 14.6 },
-    { at_m = -0.9, wide_m = 2.7, up_m = 14.6 },
+    { at_m = -0.9, wide_m = 2.7, up_m = 14.6, faded = true },
 ]
+ports = { aft_m = -48.0, fore_m = 37.5, count = 19, up_m = 5.6 }
+davits_m = [-54.0, -50.0]
+cowls_m = [-28.0, -4.5, 2.5, 9.0, 16.5]
+steps_m = -23.0
 
 [[portsmouth.landmarks.hms_warrior.ship.masts]]
 at_m = 33.5
+gaff_m = 9.0
+faded = true
 wide_m = 1.1
 top_m = 29.6
 cap_m = 35.0
@@ -104,6 +114,8 @@ yards = [
 
 [[portsmouth.landmarks.hms_warrior.ship.masts]]
 at_m = -17.8
+gaff_m = 9.0
+faded = true
 wide_m = 1.1
 top_m = 29.6
 cap_m = 35.0
@@ -117,6 +129,7 @@ yards = [
 
 [[portsmouth.landmarks.hms_warrior.ship.masts]]
 at_m = -46.0
+gaff_m = 14.0
 wide_m = 0.8
 top_m = 24.0
 cap_m = 28.0

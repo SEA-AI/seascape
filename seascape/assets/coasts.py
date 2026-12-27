@@ -16,7 +16,7 @@ from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
-from seascape.physics.ships import BOOT_M, RAIL_M, Ship
+from seascape.physics.ships import BOOT_M, LINE_M, RAIL_M, Ship
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -115,7 +115,7 @@ class MooredShip(_Standing):
     def _buildable(cls, ship: Ship) -> Ship:
         if min(ship.long_m, ship.beam_m, ship.sprit_m) <= 0.0:
             raise ValueError(f"a hull's sizes must be > 0, got {ship}")
-        if ship.rail_m <= BOOT_M + RAIL_M:
+        if ship.rail_m <= BOOT_M + LINE_M + RAIL_M:
             raise ValueError(f"a rail must top the paint under it, got {ship.rail_m}")
         if not 0.0 <= ship.rake_deg < 45.0:
             raise ValueError(f"masts lean aft by 0 to 45 deg, got {ship.rake_deg}")
@@ -138,6 +138,18 @@ class MooredShip(_Standing):
         for standing in (*ship.masts, *ship.funnels):
             if abs(standing.at_m) >= ship.long_m / 2 or standing.wide_m <= 0.0:
                 raise ValueError(f"must stand on the hull, got {standing}")
+        return ship
+
+    @field_validator("ship")
+    @classmethod
+    def _fitted(cls, ship: Ship) -> Ship:
+        along_m = [*ship.davits_m, *ship.cowls_m, ship.steps_m or 0.0]
+        if ship.ports:
+            along_m += [ship.ports.aft_m, ship.ports.fore_m]
+            if ship.ports.count < 1 or not BOOT_M < ship.ports.up_m < ship.rail_m:
+                raise ValueError(f"ports open over the red paint, got {ship.ports}")
+        if max(abs(at_m) for at_m in along_m) >= ship.long_m / 2:
+            raise ValueError(f"must stand on the hull, got {along_m}")
         return ship
 
 

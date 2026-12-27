@@ -9,13 +9,17 @@ import pytest
 
 from seascape.physics.buildings import Faces, Part, Rgb
 from seascape.physics.ships import (
+    BLACK,
     BUFF,
+    FADED,
+    GREY,
     RED,
     TARRED,
     UNDER_M,
     UNDER_TRUCK_M,
     Funnel,
     Mast,
+    Ports,
     Ship,
     Yard,
     grown,
@@ -37,9 +41,12 @@ SHIP = Ship(
             trees_m=45.0,
             truck_m=60.0,
             yards=(Yard(up_m=25.0, long_m=30.0),),
+            gaff_m=10.0,
         ),
     ),
     funnels=(Funnel(at_m=-10.0, wide_m=3.0, up_m=14.0),),
+    ports=Ports(aft_m=-30.0, fore_m=20.0, count=6, up_m=5.0),
+    davits_m=(-35.0,),
 )
 
 
@@ -146,7 +153,8 @@ def test_a_funnel_stands_where_asked() -> None:
 
 
 def test_a_bowsprit_reaches_past_the_hull() -> None:
-    tip = _reach(BUFF)[np.argmax(_reach(BUFF)[:, 1])]
+    spars = _reach(FADED)
+    tip = spars[np.argmax(spars[:, 1])]
     assert tip[1:] == pytest.approx([70.0, 18.0], abs=0.4)
 
 
@@ -161,3 +169,41 @@ def test_bow_and_stern_overhang_the_water() -> None:
     red = _reach(RED)
     under = red[np.isclose(red[:, 2], -UNDER_M)]
     assert np.ptp(under, axis=0)[1] < 0.95 * SHIP.long_m
+
+
+def test_gun_ports_open_down_both_sides() -> None:
+    frames = _reach(GREY)
+    for side in (-1.0, 1.0):
+        along_m = np.sort(frames[side * frames[:, 0] > 0.0][:, 1])
+        ports = np.split(along_m, np.flatnonzero(np.diff(along_m) > 2.0) + 1)
+        middles_m = [(port[0] + port[-1]) / 2 for port in ports]
+        np.testing.assert_allclose(middles_m, np.arange(-30.0, 21.0, 10.0), atol=0.01)
+
+
+def test_a_gaff_points_up_and_aft() -> None:
+    corners = _reach(BUFF)
+    # By hand: 0.77 and 0.64 of its 10 m from the mast 4 m under the platform.
+    peak = [0.0, 10.0 - 1.4 - 0.5 - 7.7, 24.0 + 6.4]
+    assert np.linalg.norm(corners - peak, axis=1).min() < 0.2
+
+
+def test_no_plank_covers_the_stern_s_windows() -> None:
+    """From outside, each pane is the first thing met on the way in to it."""
+    faces = grown(SHIP)
+    drawn = list(zip(_polygons(faces), faces.parts, faces.colours, strict=True))
+    walls = [f for f, part, rgb in drawn if rgb == BLACK and part is Part.IRON]
+    for pane in (face for face, part, _ in drawn if part is Part.WALL):
+        a, b, c = pane[:3]
+        out = np.cross(b - a, c - a)
+        out /= np.linalg.norm(out)
+        middle = pane.mean(0)
+        for wall in walls:
+            normal = np.cross(wall[1] - wall[0], wall[2] - wall[0])
+            if abs(normal @ out) < 1e-9:
+                continue
+            ahead_m = normal @ (wall[0] - middle) / (normal @ out)
+            if not 1e-6 < ahead_m < 1.0:
+                continue
+            met = middle + ahead_m * out
+            edges = zip(wall, np.roll(wall, -1, 0), strict=True)
+            assert min(np.cross(q - p, met - p) @ normal for p, q in edges) < 0.0
