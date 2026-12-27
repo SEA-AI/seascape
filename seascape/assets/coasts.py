@@ -51,14 +51,15 @@ class Landmark(File):
 
 
 class Coast(FrozenModel):
-    """A coast's two files, its landmarks, and what its houses, woods and shore look
-    like.
+    """A coast's two files, its landmarks, what its houses, woods and shore look like,
+    and how high over its mean sea the tide marks its quays.
     """
 
     description: str = Field(min_length=1)
     style: Style
     woods: WoodsName
     shore: Shore
+    high_water_m: float = Field(ge=0.0)
     map: File
     terrain: File
     landmarks: dict[str, Landmark] = Field(default_factory=dict)
