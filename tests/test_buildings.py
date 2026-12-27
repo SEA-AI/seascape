@@ -1181,9 +1181,9 @@ def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> N
     assert paint[:12].mean() > max(0.02, 2 * paint[20:36].mean())
 
 
-def _plain_front(part: Part, tmp_path: Path) -> np.ndarray:
-    """(H, W, 3) a worn grey wall of `part`, 40 m wide, up from the sea."""
-    faces = Faces(worn=1.0)
+def _plain_front(part: Part, tmp_path: Path, worn: float = 1.0) -> np.ndarray:
+    """(H, W, 3) a grey wall of `part`, 40 m wide, up from the sea."""
+    faces = Faces(worn=worn)
     corners = [(0, 0, 0), (40, 0, 0), (40, 0, 8), (0, 0, 8)]
     faces.add(corners, part, (0.4, 0.4, 0.4))
     return _front(faces, None, (40.0, 8.0), tmp_path, 16)[1:-1, 2:-2]
@@ -1199,6 +1199,15 @@ def test_worn_iron_rusts_and_grows_weed_where_the_sea_wets_it(tmp_path: Path) ->
     assert 0.1 < rusty[over_the_splash].mean() < 0.6
     assert weedy[:2].mean() > 0.6
     assert weedy[over_the_splash].mean() < 0.01
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.parametrize("part", [Part.IRON, Part.TRIM])
+def test_nothing_runs_down_a_wall_that_is_not_worn(part: Part, tmp_path: Path) -> None:
+    grey = _plain_front(part, tmp_path, worn=0.0)
+    # Judgement: 5 %, past the grain of 16 samples.
+    assert (grey > 0.95 * np.median(grey)).mean() > 0.99
 
 
 @pytest.mark.render

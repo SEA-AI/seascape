@@ -21,6 +21,9 @@ ENSIGN: Rgb = (0.3, 0.015, 0.025)
 NAVY: Rgb = (0.01, 0.015, 0.08)
 # Judgement: how shabby, 0 to 1: a museum paints it, but not every year.
 WORN = 0.5
+# Judgement: what wears less by its paint: gilt and spars are touched up first, and
+# rope and cloth don't rust.
+WEARS = {GILT: 0.25, BUFF: 0.25, FADED: 0.25, TARRED: 0.0, NAVY: 0.0, ENSIGN: 0.0}
 # Judgement: how far under water the hull goes on, deeper than a harbour's waves.
 UNDER_M = 1.5
 # Judgement: the red paint over the water, the white line on it, and the white rail.
@@ -168,7 +171,7 @@ class Ship(NamedTuple):
 
 def grown(ship: Ship) -> Faces:
     """`ship` about her middle, her waterline at 0 and her bow to +Y."""
-    faces = Faces(worn=WORN)
+    faces = Faces()
     _hull(faces, ship)
     _gallery(faces, ship)
     _moorings(faces, ship)
@@ -182,6 +185,7 @@ def grown(ship: Ship) -> Faces:
     for mast in ship.masts:
         _mast(faces, ship, mast)
     _stays(faces, ship)
+    faces.wear = [WEARS.get(rgb, WORN) for rgb in faces.colours]
     return faces
 
 
@@ -567,9 +571,7 @@ def _stays(faces: Faces, ship: Ship) -> None:
 def _rope(
     faces: Faces, a: np.ndarray | tuple[float, ...], b: np.ndarray, thick_m: float
 ) -> None:
-    faces.worn = 0.0
     _spar(faces, np.array(a), b, thick_m, thick_m, TARRED, ROPE_SIDES)
-    faces.worn = WORN
 
 
 def _spar(
