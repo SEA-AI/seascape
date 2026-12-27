@@ -5,6 +5,9 @@ description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"
 woods = "broadleaf"
 shore = "shingle"
+# Mean high water springs, 4.7 m, over the mean of the four mean high and low waters,
+# 2.8 m (https://www.eoceanic.com/sailing/harbours/438/resources).
+high_water_m = 1.9
 
 [portsmouth.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/map.npz"
@@ -19,6 +22,8 @@ description = "Sandhamn, Sweden: a village on wooded skerries in the outer archi
 style = "nordic"
 woods = "nordic"
 shore = "rock"
+# Judgement: the Baltic has next to no tide; wind and waves wet a quay this high.
+high_water_m = 0.3
 
 [sandhamn.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/map.npz"
@@ -33,6 +38,8 @@ description = "Smögen, Sweden: fishing villages on bare granite, on the west co
 style = "nordic"
 woods = "nordic"
 shore = "rock"
+# Judgement: as at Sandhamn.
+high_water_m = 0.3
 
 [smogen.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/map.npz"
@@ -47,6 +54,9 @@ description = "Bergen, Norway: a city between a fjord and wooded mountains."
 style = "nordic"
 woods = "nordic"
 shore = "rock"
+# Mean high water springs over mean sea level
+# (https://vannstand.kartverket.no/tideapi.php?lat=60.3975&lon=5.3205&refcode=msl&lang=en&tide_request=locationlevels).
+high_water_m = 0.6
 
 [bergen.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/map.npz"

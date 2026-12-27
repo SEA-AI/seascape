@@ -140,7 +140,7 @@ These charts are in a private Hugging Face dataset, so the first use of one need
 uv run --extra survey seascape assets survey ~/coasts/felixstowe 51.955 1.305 --style british --woods broadleaf --shore shingle
 ```
 
-It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `felixstowe` to the charts. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
+It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `felixstowe` to the charts. Set its `high_water_m`, how high over mean sea the tide marks its quays. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
 
 ## Skies
 
