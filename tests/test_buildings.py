@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from mathutils import Matrix
 
-from seascape.blender import blend, buildings, heat, rigs
+from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir
 from seascape.physics.buildings import (
     BLANK,
@@ -17,6 +17,7 @@ from seascape.physics.buildings import (
     Footprint,
     Kind,
     Part,
+    Style,
     grow,
     inset,
     within,
@@ -38,10 +39,12 @@ TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
 AWAY_M = np.array([900.0, -700.0])
 
 
-def _grown(outline: np.ndarray, kind: Kind, height_m: float, seed: int) -> Faces:
+def _grown(
+    outline: np.ndarray, kind: Kind, height_m: float, seed: int, style: Style = "nordic"
+) -> Faces:
     faces = Faces()
     footprint = Footprint(outline, FLOOR_M, FOOT_M, height_m, kind)
-    grow(faces, footprint, "nordic", np.random.default_rng(seed))
+    grow(faces, footprint, style, np.random.default_rng(seed))
     return faces
 
 
@@ -149,6 +152,15 @@ def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
     assert top_m(HOUSE / 3.0, 4.0) < FLOOR_M + 10.0
 
 
+@pytest.mark.parametrize(
+    ("style", "over_tower"), [("nordic", 2.4), ("breton", 3.0), ("portuguese", 0.5)]
+)
+def test_a_spire_rises_as_its_region_builds(style: Style, over_tower: float) -> None:
+    top_m = np.array(_grown(SHED, "church", 9.0, 0, style).corners)[:, 2].max()
+    # By hand: a tower 8 m wide stands 12 m over the walls, the spire on it.
+    assert top_m == pytest.approx(FLOOR_M + 9.0 + 12.0 + over_tower * 8.0)
+
+
 def test_a_spire_stands_only_where_the_plan_has_room_for_it() -> None:
     """A deep notch leaves the box's middle inside but not a tower about it."""
 
@@ -171,6 +183,45 @@ def test_balconies_hang_outside_from_the_first_floor_up() -> None:
         hung += trim[out > 0.9, 2].tolist()
     # By hand: 30 m in ten storeys, a slab hanging 0.2 m under the first floor's.
     assert min(hung) == pytest.approx(FLOOR_M + 3.0 - 0.2)
+
+
+def test_an_iron_balcony_hangs_before_every_window_upstairs() -> None:
+    railed = 0
+    for seed in SEEDS:
+        faces = _grown(TERRACE, "block", 12.0, seed, "portuguese")
+        rails = _of(faces, Part.RAIL)
+        if not rails:
+            continue
+        railed += 1
+        # By hand: four storeys of 3 m, so three floors with balconies.
+        feet = np.unique([rail[:, 2].min() for rail in rails])
+        assert feet == pytest.approx(FLOOR_M + 3.0 * np.arange(1, 4))
+        top = [r[:2, 0].mean() for r in rails if r[:2, 1].max() < 0.0 and r[0, 2] > 13]
+        every_m = 60.0 / len(top)
+        assert 2.4 * 0.9 < every_m < 3.6 * 1.1
+        assert sorted(top) == pytest.approx(every_m * (np.arange(len(top)) + 0.5))
+    # By hand: seven in ten, give or take two sigma of 20 draws.
+    assert 10 <= railed <= 18
+
+
+def test_a_region_without_iron_draws_nothing_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = _grown(HOUSE, "house", 6.0, 0).corners
+    monkeypatch.setattr("seascape.physics.buildings.IRON_LEVELS", 0)
+    assert _grown(HOUSE, "house", 6.0, 0).corners == before
+
+
+def test_a_breton_house_has_a_chimney_on_each_gable() -> None:
+    twins = 0
+    for seed in SEEDS:
+        faces = _grown(HOUSE, "house", 6.0, seed, "breton")
+        ridge_m = max((roof[:, 2].max() for roof in _of(faces, Part.ROOF)), default=0.0)
+        tops = [t for t in _of(faces, Part.TRIM) if t[:, 2].min() > ridge_m]
+        middles = sorted(t[:, 0].mean() for t in tops)
+        # By hand: 0.6 m in from each end of a house 12 m long.
+        twins += middles == pytest.approx([0.6, 11.4])
+    assert twins > 10
 
 
 def test_only_a_shed_has_no_windows() -> None:
@@ -232,6 +283,75 @@ def test_a_corner_mapped_twice_is_one() -> None:
     faces = _grown(triangle, "block", 9.0, 0)
     assert np.isfinite(faces.corners).all()
     assert len([w for w in _of(faces, Part.WALL) if w[0, 2] == FOOT_M]) == 3
+
+
+def _ahead(folder: Path, wide_m: float) -> np.ndarray:
+    """What stands in the first `wide_m` along X, from 3 km off -Y under an even sky of
+    1, 1 m tall and 32 pixels.
+    """
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.world = sc.world or bpy.data.worlds.new("sky")
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1.0,) * 4
+    sc.render.resolution_x, sc.render.resolution_y = round(32 * wide_m), 32
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    lens = bpy.data.cameras.new("lens")
+    lens.type, lens.ortho_scale, lens.clip_end = "ORTHO", wide_m, 5000.0
+    probe(lens, at=(wide_m / 2, -3000.0, 0.5), pitch_deg=90.0, samples=16)
+    sc.render.filepath = str(folder / "a.exr")
+    bpy.ops.render.render(write_still=True)
+    return blend.read(folder / "a.exr")[..., 0]
+
+
+def _upright(wide_m: float, tall_m: float, y_m: float) -> list[tuple[float, ...]]:
+    return [(0, y_m, 0), (wide_m, y_m, 0), (wide_m, y_m, tall_m), (0, y_m, tall_m)]
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_an_iron_rail_is_mostly_open(tmp_path: Path) -> None:
+    faces, corners = Faces(), _upright(4.0, 1.0, 0.0)
+    faces.add(corners, Part.RAIL, DARK, [(c[0], c[2]) for c in corners])
+    buildings.raised("rail", faces, "portuguese", None)
+    seen = _ahead(tmp_path, 4.0)
+    # By hand: a sky of 1 between bars 3 cm wide every 12 cm, that reflect a tenth.
+    assert seen[8:24].mean() == pytest.approx(0.75 + 0.25 * DARK[0], abs=0.03)
+    assert seen[[0, -1]].mean() < 0.3
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_haze_counts_once_between_a_rail_s_bars(tmp_path: Path) -> None:
+    """The left half of a wall stands behind a rail."""
+    faces, corners = Faces(), _upright(4.0, 1.0, -1.0)
+    faces.add(corners, Part.RAIL, DARK, [(c[0], c[2]) for c in corners])
+    faces.add(_upright(8.0, 1.0, 0.0), Part.TRIM, DARK)
+    hazy = variant(sky={"visibility_km": 5.0}).sky
+    bpy.context.scene.world = sky.add_world(hazy, "eo")
+    buildings.raised("rail", faces, "portuguese", None)
+    sky.add_haze(hazy, "eo", 5000.0)
+    seen = _ahead(tmp_path, 8.0)[8:24]
+    behind, clear = np.median(seen[:, :128]), np.median(seen[:, 128:])
+    assert clear > 0.0
+    # Judgement: 2 %, past the grain. A second count adds half the airlight again.
+    assert behind == pytest.approx(clear, rel=0.02)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+@pytest.mark.parametrize(("style", "beside"), [("british", 0.1), ("breton", 0.3)])
+def test_a_region_s_stone_frames_its_windows(
+    tmp_path: Path, style: Style, beside: float
+) -> None:
+    faces = Faces()
+    bays = [(0.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)]
+    look = Facade(width=0.5, height=0.5, seed=0.1)
+    faces.add(_upright(1.0, 1.0, 0.0), Part.WALL, DARK, bays, look)
+    buildings.raised("wall", faces, style, None)
+    seen = _ahead(tmp_path, 1.0)
+    # By hand: past the window, whose sides are a quarter of the wall off its middle,
+    # and a twentieth more is stone.
+    assert seen[10:22, 7].mean() == pytest.approx(beside, abs=0.05)
 
 
 @pytest.mark.usefixtures("empty_blend")

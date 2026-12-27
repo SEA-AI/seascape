@@ -306,15 +306,25 @@ def haze(material: bpy.types.Material) -> None:
     output = tree.get_output_node("CYCLES")
     if output is None or not output.inputs["Surface"].links:
         return
-    surface = output.inputs["Surface"].links[0].from_node
-    if getattr(surface, "node_tree", None) == group:
+    seen = _opaque(output.inputs["Surface"])
+    if getattr(seen.links[0].from_node, "node_tree", None) == group:
         return
     wrapper = node(tree, "ShaderNodeGroup", name="haze", node_tree=group)
-    tree.links.new(
-        output.inputs["Surface"].links[0].from_socket, wrapper.inputs["Shader"]
-    )
-    tree.links.new(wrapper.outputs["Shader"], output.inputs["Surface"])
+    tree.links.new(seen.links[0].from_socket, wrapper.inputs["Shader"])
+    tree.links.new(wrapper.outputs["Shader"], seen)
     material.cycles.emission_sampling = "NONE"
+
+
+def _opaque(surface: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
+    """The input that holds what a surface shows of itself. Through its holes a ray
+    meets what is behind, whose own haze counts the whole path.
+    """
+    mix = surface.links[0].from_node
+    if mix.bl_idname != "ShaderNodeMixShader" or not mix.inputs["Shader"].links:
+        return surface
+    first = mix.inputs["Shader"].links[0].from_node
+    clear = first.bl_idname == "ShaderNodeBsdfTransparent"
+    return mix.inputs["Shader_001"] if clear else surface
 
 
 def _sky_ahead(

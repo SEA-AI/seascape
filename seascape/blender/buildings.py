@@ -23,11 +23,22 @@ from seascape.blender.heat import Heat, emission, reflecting
 from seascape.blender.land_heat import ranged
 from seascape.blender.rigs import View, boxes_framed
 from seascape.physics import lwir, thermal
-from seascape.physics.buildings import Faces, Footprint, Part, Style, block, grow
+from seascape.physics.buildings import (
+    MANNERS,
+    RAIL_M,
+    Faces,
+    Footprint,
+    Part,
+    Style,
+    block,
+    grow,
+)
 
 WALLS: dict[Style, thermal.Zone] = {
     "british": thermal.BRICK,
     "nordic": thermal.TIMBER,
+    "breton": thermal.BRICK,
+    "portuguese": thermal.BRICK,
 }
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
@@ -43,6 +54,8 @@ SHADE_M = 4.0
 LEAN = 0.05
 # Judgement: the share of windows that stand open.
 OPEN_SHARE = 0.015
+# Judgement: wrought iron's bars, and their scrolls as a little more width.
+BAR_M, BAR_EVERY_M = 0.03, 0.12
 
 
 class _Window(NamedTuple):
@@ -53,6 +66,7 @@ class _Window(NamedTuple):
 
     pane: Num
     frame: Num
+    surround: Num
     blind: Num
     reveal: Num
     drip: Num
@@ -101,7 +115,7 @@ def raised(
     """`faces` as one object, in the band's materials."""
     mesh = _mesh(name, faces)
     for part in Part:
-        mesh.materials.append(_skin(part, WALLS[style], heat))
+        mesh.materials.append(_skin(part, style, heat))
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
     return made
@@ -146,19 +160,36 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     return mesh
 
 
-def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Material:
+def _skin(part: Part, style: Style, heat: Heat | None) -> bpy.types.Material:
     material = bpy.data.materials.new(f"building_{part.name.lower()}")
     tree = material.node_tree
     tree.nodes.clear()
     rgb = attribute(tree, RGB).outputs["Color"]
     window = _window(tree) if part is Part.WALL else None
+    surround = MANNERS[style].surround
+    if window and surround:
+        rgb = _mixed(tree, window.surround, rgb, surround)
     colour = _aged(tree, part, rgb, window)
     if heat is None:
         skin = _painted(tree, colour, window)
     else:
-        skin = _radiating(tree, part, wall, colour, window, heat)
+        metal = part is Part.RAIL
+        zone = thermal.ZONES["paint_hull"] if metal else WALLS[style]
+        skin = _radiating(tree, part, zone, colour, window, heat)
+    if part is Part.RAIL:
+        clear = node(tree, "ShaderNodeBsdfTransparent").outputs["BSDF"]
+        skin = mix_shader(tree, _barred(tree).socket, clear, skin)
     node(tree, "ShaderNodeOutputMaterial", {"Surface": skin})
     return material
+
+
+def _barred(tree: bpy.types.NodeTree) -> Num:
+    """1 on a rail's bars, foot and handrail, and 0 between them."""
+    bay = attribute(tree, BAYS).outputs["Vector"]
+    along, up, _ = (Num(tree, s) for s in separate(tree, bay))
+    bars = (along / BAR_EVERY_M).op("FRACT").op("LESS_THAN", BAR_M / BAR_EVERY_M)
+    ends = (up - RAIL_M / 2).op("ABSOLUTE").op("GREATER_THAN", RAIL_M / 2 - 0.04)
+    return bars.op("MAXIMUM", ends)
 
 
 def _aged(
@@ -256,6 +287,9 @@ def _window(tree: bpy.types.NodeTree) -> _Window:
     rim = (wide * 0.5 - across).op("MINIMUM", up - sill).op("MINIMUM", head - up)
     mullion = across.op("LESS_THAN", 0.013) * (1.0 - narrow)
     on_frame = rim.op("LESS_THAN", 0.028).op("MAXIMUM", mullion)
+    # Judgement: stone about 15 cm wide, on seven houses in ten.
+    round_it = rim.op("GREATER_THAN", -0.05) * (1.0 - opening) * has_any
+    round_it = round_it * upstairs * house.op("LESS_THAN", 0.7)
     drawn_down = (first - 0.5).op("MAXIMUM", 0.0) * 1.7
     blind = (head - up).op("LESS_THAN", tall * drawn_down) * upstairs
     under = sill - up
@@ -263,6 +297,7 @@ def _window(tree: bpy.types.NodeTree) -> _Window:
     return _Window(
         pane=opening * (1.0 - on_frame),
         frame=opening * on_frame,
+        surround=round_it,
         blind=blind,
         reveal=((head - up) * 7.0).op("MINIMUM", 1.0).op("MAXIMUM", 0.3),
         drip=drip * (1.0 - under * 3.0) * has_any,
