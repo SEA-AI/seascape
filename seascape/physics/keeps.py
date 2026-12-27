@@ -24,7 +24,6 @@ from seascape.physics.buildings import (
 type Rock = Literal["granite", "schist"]
 type Sheet = Literal["slate", "copper"]
 
-VERDIGRIS: Rgb = (0.12, 0.27, 0.21)
 # Judgement: linear RGB of a wall's stones, by the look of photographs, and that every
 # third is of the second kind.
 ROCKS: dict[Rock, tuple[Rgb, Rgb]] = {
@@ -33,6 +32,7 @@ ROCKS: dict[Rock, tuple[Rgb, Rgb]] = {
 }
 # Judgement: linear RGB of a roof, by the look of photographs: copper browns before it
 # turns green.
+VERDIGRIS: Rgb = (0.12, 0.27, 0.21)
 SHEETS: dict[Sheet, Rgb] = {
     "slate": (0.1, 0.095, 0.085),
     "copper": (0.095, 0.05, 0.035),
@@ -41,7 +41,7 @@ SHEETS: dict[Sheet, Rgb] = {
 SHEET_M, SHEET_TINTS = 0.7, (0.88, 1.1)
 # Judgement: how shabby, 0 to 1: bare stone, streaked by centuries of rain.
 WORN = 0.7
-# Judgement: copper chalks, and never rusts.
+# Judgement: copper chalks, but is worn too little for `IRON`'s rust to show.
 COPPER_WORN = 0.3
 # Judgement: a stone's height, its shortest and longest length, and how much darker and
 # lighter than the wall's colour one may be.
@@ -56,8 +56,9 @@ WALL_M, PARAPET_M, GAP_DEEP_M, BLOCK_M, GAP_M = 1.0, 1.6, 0.6, 1.7, 0.35
 WALK_M = 0.6
 # Judgement: how wide a step of a gable is, and how far over the roof it stands.
 STEP_M, OVER_ROOF_M = 1.1, 0.9
-# Judgement: the pale stones round a window, and the post up a wide one's middle.
-FRAME_M, POST_M, POSTED_M = 0.22, 0.16, 1.1
+# Judgement: the pale stones round a window, and the post up a wide one's middle, and
+# what share of the window's height it leaves under the arch.
+FRAME_M, POST_M, POSTED_M, OVER_POST = 0.22, 0.16, 1.1, 0.07
 # Judgement: a course of stones that stands out, its height and depth.
 LEDGE_M = 0.25, 0.12
 # Judgement: an arch's rise, round and pointed, in half widths of its window, and its
@@ -233,7 +234,9 @@ def _stones(
     low_m: float,
     high_m: float,
 ) -> None:
-    """A rubble face from `a` to `b`, (2,), each stone a tint of its own."""
+    """A rubble face from `a` to `b`, (2,), each stone a size and a tint of its
+    own, where `Part.MASONRY` would draw a fort's even blocks.
+    """
     long_m = math.dist(a, b)
     along = (b - a) / long_m
     count = max(round((high_m - low_m) / COURSE_M), 1)
@@ -286,7 +289,7 @@ def _windows(
         if wide and not keep.stepped:
             foot = middle + 3 * PROUD_M * out
             p, q = foot - POST_M / 2 * along, foot + POST_M / 2 * along
-            top_m = high_m - 0.07 * row.tall_m
+            top_m = high_m - OVER_POST * row.tall_m
             post = [(*p, low_m), (*q, low_m), (*q, top_m), (*p, top_m)]
             faces.add(post, Part.TRIM, pale)
 

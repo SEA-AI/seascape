@@ -42,6 +42,13 @@ def _solid(faces: Faces) -> BVHTree:
     ("keep", "start", "way", "at_m", "part"),
     [
         (TOWER, (0, 50, 5), (0, -1, 0), 43.0, Part.TRIM),
+        (TOWER, (7.0, 50, 21.7), (0, -1, 0), 43.0, Part.TRIM),
+        (TOWER, (8.14, 50, 21.7), (0, -1, 0), 45.52, Part.ROOF),
+        (TOWER, (0, 50, 11), (0, -1, 0), 42.88, Part.TRIM),
+        (TOWER, (0.3, 50, 11), (0, -1, 0), 42.92, Part.WALL),
+        (TOWER, (0.7, 50, 12.9), (0, -1, 0), 43.0, Part.TRIM),
+        (HALL, (0.74, 50, 12.3), (0, -1, 0), 43.0, Part.TRIM),
+        (HALL, (0.74, 50, 12.0), (0, -1, 0), 42.92, Part.WALL),
         (TOWER, (50, 0, 5), (-1, 0, 0), 40.0, Part.TRIM),
         (TOWER, (5, 5.7, 50), (0, 0, -1), 50 - WALK_M, Part.DECK),
         (TOWER, (0, 5.7, 21), (0, 1, 0), 0.3, Part.TRIM),
@@ -58,6 +65,13 @@ def _solid(faces: Faces) -> BVHTree:
     ],
     ids=[
         "front",
+        "parapet",
+        "gap in the parapet",
+        "post",
+        "pane",
+        "beside a round arch",
+        "beside a pointed arch",
+        "under a pointed arch",
         "end",
         "walk",
         "inner front",
@@ -122,6 +136,15 @@ def test_every_window_shows_from_outside(keep: Keep, panes: int) -> None:
         seen[x, y] += 1
     front, side = 5 * panes, 2 * panes
     assert seen == {(0, 1): front, (0, -1): front, (1, 0): side, (-1, 0): side}
+
+
+def test_each_rock_has_its_colours() -> None:
+    granite, schist = (
+        set(grown(TOWER._replace(rock=rock, turret=None)).colours)
+        for rock in ("granite", "schist")
+    )
+    # By hand: both have the ledge, the panes and the slates.
+    assert len(granite & schist) == 3
 
 
 def test_copper_wears_less_than_the_stone_under_it() -> None:

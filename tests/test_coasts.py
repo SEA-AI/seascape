@@ -992,15 +992,18 @@ BESIDE_THE_GABLE = Row(sill_m=23.0, wide_m=1.0, tall_m=2.0, front=0, side=2)
     [
         ({"deep_m": 4.0}, "enclose a room"),
         ({"ridge_m": 20.0}, "top its walls"),
-        ({"rows": [ROW._replace(sill_m=0.0)]}, "size and a sill"),
+        ({"rows": [ROW._replace(sill_m=0.1)]}, "size and a sill"),
         ({"rows": [ROW._replace(wide_m=0.0)]}, "size and a sill"),
         ({"rows": [ROW._replace(front=12)]}, "side by side"),
         ({"wall_m": 1.5, "rows": []}, "enclose a room"),
         ({"rows": [ROW._replace(tall_m=11.0)]}, "under the wall's top"),
         ({"rows": [ROW._replace(tall_m=0.7)]}, "taller than its arch"),
-        ({"rows": [ROW, ROW._replace(sill_m=12.9)]}, "must not overlap"),
+        ({"rows": [ROW, ROW._replace(sill_m=13.3)]}, "must not overlap"),
         ({"rows": [ROW._replace(front=0, side=7)]}, "side by side"),
         ({"stepped": True, "rows": [BESIDE_THE_GABLE]}, "under the wall's top"),
+        ({"rows": [ROW._replace(sill_m=17.3)]}, "under the wall's top"),
+        ({"ledges_m": [11.0], "rows": [ROW]}, "miss the windows"),
+        ({"ledges_m": [9.0, 9.2]}, "must not touch"),
         ({"ledges_m": [20.2]}, "run round the walls"),
         ({"turret": Turret(9.0, 2.6, 25.0, 34.0)}, "rise from the walk"),
         ({"turret": Turret(0.0, 2.6, 21.0, 34.0)}, "rise from the walk"),
@@ -1033,8 +1036,11 @@ def test_a_keep_replaces_the_building_mapped_there(
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
     town = box_corners([bpy.data.objects["coast_town"]])
     assert np.ptp(town, axis=0)[2] < 40.0
+    turret = keep.keep.turret
+    assert turret is not None
+    tip_m = turret.tip_m
     stands = box_corners([bpy.data.objects["keep"]])
-    assert np.ptp(stands, axis=0)[2] == pytest.approx(34.5, abs=0.1)
+    assert np.ptp(stands, axis=0)[2] == pytest.approx(tip_m, abs=0.1)
 
 
 @pytest.mark.parametrize(

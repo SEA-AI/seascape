@@ -201,6 +201,9 @@ class StoneKeep(_Standing):
         ledge_m, _ = keeps.LEDGE_M
         if not all(0.0 < up_m < walk_m - ledge_m for up_m in keep.ledges_m):
             raise ValueError(f"a ledge must run round the walls, got {keep.ledges_m}")
+        ups_m = sorted(keep.ledges_m)
+        if any(high_m - low_m <= ledge_m for low_m, high_m in pairwise(ups_m)):
+            raise ValueError(f"ledges must not touch, got {keep.ledges_m}")
         turret = keep.turret
         if turret and not (
             abs(turret.right_m) + turret.wide_m / 2 < keep.long_m / 2 - keeps.WALL_M
@@ -215,7 +218,7 @@ class StoneKeep(_Standing):
     def _windows_fit(cls, keep: Keep) -> Keep:
         for row in keep.rows:
             top_m = row.sill_m + row.tall_m
-            if min(row.wide_m, row.tall_m) <= 0.0 or not 0.0 < row.sill_m < top_m:
+            if min(row.wide_m, row.tall_m) <= 0.0 or row.sill_m < keeps.FRAME_M:
                 raise ValueError(f"a window needs a size and a sill, got {row}")
             for count, long_m in ((row.front, keep.long_m), (row.side, keep.deep_m)):
                 if count and long_m / count <= row.wide_m + 2 * keeps.FRAME_M:
@@ -229,6 +232,17 @@ class StoneKeep(_Standing):
                 under_m = min(under_m, keeps.side_top_m(keep, outer_m))
             if top_m + keeps.FRAME_M > under_m:
                 raise ValueError(f"windows must end under the wall's top, got {row}")
+        return keep
+
+    @field_validator("keep")
+    @classmethod
+    def _rows_apart(cls, keep: Keep) -> Keep:
+        ledge_m, _ = keeps.LEDGE_M
+        for row in keep.rows:
+            low_m = row.sill_m - keeps.FRAME_M
+            high_m = row.sill_m + row.tall_m + keeps.FRAME_M
+            if any(low_m - ledge_m < up_m < high_m for up_m in keep.ledges_m):
+                raise ValueError(f"a ledge must miss the windows, got {row}")
         for one, other in combinations(keep.rows, 2):
             low, high = sorted((one, other))
             shared = (low.front and high.front) or (low.side and high.side)
