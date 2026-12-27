@@ -84,9 +84,10 @@ CONTAINERS: tuple[Rgb, ...] = (
 class Make(NamedTuple):
     """A kind of car, along it from its nose: where its windows start and end at their
     foot and at the roof, and how high its body is at nose and tail. A `blind` one has
-    a windscreen only.
+    a windscreen only. `share` of all cars are of it.
     """
 
+    share: float
     long_m: float
     wide_m: float
     tall_m: float
@@ -97,12 +98,11 @@ class Make(NamedTuple):
 
 # Judgement: a hatchback, a saloon, a tall estate and a van, and how common each is.
 MAKES = (
-    Make(4.0, 1.75, 1.47, (0.74, 0.96), ((0.95, 3.88), (1.75, 3.4))),
-    Make(4.5, 1.8, 1.43, (0.72, 0.98), ((1.2, 4.05), (2.05, 3.25))),
-    Make(4.4, 1.84, 1.68, (0.86, 1.08), ((1.1, 4.3), (1.8, 3.95))),
-    Make(4.5, 1.85, 2.05, (0.92, 1.1), ((0.45, 4.42), (1.2, 4.38)), blind=True),
+    Make(0.4, 4.0, 1.75, 1.47, (0.74, 0.96), ((0.95, 3.88), (1.75, 3.4))),
+    Make(0.2, 4.5, 1.8, 1.43, (0.72, 0.98), ((1.2, 4.05), (2.05, 3.25))),
+    Make(0.28, 4.4, 1.84, 1.68, (0.86, 1.08), ((1.1, 4.3), (1.8, 3.95))),
+    Make(0.12, 4.5, 1.85, 2.05, (0.92, 1.1), ((0.45, 4.42), (1.2, 4.38)), blind=True),
 )
-SHARES = (0.4, 0.2, 0.28, 0.12)
 
 
 class Run(NamedTuple):
@@ -516,9 +516,10 @@ def _cars(
 
 def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     """Parked nose or tail to the water: a body that rises to the tail, windows that
-    lean in under a roof, and dark wheels.
+    lean in under a roof, and dark wheels. A car is washed, however shabby its quay.
     """
-    make = MAKES[int(rng.choice(len(MAKES), p=SHARES))]
+    shares = [make.share for make in MAKES]
+    make = MAKES[int(rng.choice(len(MAKES), p=shares))]
     rgb = CARS[int(rng.integers(len(CARS)))]
     half = 0.5 * make.wide_m
     lot = row.plan(at, 5.0 + rng.uniform(0.0, 0.5), make.wide_m, make.long_m)
@@ -548,7 +549,7 @@ def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     under = ring((0.15, make.long_m - 0.15), half - 0.1, (0.0, 0.0))
     low_m, high_m = make.windows_m
     # Level, as a sloped foot would twist the panes:
-    # test_every_quay_face_is_flat_and_has_a_size.
+    # test_every_face_of_a_car_is_flat_clean_and_looks_outward.
     foot_m = float(np.interp(low_m[0], whole, make.belt_m))
     sill = ring(low_m, half - 0.09, (foot_m, foot_m))
     roof = ring(high_m, half - 0.24, (make.tall_m, make.tall_m))

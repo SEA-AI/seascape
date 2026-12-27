@@ -185,16 +185,21 @@ def _bodies(faces: Faces) -> list[np.ndarray]:
     return [cap for cap in caps if cv2.contourArea(cap) > 5.0]
 
 
-def test_every_face_of_a_car_looks_outward() -> None:
+def test_every_face_of_a_car_is_flat_clean_and_looks_outward() -> None:
     row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
     for seed in range(20):
-        faces = Faces()
+        faces = Faces(worn=0.7)
         quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        assert faces.worn == 0.7
+        assert not any(faces.wear)
         corners = _corners(faces)
         middle = np.concatenate(corners).mean(axis=0)
         for face in corners:
             normal = np.cross(face[1] - face[0], face[2] - face[0])
+            normal /= np.linalg.norm(normal)
             assert normal @ (face.mean(axis=0) - middle) > 0.0
+            # Judgement: 1 cm, far under what a camera on the water resolves.
+            assert np.abs((face - face[0]) @ normal).max() < 0.01
 
 
 def test_nothing_stands_through_a_neighbour() -> None:
