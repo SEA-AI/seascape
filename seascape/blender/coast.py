@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from functools import partial
+from typing import NamedTuple
 
 import bpy
 import numpy as np
@@ -36,8 +37,16 @@ from seascape.blender.rigs import View, boxes_framed
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
-from seascape.physics import coasts, earth, quays, terrain, thermal, trees
-from seascape.physics.buildings import Faces, Part
+from seascape.physics import (
+    coasts,
+    earth,
+    lighthouses,
+    quays,
+    terrain,
+    thermal,
+    trees,
+)
+from seascape.physics.buildings import Faces, Part, Style
 
 # The importer brings a glTF's front, +Z, in as -Y: test_a_landmark_faces_as_mapped.
 T_LANDMARK_GLTF = Matrix.Rotation(math.pi, 4, "Z")
@@ -87,7 +96,10 @@ def add_coast(
     described = library.library()[coast.chart]
     # Before the coast's own materials, which would rename a landmark's:
     # test_landmarks_radiate_as_their_zones.
-    landmarks = {which: _landmark(coast.chart, which) for which in described.landmarks}
+    landmarks = {
+        which: _landmark(coast.chart, which, mark, described.style, heat)
+        for which, mark in described.landmarks.items()
+    }
     shore = described.shore
     look = painted(shore) if heat is None else radiating(tall_m, heat, shore)
     land = coasts.ground(chart, substream(seed, "coast/ground"), shore)
@@ -122,9 +134,13 @@ def add_coast(
     ]
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
     draws = substream(seed, "coast/buildings")
+    stands = [
+        (mark.east_m, mark.north_m, float(np.hypot(*landmarks[which].base_m.T).max()))
+        for which, mark in described.landmarks.items()
+    ]
     town = [
         coasts.founded(structure, land, spot, radius_m, draws)
-        for structure in chart.structures
+        for structure in coasts.cleared(chart, stands)
         if not structure.quay
     ]
     around = heat and sheltered(heat)
@@ -181,56 +197,81 @@ def add_coast(
         max(corner[2] for made in (built, afloat) for corner in made.bound_box),
         float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
         *(
-            _stand(described.landmarks[which], parts, land, spot, radius_m, heat)
-            for which, parts in landmarks.items()
+            _stand(described.landmarks[which], built, land, spot, radius_m)
+            for which, built in landmarks.items()
         ),
     ]
 
 
-def _landmark(chart: str, which: str) -> list[bpy.types.Object]:
-    """The parts of the landmark `which`, its foot at the origin and its front to +Y,
-    each material prefixed with its name.
+class _Built(NamedTuple):
+    """A landmark's parts and, as built at the origin, the corners it stands on, (N, 2),
+    and its height.
     """
-    objects = load_mesh(library.landmark(chart, which))
+
+    parts: list[bpy.types.Object]
+    base_m: np.ndarray
+    high_m: float
+
+
+def _landmark(
+    chart: str, which: str, mark: library.Landmark, style: Style, heat: Heat | None
+) -> _Built:
+    """The landmark `which` in the band's materials, its foot at the origin and its
+    front to +Y.
+    """
+    if isinstance(mark, library.Lighthouse):
+        faces = lighthouses.grown(mark.tower)
+        parts = [raised(which, faces, style, heat, thermal.BRICK)]
+    else:
+        parts = _loaded(chart, which, mark, heat)
+    corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
+    base_m = corners_m[corners_m[:, 2] < corners_m[:, 2].min() + FOOT_M, :2]
+    return _Built(parts, base_m, float(corners_m[:, 2].max()))
+
+
+def _loaded(
+    chart: str, which: str, mark: library.Modelled, heat: Heat | None
+) -> list[bpy.types.Object]:
+    """The parts of a landmark's mesh, each material prefixed with its name in EO."""
+    objects = load_mesh(library.landmark(chart, which, mark))
     parts = [obj for obj in objects if obj.parent is None]
+    meshes = mesh_objects(parts)
     found = {
         skin.name if skin else "(none)"
-        for mesh in mesh_objects(parts)
+        for mesh in meshes
         for skin in (list(mesh.data.materials) or [None])
     }
-    zoned = library.library()[chart].landmarks[which].zones
-    if found != set(zoned):
-        raise ValueError(f"{which}: materials {sorted(found)}, zones {sorted(zoned)}")
+    if found != set(mark.zones):
+        raise ValueError(
+            f"{which}: materials {sorted(found)}, zones {sorted(mark.zones)}"
+        )
     prefix_names(which, parts)
     for part in parts:
         part.matrix_world = T_LANDMARK_GLTF @ part.matrix_world
     bpy.context.view_layer.update()
+    if heat is not None:
+        for slot in (s for mesh in meshes for s in mesh.material_slots):
+            zone = mark.zones[slot.name.partition("/")[2]]
+            slot.material = zone_skin(zone, heat, wet=False)
     return parts
 
 
 def _stand(
     mark: library.Landmark,
-    parts: list[bpy.types.Object],
+    built: _Built,
     land: coasts.Ground,
     spot: coasts.Spot,
     radius_m: float,
-    heat: Heat | None,
 ) -> float:
-    """Stand a landmark's `parts` on its ground; return how high it reaches."""
-    meshes = mesh_objects(parts)
-    corners_m = triangles(meshes).reshape(-1, 3)
-    low_m, high_m = corners_m[:, 2].min(), corners_m[:, 2].max()
-    base_m = corners_m[corners_m[:, 2] < low_m + FOOT_M, :2]
+    """Stand a landmark on its ground; return how high it reaches."""
     facing_rad = math.radians(mark.facing_deg)
     at_m = (mark.east_m, mark.north_m)
-    T_world_landmark = coasts.stood(at_m, facing_rad, base_m, land, spot, radius_m)
-    for part in parts:
+    T_world_landmark = coasts.stood(
+        at_m, facing_rad, built.base_m, land, spot, radius_m
+    )
+    for part in built.parts:
         part.matrix_world = Matrix(T_world_landmark) @ part.matrix_world
-    if heat is not None:
-        for slot in (s for mesh in meshes for s in mesh.material_slots):
-            zone = mark.zones[slot.name.partition("/")[2]]
-            slot.material = zone_skin(zone, heat, wet=False)
-    return T_world_landmark[2, 3] + high_m
+    return T_world_landmark[2, 3] + built.high_m
 
 
 def _pave(faces: Faces, walls: Sequence[quays.Run]) -> None:

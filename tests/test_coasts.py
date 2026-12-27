@@ -25,6 +25,7 @@ from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, quays, thermal, trees
 from seascape.physics.buildings import Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.lighthouses import Stage, Tower
 from tests.scenarios import target, variant
 
 HALF_M = 1000.0
@@ -747,7 +748,7 @@ def test_an_unknown_coast_is_refused() -> None:
 
 
 @pytest.fixture
-def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark:
+def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Modelled:
     """A 40 m shaft with a glass door in its front, inland on every coast."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     shapes = {
@@ -764,7 +765,8 @@ def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark
     bpy.ops.export_scene.gltf(filepath=str(path))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     monkeypatch.setattr("seascape.assets.CACHE", tmp_path / "cache")
-    mark = library.Landmark(
+    mark = library.Modelled(
+        kind="model",
         url=path.as_uri(),
         sha256=digest(path),
         description="An obelisk.",
@@ -779,7 +781,7 @@ def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark
     return mark
 
 
-def test_a_landmark_faces_as_mapped(obelisk: library.Landmark) -> None:
+def test_a_landmark_faces_as_mapped(obelisk: library.Modelled) -> None:
     scenario, bearing_deg = _ashore(), 90.0
     there = SHORE.model_copy(update={"bearing_deg": bearing_deg})
     coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
@@ -802,6 +804,91 @@ def test_a_coast_tells_how_high_its_landmark_stands() -> None:
     corners = box_corners([bpy.data.objects["obelisk/shaft"]])
     assert max(corner.z for corner in corners) == pytest.approx(summits_m[-1], abs=0.01)
     assert summits_m[-1] > 40.0
+
+
+BEAM = library.Lighthouse(
+    kind="lighthouse",
+    description="A light.",
+    east_m=-200.0,
+    north_m=300.0,
+    facing_deg=0.0,
+    tower=Tower(
+        sides=24,
+        stages=(Stage(to_m=20.0, foot_m=6.0, head_m=5.0, paint="white"),),
+        lantern_m=3.0,
+        glass_m=22.0,
+        height_m=24.0,
+        roof="black",
+    ),
+)
+
+
+def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
+    pier = Structure(_square(0.0, 0.0, 4.0, 4.0), "pier", None)
+    house = Structure(_square(0.0, 0.0), "house", None)
+    beside = Structure(_square(60.0, 0.0), "house", None)
+    chart = _chart([pier, house, beside])
+    assert coasts.cleared(chart, [(0.0, 0.0, 10.0)]) == [pier, beside]
+
+
+def test_a_lighthouse_replaces_the_building_mapped_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mapped = Structure(_square(-201.0, 301.0, 4.0, 4.0), "tower", 60.0)
+    beside = Structure(_square(-180.0, 300.0), "house", None)
+    _mapped(monkeypatch, _chart([mapped, beside]), {"light": BEAM})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    town = box_corners([bpy.data.objects["coast_town"]])
+    assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
+
+
+def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mapped(monkeypatch, _chart(), {"light": BEAM})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    around = surroundings(_ashore())
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
+    hottest = {
+        skin.name: max(
+            np.max(node.image.pixels[:])
+            for node in skin.node_tree.nodes
+            if node.bl_idname == "ShaderNodeTexImage"
+        )
+        for skin in bpy.data.objects["light"].data.materials
+    }
+    assert hottest["building_iron"] != pytest.approx(hottest["building_trim"])
+
+
+STAGE = {"to_m": 9.0, "foot_m": 4.0, "head_m": 4.0, "paint": "red"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"stages": [STAGE, STAGE]}, "top what is under"),
+        ({"glass_m": 8.0}, "top what is under"),
+        ({"stages": []}, "needs a stage"),
+        ({"lantern_m": 4.5}, "must fit on its last stage"),
+        ({"stages": [STAGE | {"foot_m": -4.0}]}, "widths must be > 0"),
+        ({"stages": [STAGE | {"gallery_m": 3.0}]}, "gallery must stand out"),
+    ],
+)
+def test_a_lighthouse_that_cannot_stand_is_refused(
+    changed: dict[str, Any], said: str
+) -> None:
+    tower = {
+        "sides": 4,
+        "stages": [STAGE],
+        "lantern_m": 2.0,
+        "glass_m": 11.0,
+        "height_m": 12.0,
+        "roof": "red",
+    }
+    body = BEAM.model_dump() | {"tower": tower | changed}
+    with pytest.raises(ValueError, match=said):
+        library.Lighthouse.model_validate(body)
 
 
 def _slope(low_m: float, high_m: float) -> coasts.Ground:
@@ -834,7 +921,7 @@ def _skins(*landmarks: str) -> dict[str, str]:
 
 
 def test_landmarks_radiate_as_their_zones(
-    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Modelled
 ) -> None:
     """Two of them, whose materials share names, one with the coast's stones."""
     zones = {"stone": "paint_hull", "glass": "glass"}
@@ -852,7 +939,7 @@ def test_landmarks_radiate_as_their_zones(
 
 
 def test_a_landmark_with_an_unzoned_material_is_named(
-    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Modelled
 ) -> None:
     half = obelisk.model_copy(update={"zones": {"stone": "paint_superstructure"}})
     _mapped(monkeypatch, _chart(), {"obelisk": half})

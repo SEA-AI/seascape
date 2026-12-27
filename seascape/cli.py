@@ -811,9 +811,7 @@ def show(name: str) -> None:
             "terrain": coast.terrain.url,
             "terrain credit": coasts.TERRAIN_CREDIT,
             **{
-                f"landmark {which}": (
-                    f"{mark.description} {mark.attribution}, {mark.licence}"
-                )
+                f"landmark {which}": mark.credit
                 for which, mark in coast.landmarks.items()
             },
             "cached": _cached(coast.cached(name)),
