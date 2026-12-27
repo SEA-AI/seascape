@@ -12,12 +12,14 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    STUCCO,
     Facade,
     Faces,
     Footprint,
     Kind,
     Part,
     Style,
+    beside,
     grow,
     inset,
     within,
@@ -34,6 +36,9 @@ COURT = np.array(
     [[0, 0], [24, 0], [24, 14], [15, 14], [15, 9], [9, 9], [9, 14], [0, 14]], float
 )
 L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
+ROUND = 8.0 * np.array(
+    [(math.cos(a), math.sin(a)) for a in np.linspace(0.0, math.tau, 24, endpoint=False)]
+)
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
 AWAY_M = np.array([900.0, -700.0])
@@ -234,49 +239,114 @@ def test_a_breton_house_has_a_chimney_on_each_gable() -> None:
     assert twins > 10
 
 
-def test_an_english_house_has_bay_windows_on_its_long_sides_only() -> None:
-    bayed = 0
+def _bays(
+    rings: tuple[np.ndarray, ...] = (), kind: Kind = "house", height_m: float = 9.0
+) -> list[list[np.ndarray]]:
+    """The stucco panes of the bay windows on `NARROW`, 9 m by 5.5 m, for each seed."""
+    found = []
     for seed in SEEDS:
-        walls = _of(_grown(HOUSE, "house", 9.0, seed, "british"), Part.WALL)
-        # Judgement: a bay stands out further than a loft window's 4 cm, but less than
-        # a metre.
-        out_m = [
-            np.max([-w[:, :2], w[:, :2] - HOUSE.max(0)], axis=(0, 1)) for w in walls
-        ]
-        assert max(x for x, _ in out_m) < 0.1
-        bays = [w for w, (_, y) in zip(walls, out_m, strict=True) if y > 0.1]
-        bayed += bool(bays)
-        for bay in bays:
-            assert bay[:, 2].min() == FOOT_M
-            assert FLOOR_M + 5.0 < bay[:, 2].max() < FLOOR_M + 9.1
+        faces = Faces()
+        footprint = Footprint(NARROW, FLOOR_M, FOOT_M, height_m, kind)
+        grow(faces, footprint, "british", np.random.default_rng(seed), rings)
+        looks = zip(_of(faces, Part.WALL), _coloured(faces, Part.WALL), strict=True)
+        found.append([w for w, rgb in looks if rgb == STUCCO])
+    return found
+
+
+def _coloured(faces: Faces, part: Part) -> list[tuple[float, ...]]:
+    pairs = zip(faces.colours, faces.parts, strict=True)
+    return [tuple(rgb) for rgb, of in pairs if of is part]
+
+
+def test_an_english_house_has_canted_bays_along_its_long_sides() -> None:
+    bayed = [panes for panes in _bays() if panes]
     # By hand: five in ten, give or take two sigma of 20 draws.
-    assert 5 <= bayed <= 15
+    assert 5 <= len(bayed) <= 15
+    for panes in bayed:
+        for left, front, right in zip(*[iter(panes)] * 3, strict=True):
+            out = [np.ptp(pane[:, 1]) for pane in (left, front, right)]
+            assert out == pytest.approx([0.8, 0.0, 0.8])
+            assert np.ptp(left[:, 0]) > 0.1
+            for pane in (left, front, right):
+                assert pane[:, 2].min() == FOOT_M
+                assert FLOOR_M + 5.0 < pane[:, 2].max() < FLOOR_M + 9.0
+
+
+def test_a_terraced_house_has_its_bays_on_the_street() -> None:
+    """Not on the long sides, that its neighbours share."""
+    rings = tuple(np.add(NARROW, [0.0, y_m]) for y_m in (-5.5, 5.5))
+    panes = [pane for house in _bays(rings) for pane in house]
+    assert panes
+    for pane in panes:
+        assert pane[:, 0].min() < 0.0 or pane[:, 0].max() > 9.0
+        assert pane[:, 1].min() > 0.0
+        assert pane[:, 1].max() < 5.5
+
+
+def test_a_tower_block_has_no_bay_windows() -> None:
+    assert not any(_bays(kind="block", height_m=20.0))
+
+
+def test_houses_that_touch_are_beside_each_other_but_on_no_pier() -> None:
+    rows = [NARROW, np.add(NARROW, [0.0, 5.5]), np.add(NARROW, [0.0, 40.0]), NARROW]
+    kinds: tuple[Kind, ...] = ("house", "house", "house", "pier")
+    town = [
+        Footprint(ring, FLOOR_M, FOOT_M, 6.0, kind)
+        for ring, kind in zip(rows, kinds, strict=True)
+    ]
+    asked = np.array([True, True, True, False])
+    assert [near.tolist() for near in beside(town, asked)] == [[1], [0], [], []]
 
 
 @pytest.mark.parametrize("style", ["nordic", "norwegian"])
 def test_a_wooden_house_has_white_boards_at_its_corners(style: Style) -> None:
     for seed in SEEDS:
         faces = _grown(HOUSE, "house", 6.0, seed, style)
-        tall = [t for t in _of(faces, Part.TRIM) if t[:, 2].min() == FOOT_M]
+        trims = zip(_of(faces, Part.TRIM), _coloured(faces, Part.TRIM), strict=True)
+        tall = [(t, rgb) for t, rgb in trims if t[:, 2].min() == FOOT_M]
         # By hand: two on each of four corners, with none over 20 cm wide.
         assert len(tall) == 8
-        for board in tall:
+        for board, rgb in tall:
+            assert min(rgb) > 0.6
             assert np.ptp(board[:, :2], axis=0).max() < 0.2
             assert _to_corner_m(board) < 0.1
+            outside = np.maximum(-board[:, :2], board[:, :2] - HOUSE.max(0))
+            assert (outside.max(axis=1) > 0.03).all()
 
 
-@pytest.mark.parametrize(("style", "steep"), [("nordic", True), ("british", False)])
-def test_a_small_shed_in_the_north_is_a_steep_boathouse(
-    style: Style, steep: bool
+@pytest.mark.parametrize(
+    ("outline", "kind", "height_m"),
+    [
+        pytest.param(HOUSE, "block", 30.0, id="tall"),
+        pytest.param(ROUND, "house", 6.0, id="round"),
+    ],
+)
+def test_no_boards_cover_a_tall_or_a_round_house(
+    outline: np.ndarray, kind: Kind, height_m: float
 ) -> None:
-    rises = []
-    for seed in SEEDS:
-        roofs = _of(_grown(HOUSE / 2, "shed", 4.0, seed, style), Part.ROOF)
-        for roof in roofs:
-            across = np.ptp(roof[:, 1])
-            rises.append(np.ptp(roof[:, 2]) / across)
+    trims = _of(_grown(outline, kind, height_m, 0), Part.TRIM)
+    assert not [t for t in trims if t[:, 2].min() == FOOT_M]
+
+
+@pytest.mark.parametrize(
+    ("style", "outline", "steep"),
+    [
+        pytest.param("nordic", HOUSE / 2, True, id="boathouse"),
+        pytest.param("nordic", SHED, False, id="hall"),
+        pytest.param("british", HOUSE / 2, False, id="english"),
+    ],
+)
+def test_a_small_shed_in_the_north_is_a_steep_painted_boathouse(
+    style: Style, outline: np.ndarray, steep: bool
+) -> None:
+    grown = [_grown(outline, "shed", 4.0, seed, style) for seed in SEEDS]
+    roofs = [roof for faces in grown for roof in _of(faces, Part.ROOF)]
+    rises = [np.ptp(roof[:, 2]) / np.ptp(roof[:, 1]) for roof in roofs]
     # By hand: tan of the pitch, from 31 degrees up on a house and to 20 on a hall.
     assert (min(rises) > 0.55) if steep else (max(rises) < 0.4)
+    # By hand: Falun red is over four times as red as green, cladding under three.
+    red = [r / g > 4.0 for f in grown for r, g, _ in _coloured(f, Part.WALL)]
+    assert any(red) is steep
 
 
 def test_only_a_shed_has_no_windows() -> None:
@@ -394,9 +464,11 @@ def test_haze_counts_once_between_a_rail_s_bars(tmp_path: Path) -> None:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-@pytest.mark.parametrize(("style", "beside"), [("british", 0.1), ("breton", 0.3)])
-def test_a_region_s_stone_frames_its_windows(
-    tmp_path: Path, style: Style, beside: float
+@pytest.mark.parametrize(
+    ("style", "framed"), [("british", 0.1), ("breton", 0.3), ("nordic", 0.66)]
+)
+def test_a_region_frames_its_windows(
+    tmp_path: Path, style: Style, framed: float
 ) -> None:
     faces = Faces()
     bays = [(0.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)]
@@ -406,7 +478,7 @@ def test_a_region_s_stone_frames_its_windows(
     seen = _ahead(tmp_path, 1.0)
     # By hand: past the window, whose sides are a quarter of the wall off its middle,
     # and a twentieth more is stone.
-    assert seen[10:22, 7].mean() == pytest.approx(beside, abs=0.05)
+    assert seen[10:22, 7].mean() == pytest.approx(framed, abs=0.05)
 
 
 @pytest.mark.usefixtures("empty_blend")

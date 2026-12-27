@@ -42,6 +42,8 @@ IRON_LEVELS = 6
 # Judgement: the most storeys of a front with bay windows, how far those stand out, and
 # how far apart they are in bays.
 BAY_LEVELS, BAY_OUT_M, BAY_EVERY = 4, 0.8, 2
+# Judgement: the most storeys of a wooden house.
+WOODEN_LEVELS = 4
 # Judgement: a corner board's width, and how far it stands off its wall.
 BOARD_M, BOARD_OUT_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
@@ -162,7 +164,7 @@ class Manner(NamedTuple):
 
     `pitched` to `dormers` are chances, and so is `iron`: of a shallow balcony with an
     iron rail at every tall window, in place of deep ones. A church's `spire` rises
-    `spire_rise` times its tower's side. `surround` is the stone round the windows of
+    `spire_rise` times its tower's side. `surround` is the frame round the windows of
     most houses, and `boards` cover a wooden one's corners. With `gable_chimneys` a
     house has one on each gable, of its walls' colour. `bays` is the chance of canted
     bay windows up a front, in `STUCCO`. `sheds` are the walls of its small ones, wooden
@@ -370,6 +372,10 @@ class _Design:
     boathouse: bool
 
     @property
+    def hall(self) -> bool:
+        return self.kind == "shed" and not self.boathouse
+
+    @property
     def storey_m(self) -> float:
         return (self.top_m - self.floor_m) / self.levels
 
@@ -458,6 +464,27 @@ def keeps_to(outline: np.ndarray, plan: np.ndarray) -> bool:
     return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
 
 
+def beside(footprints: Sequence[Footprint], asked: np.ndarray) -> list[np.ndarray]:
+    """The indices of the other houses each could touch, by the boxes about them, and
+    none for one that is not `asked` for, (N,).
+    """
+    if not footprints:
+        return []
+    low = np.array([f.outline_m.min(0) for f in footprints]) - BAY_OUT_M
+    high = np.array([f.outline_m.max(0) for f in footprints]) + BAY_OUT_M
+    houses = np.array([f.kind != "pier" for f in footprints])
+    order = np.argsort(low[:, 0])
+    west = low[order, 0]
+    first = np.searchsorted(west, low[:, 0] - np.ptp([low, high], axis=0)[:, 0].max())
+    last = np.searchsorted(west, high[:, 0], side="right")
+    near = []
+    for i, (start, stop) in enumerate(zip(first, last * asked, strict=True)):
+        k = order[start:stop]
+        meets = (low[k] <= high[i]).all(1) & (high[k] >= low[i]).all(1)
+        near.append(np.sort(k[meets & houses[k] & (k != i)]))
+    return near
+
+
 def shade(rgb: Rgb, by: float) -> Rgb:
     """`rgb`, `by` times as bright."""
     r, g, b = (min(channel * by, 0.8) for channel in rgb)
@@ -478,9 +505,15 @@ def block(faces: Faces, footprint: Footprint) -> None:
 
 
 def grow(
-    faces: Faces, footprint: Footprint, style: Style, rng: np.random.Generator
+    faces: Faces,
+    footprint: Footprint,
+    style: Style,
+    rng: np.random.Generator,
+    beside: Sequence[np.ndarray] = (),
 ) -> None:
-    """Adds a building to `faces`, whole, and as shabby as it happens to be."""
+    """Adds a building to `faces`, whole, and as shabby as it happens to be. `beside`
+    are the outlines (N, 2) it may touch.
+    """
     # Judgement: no building by the sea looks new.
     faces.worn = rng.spawn(1)[0].uniform(0.2, 1.0)
     outline = tidied(np.asarray(footprint.outline_m, dtype=float))
@@ -511,20 +544,25 @@ def grow(
         if roof == "flat" or not _mansard(faces, design, rng):
             _flat(faces, design, rng)
     if design.kind in ("house", "block") or design.boathouse:
-        _hang(faces, design, rng)
+        _hang(faces, design, rng, beside)
 
 
-def _hang(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+def _hang(
+    faces: Faces,
+    design: _Design,
+    rng: np.random.Generator,
+    beside: Sequence[np.ndarray],
+) -> None:
     """What its region puts on a house's walls: boards, bays and balconies."""
     manner = design.manner
-    if manner.boards:
+    if manner.boards and design.levels <= WOODEN_LEVELS:
         _boards(faces, design, manner.boards)
     if design.boathouse:
         return
     lived_in = 2 <= design.levels <= BAY_LEVELS and not design.facade.shops
     fronted = manner.bays > 0.0 and lived_in
     if fronted and rng.random() < manner.bays:
-        _bay_windows(faces, design)
+        _bay_windows(faces, design, beside)
         return
     if design.iron:
         _iron_balconies(faces, design, rng)
@@ -607,9 +645,8 @@ def _design(
 def _roof(design: _Design, rng: np.random.Generator) -> Roof:
     """What its region builds, where the outline can carry it."""
     manner, box = design.manner, design.box
-    hall = design.kind == "shed" and not design.boathouse
     # Judgement: halls are low and wide, and most have a slight gable.
-    chance = 0.75 if hall else manner.pitched
+    chance = 0.75 if design.hall else manner.pitched
     if design.levels > PITCHED_LEVELS:
         chance = 0.0
     hipped = design.kind != "shed" and rng.random() < manner.hipped
@@ -667,8 +704,7 @@ def _pitched(
     box, manner, top_m = design.box, design.manner, design.top_m
     shed = design.kind == "shed"
     half = box.short_m / 2
-    hall = shed and not design.boathouse
-    pitch = rng.uniform(0.15, 0.35) if hall else rng.uniform(*manner.pitch_rad)
+    pitch = rng.uniform(0.15, 0.35) if design.hall else rng.uniform(*manner.pitch_rad)
     slope = min(math.tan(pitch), rng.uniform(*RISE_M) / half)
     out = min(EAVES_M, 0.06 * box.short_m)
     ridge_m, eaves_m = top_m + half * slope, top_m - out * slope
@@ -875,46 +911,80 @@ def _clutter(
 
 
 def _boards(faces: Faces, design: _Design, rgb: Rgb) -> None:
-    """Boards up both sides of every corner of a wooden house."""
-    for a, b in zip(design.outline, np.roll(design.outline, -1, 0), strict=True):
-        long_m = math.dist(a, b)
-        if long_m <= WINDOWED_M:
-            continue
-        along = (b - a) / long_m
-        off = np.array([along[1], -along[0]]) * BOARD_OUT_M
-        for start, stop in ((a, a + along * BOARD_M), (b - along * BOARD_M, b)):
-            low, high = design.foot_m, design.top_m
+    """Boards up both sides of every sharp corner of a wooden house, to its eaves."""
+    low_m, high_m = design.foot_m, design.top_m - EAVES_DEEP_M
+    edges = np.roll(design.outline, -1, 0) - design.outline
+    long_m = np.hypot(*edges.T)
+    along = edges / long_m[:, None]
+    before, wide = np.roll(along, 1, 0), long_m > WINDOWED_M
+    # Judgement: from 30 degrees, a turn that is no part of a round wall.
+    sharp = np.abs(before[:, 0] * along[:, 1] - before[:, 1] * along[:, 0]) > 0.5
+    held = sharp & wide & np.roll(wide, 1)
+    for at, back, ahead in zip(
+        design.outline[held], before[held], along[held], strict=True
+    ):
+        for start, stop, way in (
+            (at - back * BOARD_M, at, back),
+            (at, at + ahead * BOARD_M, ahead),
+        ):
+            off = np.array([way[1], -way[0]]) * BOARD_OUT_M
             p, q = start + off, stop + off
-            faces.add([(*p, low), (*q, low), (*q, high), (*p, high)], Part.TRIM, rgb)
+            corners = [(*p, low_m), (*q, low_m), (*q, high_m), (*p, high_m)]
+            faces.add(corners, Part.TRIM, rgb)
 
 
-def _bay_windows(faces: Faces, design: _Design) -> None:
-    """Canted bays up the long sides, from the ground up, as on Southsea's terraces."""
-    levels = min(design.levels, 3)
+def _bay_windows(faces: Faces, design: _Design, beside: Sequence[np.ndarray]) -> None:
+    """Canted bays from the ground up, as on Southsea's terraces: along a house's long
+    sides, or across its short ones where a long side touches the next house.
+    """
+    box, outline = design.box, design.outline
+    sides = list(zip(outline, np.roll(outline, -1, 0), strict=True))
+    for way, side_m in ((box.along, box.long_m), (box.across, box.short_m)):
+        # Judgement: a side, not a wing's end.
+        fronts = [
+            (a, b)
+            for a, b in sides
+            if math.dist(a, b) >= 0.8 * side_m
+            and abs((b - a) @ way) > 0.9 * math.dist(a, b)
+        ]
+        plans = [p for a, b in fronts for p in _bay_plans(a, b, design.bay_m)]
+        rings = [*beside, outline]
+        free = [p for p in plans if not any(within(r, p[1:3]).any() for r in rings)]
+        # Judgement: a front is open for more than half its length.
+        if len(free) > len(plans) / 2:
+            for k, plan in enumerate(free, 1):
+                _bay_window(faces, design, plan, 64.0 * k)
+            return
+
+
+def _bay_plans(a: np.ndarray, b: np.ndarray, bay_m: float) -> list[np.ndarray]:
+    """Where bays stand out of the wall from `a` to `b`, each (4, 2)."""
+    long_m = math.dist(a, b)
+    n = max(1, round(long_m / bay_m))
+    along = (b - a) / long_m
+    out = np.array([along[1], -along[0]]) * BAY_OUT_M
+    half = 0.42 * long_m / n * along
+    face = 0.55 * half
+    middles = [a + along * (k + 0.5) * long_m / n for k in range(0, n, BAY_EVERY)]
+    return [
+        np.array([at - half, at - face + out, at + face + out, at + half])
+        for at in middles
+    ]
+
+
+def _bay_window(faces: Faces, design: _Design, plan: np.ndarray, first: float) -> None:
+    """One, its windows drawn from the bay `first` on."""
+    low_m = design.foot_m
     # Judgement: under the deepest eaves.
-    top_m = min(design.floor_m + levels * design.storey_m, design.top_m - 0.7)
+    top_m = min(design.floor_m + 3 * design.storey_m, design.top_m - 0.7)
+    low, high = ((z_m - design.floor_m) / design.storey_m for z_m in (low_m, top_m))
     pane = Facade(width=0.78, height=0.62, seed=design.facade.seed)
-    for a, b in zip(design.outline, np.roll(design.outline, -1, 0), strict=True):
-        long_m = math.dist(a, b)
-        n = max(1, round(long_m / design.bay_m))
-        # Judgement: a front as long as a house is deep, not its side.
-        if long_m < 0.8 * design.box.long_m or n < 2:
-            continue
-        along = (b - a) / long_m
-        out = np.array([along[1], -along[0]]) * BAY_OUT_M
-        half = 0.42 * long_m / n * along
-        for k in range(0, n, BAY_EVERY):
-            at = a + along * (k + 0.5) * long_m / n
-            face = 0.55 * half
-            plan = np.array([at - half, at - face + out, at + face + out, at + half])
-            for i, (p, q) in enumerate(pairwise(plan)):
-                low_m = design.foot_m
-                v = (low_m - design.floor_m) / design.storey_m
-                corners = [(*p, low_m), (*q, low_m), (*q, top_m), (*p, top_m)]
-                u = 64.0 * (k + 1) + 2 * i
-                bays = [(u, v), (u + 1, v), (u + 1, levels), (u, levels)]
-                faces.add(corners, Part.WALL, STUCCO, bays, pane)
-            faces.add([(*p, top_m) for p in plan], Part.DECK, LEAD)
+    for i, (p, q) in enumerate(pairwise(plan)):
+        u = first + 2 * i
+        corners = [(*p, low_m), (*q, low_m), (*q, top_m), (*p, top_m)]
+        bays = [(u, low), (u + 1, low), (u + 1, high), (u, high)]
+        faces.add(corners, Part.WALL, STUCCO, bays, pane)
+    faces.add([(*p, top_m) for p in plan], Part.DECK, LEAD)
 
 
 def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
