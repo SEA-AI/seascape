@@ -813,6 +813,8 @@ def show(name: str) -> None:
             **{
                 f"landmark {which}": (
                     f"{mark.description} {mark.attribution}, {mark.licence}"
+                    if isinstance(mark, coasts.Model)
+                    else mark.description
                 )
                 for which, mark in coast.landmarks.items()
             },

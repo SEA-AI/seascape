@@ -3,15 +3,18 @@
 import tomllib
 from functools import cache
 from importlib import resources
+from itertools import pairwise
 from pathlib import Path
+from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.lighthouses import Tower
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -31,23 +34,51 @@ TERRAIN_CREDIT = (
 )
 
 
-class Landmark(File):
-    """One building a place is known by, modelled whole: metres, its foot at the origin
-    and its front to the glTF's +Z.
+class _Standing(FrozenModel):
+    """Where a building a place is known by stands.
 
     Attributes:
         east_m: From the chart's middle, as `north_m`.
         facing_deg: Where its front looks, clockwise from the chart's north.
-        zones: What each of its materials is in LWIR.
     """
 
     description: str = Field(min_length=1)
     east_m: float
     north_m: float
     facing_deg: float = Field(ge=0.0, lt=360.0)
+
+
+class Model(_Standing, File):
+    """A landmark modelled whole: metres, its foot at the origin and its front to the
+    glTF's +Z.
+
+    Attributes:
+        zones: What each of its materials is in LWIR.
+    """
+
+    kind: Literal["model"]
     licence: str = Field(min_length=1)
     attribution: str = Field(min_length=1)
     zones: dict[str, ZoneName] = Field(min_length=1)
+
+
+class Lighthouse(_Standing):
+    """A landmark grown from a few sizes."""
+
+    kind: Literal["lighthouse"]
+    tower: Tower
+
+    @field_validator("tower")
+    @classmethod
+    def _rising(cls, tower: Tower) -> Tower:
+        tops_m = [0.0, *(stage.to_m for stage in tower.stages)]
+        tops_m += [tower.glass_m, tower.height_m]
+        if any(high <= low for low, high in pairwise(tops_m)):
+            raise ValueError(f"each stage tops the one under it, got {tops_m}")
+        return tower
+
+
+type Landmark = Annotated[Model | Lighthouse, Field(discriminator="kind")]
 
 
 class Coast(FrozenModel):
@@ -69,7 +100,11 @@ class Coast(FrozenModel):
         files = [
             ("map", self.map),
             ("terrain", self.terrain),
-            *self.landmarks.items(),
+            *(
+                (which, mark)
+                for which, mark in self.landmarks.items()
+                if isinstance(mark, Model)
+            ),
         ]
         return all(
             cache_path(f"{name}_{part}", file.url).exists() for part, file in files
@@ -88,9 +123,8 @@ def _arrays(path: Path) -> dict[str, np.ndarray]:
         return dict(archive)
 
 
-def landmark(name: str, which: str) -> Path:
+def landmark(name: str, which: str, file: Model) -> Path:
     """The mesh of the landmark `which` on the coast `name`, downloaded once."""
-    file = library()[name].landmarks[which]
     return download(f"{name}_{which}", file.url, file.sha256)
 
 

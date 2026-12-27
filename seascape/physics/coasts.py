@@ -340,6 +340,22 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
     return boats
 
 
+def cleared(
+    chart: Chart, stands: Sequence[tuple[float, float, float]]
+) -> list[Structure]:
+    """The chart's structures without what the map has where a landmark stands: a radius
+    about its (east, north), all in metres.
+    """
+    return [
+        structure
+        for structure in chart.structures
+        if not any(
+            np.hypot(*(boxed(structure.outline_m).middle - (east_m, north_m))) < reach_m
+            for east_m, north_m, reach_m in stands
+        )
+    ]
+
+
 def founded(
     structure: Structure,
     land: Ground,

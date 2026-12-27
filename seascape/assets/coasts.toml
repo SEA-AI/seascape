@@ -18,6 +18,7 @@ url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfaf
 sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 
 [portsmouth.landmarks.spinnaker_tower]
+kind = "model"
 description = "The Spinnaker Tower, 170 m tall: two shafts, two bows like a sail."
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/6747b9225b0832d05e9a7b68be12f299d8c6991d/portsmouth/spinnaker_tower.glb"
 sha256 = "fcbcde8bc5cbfc47adbc963f75da6615f0a1f209c64a64749a97d6a816910798"
@@ -34,6 +35,31 @@ painted_steel = "paint_superstructure"
 painted_concrete = "paint_superstructure"
 glass = "glass"
 lift_shaft = "paint_superstructure"
+
+# Built in 1828 and 10 m tall (https://www.ibiblio.org/lighthouse/engs.htm), on a stone
+# corbel. Judgement: the rest of its sizes, measured by that height in a photograph:
+# https://commons.wikimedia.org/wiki/File:Southsea_Castle,_Southsea.JPG.
+[portsmouth.landmarks.southsea_castle_light]
+kind = "lighthouse"
+description = "The lighthouse on Southsea Castle's wall, banded black and white."
+east_m = 1340.0
+north_m = -1633.0
+facing_deg = 180.0
+
+[portsmouth.landmarks.southsea_castle_light.tower]
+sides = 24
+stages = [
+    { to_m = 2.3, foot_m = 1.7, head_m = 2.2, paint = "stone" },
+    { to_m = 4.6, foot_m = 2.2, head_m = 2.2, paint = "black" },
+    { to_m = 6.2, foot_m = 2.2, head_m = 2.2, paint = "white" },
+    { to_m = 7.9, foot_m = 2.2, head_m = 2.2, paint = "black" },
+    { to_m = 9.4, foot_m = 2.2, head_m = 2.2, paint = "white", gallery_m = 3.0 },
+    { to_m = 10.2, foot_m = 2.1, head_m = 2.1, paint = "white" },
+]
+lantern_m = 2.0
+glass_m = 11.0
+height_m = 12.3
+roof = "black"
 
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
@@ -66,6 +92,29 @@ sha256 = "8a9bd1f8ae9ecfcbaec67411e1c2a337843a0b1f723708835b1ddc3981b08383"
 [smogen.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/terrain.npz"
 sha256 = "54f01a1399e56f902070c33d767d9895b1145f4db17a76237c27c37495dffb57"
+
+# 20 m tall: a white stone tower of 1842 under a red iron stage of 1868, its lantern
+# black (https://www.ibiblio.org/lighthouse/swbohun.htm). Judgement: the rest of its
+# sizes, measured by that height in a photograph:
+# https://commons.wikimedia.org/wiki/File:Hållö_fyr_1.jpg.
+[smogen.landmarks.hallo]
+kind = "lighthouse"
+description = "Hållö lighthouse, on a bare island south of Smögen."
+east_m = -363.4
+north_m = -1959.7
+facing_deg = 180.0
+
+[smogen.landmarks.hallo.tower]
+sides = 24
+stages = [
+    { to_m = 9.9, foot_m = 7.3, head_m = 7.3, paint = "white" },
+    { to_m = 10.2, foot_m = 7.6, head_m = 7.6, paint = "red" },
+    { to_m = 15.1, foot_m = 5.5, head_m = 4.3, paint = "red", gallery_m = 6.1 },
+]
+lantern_m = 3.2
+glass_m = 17.8
+height_m = 20.0
+roof = "black"
 
 [bergen]
 description = "Bergen, Norway: a city between a fjord and wooded mountains."
@@ -118,3 +167,62 @@ sha256 = "34da31ddcc3a6f06e0aa5d51b8770734f7ec178a8c205aaac076dac644d1d600"
 [cascais.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/38572d351dd6222676c7ca107102476cac59ea45/cascais/terrain.npz"
 sha256 = "a6e88b4bd9fef97df53d99757154b96f6f62ef23a4cb8de055e14f26efe7c4e5"
+
+# 20 m tall and square: white tile with blue bands under a red lantern
+# (https://en.wikipedia.org/wiki/Santa_Marta_Lighthouse); its place, turn and width from
+# https://www.openstreetmap.org/way/556173402. Judgement: the rest of its sizes, measured
+# by that height in a photograph:
+# https://commons.wikimedia.org/wiki/File:2016-10-21_Cascais_6197_(30922660366).jpg.
+[cascais.landmarks.santa_marta]
+kind = "lighthouse"
+description = "Santa Marta lighthouse, white and blue beside the marina."
+east_m = -519.8
+north_m = -178.3
+facing_deg = 159.3
+
+[cascais.landmarks.santa_marta.tower]
+sides = 4
+cornerstones = true
+stages = [
+    { to_m = 6.4, foot_m = 5.1, head_m = 4.8, paint = "white" },
+    { to_m = 8.6, foot_m = 4.8, head_m = 4.7, paint = "blue" },
+    { to_m = 10.7, foot_m = 4.7, head_m = 4.6, paint = "white" },
+    { to_m = 12.8, foot_m = 4.6, head_m = 4.5, paint = "blue" },
+    { to_m = 15.0, foot_m = 4.5, head_m = 4.5, paint = "white", gallery_m = 5.7 },
+    { to_m = 17.3, foot_m = 4.1, head_m = 4.1, paint = "white", gallery_m = 4.4 },
+    { to_m = 18.4, foot_m = 1.8, head_m = 1.8, paint = "red" },
+]
+lantern_m = 1.6
+glass_m = 19.1
+height_m = 20.0
+roof = "red"
+
+# 28 m tall and eight-sided: white tile between bare stone, its lantern's roof red
+# (https://www.ibiblio.org/lighthouse/ptc.htm); its place, turn and width from
+# https://www.openstreetmap.org/way/556080730. Judgement: the rest of its sizes, measured
+# by those in a photograph:
+# https://commons.wikimedia.org/wiki/File:Farol_da_Guia_-_Cascais_-_Portugal_(370581995).jpg.
+[cascais.landmarks.guia]
+kind = "lighthouse"
+description = "Guia lighthouse, eight-sided on the cliff road west of the town."
+east_m = -2732.6
+north_m = 400.0
+facing_deg = 182.7
+
+[cascais.landmarks.guia.tower]
+sides = 8
+cornerstones = true
+stages = [
+    { to_m = 3.4, foot_m = 10.8, head_m = 10.3, paint = "stone" },
+    { to_m = 9.0, foot_m = 10.2, head_m = 9.3, paint = "white" },
+    { to_m = 9.6, foot_m = 9.8, head_m = 9.8, paint = "stone" },
+    { to_m = 15.6, foot_m = 9.2, head_m = 8.4, paint = "white" },
+    { to_m = 16.2, foot_m = 8.9, head_m = 8.9, paint = "stone" },
+    { to_m = 22.4, foot_m = 8.2, head_m = 7.6, paint = "white" },
+    { to_m = 23.2, foot_m = 7.8, head_m = 9.4, paint = "stone" },
+    { to_m = 24.8, foot_m = 9.4, head_m = 9.4, paint = "stone" },
+]
+lantern_m = 2.4
+glass_m = 26.4
+height_m = 28.0
+roof = "red"
