@@ -516,7 +516,7 @@ def _cars(
 
 def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     """Parked nose or tail to the water: a body that rises to the tail, windows that
-    lean in under a roof, and dark wheels. A car is washed, however shabby its quay.
+    lean in under a roof, and dark wheels.
     """
     shares = [make.share for make in MAKES]
     make = MAKES[int(rng.choice(len(MAKES), p=shares))]
@@ -541,7 +541,8 @@ def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
             ]
         )
 
-    aged, faces.worn = faces.worn, 0.0
+    # Judgement: a car is washed now and then, however shabby its quay.
+    aged, faces.worn = faces.worn, rng.spawn(1)[0].uniform(0.1, 0.6)
     whole = (0.0, make.long_m)
     foot = ring(whole, half, (0.28, 0.28))
     waist = ring(whole, half, (make.belt_m[0] - 0.16, make.belt_m[1] - 0.16))
@@ -549,7 +550,7 @@ def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     under = ring((0.15, make.long_m - 0.15), half - 0.1, (0.0, 0.0))
     low_m, high_m = make.windows_m
     # Level, as a sloped foot would twist the panes:
-    # test_every_face_of_a_car_is_flat_clean_and_looks_outward.
+    # test_every_face_of_a_car_is_flat_and_looks_outward.
     foot_m = float(np.interp(low_m[0], whole, make.belt_m))
     sill = ring(low_m, half - 0.09, (foot_m, foot_m))
     roof = ring(high_m, half - 0.24, (make.tall_m, make.tall_m))
