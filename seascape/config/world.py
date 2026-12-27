@@ -220,8 +220,9 @@ class Sky(Model):
         default=1000.0,
         ge=0.0,
         le=3000.0,
-        description="The photo's cloud base, which sets its clouds' temperature in IR. "
-        "Unset, its cloud genus's; cirrus and EO ignore it.",
+        description="The photo's cloud base, which sets its clouds' temperature in IR "
+        "and where their shadows fall in EO. Unset, its cloud genus's; cirrus ignores "
+        "it.",
     )
 
     hdri: (
@@ -332,6 +333,15 @@ class Sky(Model):
         if self.hdri is None:
             raise ValueError("a Sky Texture has no photo")
         return skies.library()[self.hdri]
+
+    @property
+    def casts_cloud_shadows(self) -> bool:
+        """Whether the photo's clouds shade the scene from its sun: cirrus lets most of
+        it through.
+        """
+        if self.hdri is None or self.photo.sun_elevation_deg is None:
+            return False
+        return self.photo.cloud_genus not in ("clear", "cirrus")
 
     @property
     def photo_turn_rad(self) -> float:
