@@ -186,6 +186,15 @@ def _daily_u_w_m2k(k_w_mk: float, rho_kg_m3: float, c_p_j_kgk: float) -> float:
 # Granite at 300 K, and soil (Incropera & DeWitt, Table A.3).
 _U_ROCK_W_M2K = _daily_u_w_m2k(2.79, 2630.0, 775.0)
 _U_SOIL_W_M2K = _daily_u_w_m2k(0.52, 2050.0, 1840.0)
+# Conductivity: https://www.engineeringtoolbox.com/thermal-conductivity-d_429.html.
+# Density, dry gravel:
+# https://www.engineeringtoolbox.com/dirt-mud-densities-d_1727.html.
+# Heat capacity: https://www.engineeringtoolbox.com/specific-heat-capacity-d_391.html,
+# quartz sand.
+_U_SHINGLE_W_M2K = _daily_u_w_m2k(0.7, 1680.0, 830.0)
+# Dense concrete, from the same tables; density, 140 to 150 lb/ft3:
+# https://www.engineeringtoolbox.com/density-materials-d_1652.html.
+_U_PAVING_W_M2K = _daily_u_w_m2k(1.4, 2320.0, 880.0)
 
 
 def sheltered_wind_m_s(wind_m_s: float) -> float:
@@ -299,6 +308,13 @@ ZONES: dict[ZoneName, Zone] = {
 # Bare shore. Gravel: 0.95 at 8-14 um (Raytek, emissivity table for non-metals).
 # Judgement: absorptance, grey rock.
 ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
+
+# A beach of flint pebbles. Judgement: absorptance 0.6, less than granite under lichen.
+SHINGLE = Zone(ROCK.emissivity, (0.45, 0.8), 0.6, "ground", _U_SHINGLE_W_M2K)
+# Streets and quays. Emissivity, rough concrete, and asphalt within 0.01 of it:
+# https://www.engineeringtoolbox.com/emissivity-coefficients-d_447.html. Judgement:
+# absorptance 0.75, worn grey concrete to asphalt.
+PAVING = Zone(0.94, (0.55, 0.9), 0.75, "ground", _U_PAVING_W_M2K)
 
 # Walls. Conductivity, density and heat capacity: brick, and pine
 # (https://www.electronics-cooling.com/2008/02/thermal-properties-of-building-materials/).

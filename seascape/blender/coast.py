@@ -11,6 +11,7 @@ from seascape.assets import coasts as library
 from seascape.blender.buildings import add_buildings
 from seascape.blender.heat import Heat, emission, reflecting, sheltered
 from seascape.blender.land import (
+    BEACH,
     FOREST,
     YARD,
     Island,
@@ -72,17 +73,18 @@ def add_coast(
             " every hull afloat: take a shorter range_m or bring the objects nearer"
         )
     tall_m = coast.tree_height_m
-    look = painted() if heat is None else radiating(tall_m, heat)
-    land = coasts.ground(chart, substream(seed, "coast/ground"))
+    described = library.library()[coast.chart]
+    shore = described.shore
+    look = painted(shore) if heat is None else radiating(tall_m, heat, shore)
+    land = coasts.ground(chart, substream(seed, "coast/ground"), shore)
     obj, hill = ground(
         "coast",
         (land.x_m, land.x_m, land.up_m),
         spot,
         radius_m,
-        {FOREST: land.wooded, YARD: land.built},
+        {FOREST: land.wooded, YARD: land.built, BEACH: land.beach},
         look.ground,
     )
-    described = library.library()[coast.chart]
     woods = trees.WOODS[described.woods]
     grown = grown_woods(woods, substream(seed, "coast/trees"))
     forest_m2 = land.wooded.sum() * hill.cell_m**2
@@ -114,9 +116,11 @@ def add_coast(
         (far.x_m, far.x_m, far.up_m),
         spot,
         radius_m,
-        {FOREST: far.wooded, YARD: far.up_m < 0.0},
+        {FOREST: far.wooded, BEACH: far.up_m < 0.0},
         look.ground,
     )
+    paving = _far("far_town", terrain.PAVING_RGB, thermal.PAVING, around)
+    _skin(hills[0], far.built, paving)
     _skin(hills[0], far.fields, _far("far_fields", terrain.FIELD_RGB, soil, heat))
     _skin(hills[0], far.wooded, _far("far_canopy", woods.canopy_rgb, canopy, heat))
     places = np.where(far.wooded, 1.0, trees.FIELD_TREES)[far.up_m > 0.0].sum()
@@ -159,7 +163,7 @@ def _far(
     zone: thermal.Zone,
     heat: Heat | None,
 ) -> bpy.types.Material:
-    """Leaves or grass too far to tell apart, between two linear RGBA `ends`."""
+    """Ground too far to tell its parts, between two linear RGBA `ends`."""
     if heat is None:
         return material(name, partial(lit, surface=partial(matte, ends=ends)))
     return material(

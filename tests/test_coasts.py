@@ -12,9 +12,9 @@ import pytest
 from mathutils import Matrix
 
 from seascape.assets import coasts as library
-from seascape.blender import coast, scene, vessels
+from seascape.blender import coast, land, scene, vessels
 from seascape.blender.buildings import add_buildings
-from seascape.blender.heat import Heat
+from seascape.blender.heat import Heat, surroundings
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, thermal, trees
@@ -201,6 +201,17 @@ def test_the_ground_is_the_satellite_s_inland_and_the_sea_s_at_the_shore() -> No
     assert ground.up_m[:, y_m > 100.0] == pytest.approx(30.0)
     assert (ground.up_m[:, y_m < -4.0] < 0.0).all()
     assert (ground.up_m[:, y_m > 4.0] > 0.0).all()
+
+
+def test_a_beach_lies_along_the_shore_but_not_before_a_town() -> None:
+    ground = coasts.ground(_chart(), substream(0, "ground"), "shingle")
+    x_m = ground.x_m
+    west, east = x_m < -100.0, x_m > 100.0
+    shore, inland = np.abs(x_m) < 8.0, x_m > 2 * coasts.BEACH_M
+    assert ground.beach[np.ix_(west, shore)].min() > 0.5
+    assert not ground.beach[np.ix_(west, inland)].any()
+    assert not ground.wooded[ground.beach > 0.5].any()
+    assert not ground.beach[np.ix_(east, x_m > 0.0)].any()
 
 
 def test_woods_and_streets_grow_where_the_cover_has_them() -> None:
@@ -416,7 +427,7 @@ def test_the_hills_wear_their_cover(monkeypatch: pytest.MonkeyPatch) -> None:
         coasts.TREES: "far_canopy",
         coasts.GRASS: "far_fields",
         coasts.CROPS: "far_fields",
-        coasts.BUILT: "ground",
+        coasts.BUILT: "far_town",
     }
     dry = chart.far.cover != coasts.WATER
     bands = np.repeat(list(worn), len(dry) // 4)[:, None]
@@ -433,6 +444,39 @@ def test_the_hills_wear_their_cover(monkeypatch: pytest.MonkeyPatch) -> None:
         face = min(ground.polygons, key=lambda f: math.dist(f.center.xy, at))
         seen[cover] = ground.materials[face.material_index].name
     assert seen == worn
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+@pytest.mark.parametrize("band", ["eo", "ir"])
+def test_a_coast_wears_its_own_shore(band: str) -> None:
+    around = surroundings(_ashore()) if band == "ir" else None
+    built = {}
+    for name in ("portsmouth", "sandhamn"):
+        there = SHORE.model_copy(update={"chart": name})
+        coast.add_coast(_ashore(), there, RADIUS_M, around, hulls=[], views=None)
+        nodes = bpy.data.objects["coast"].active_material.node_tree.nodes
+        built[name] = {n.attribute_name for n in nodes if n.type == "ATTRIBUTE"}
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    assert built["portsmouth"] - built["sandhamn"] == {land.BEACH, land.YARD}
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_nothing_grows_on_a_shingle_beach(monkeypatch: pytest.MonkeyPatch) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    nearest_m = {}
+    for name in ("portsmouth", "sandhamn"):
+        there = SHORE.model_copy(update={"chart": name})
+        coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
+        feet = [m.translation.xy for _, m in _planted("(?:trees|bushes)_coast")]
+        x_m, y_m = _chart_point(spot, np.array(feet)).T
+        nearest_m[name] = y_m[x_m < -100.0].min()
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    assert nearest_m["portsmouth"] > coasts.BEACH_M - coasts.CELL_M
+    assert nearest_m["sandhamn"] < coasts.CELL_M
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")

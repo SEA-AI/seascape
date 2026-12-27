@@ -25,6 +25,8 @@ FIELDS = (GRASS, CROPS)
 SHORE_SLOPE, SEABED_SLOPE, SHORE_M = 0.28, 0.35, 2.2
 INLAND_M, TOWN_INLAND_M = 45.0, 20.0
 QUAY_M = 2.6
+# Judgement: how wide a beach lies before the grass.
+BEACH_M = 22.0
 # Judgement: the relief no satellite sees, its spread and its longest.
 RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
 # Judgement: a town is where this share of the ground this many cells about is built on.
@@ -117,6 +119,8 @@ class Ground(NamedTuple):
     """(N, N), over the sea."""
     wooded: np.ndarray
     built: np.ndarray
+    beach: np.ndarray
+    """The share of each point that is beach, a half where the grass starts."""
 
     def at(self, p_chart: np.ndarray) -> np.ndarray:
         """Its height at each of `p_chart` (M, 2)."""
@@ -133,6 +137,7 @@ class Hills(NamedTuple):
     """(N, N), over the sea; the seabed at sea and inside the square."""
     wooded: np.ndarray
     fields: np.ndarray
+    built: np.ndarray
 
 
 class Spot(NamedTuple):
@@ -176,8 +181,10 @@ def _drawn(
     return plots
 
 
-def ground(chart: Chart, rng: np.random.Generator) -> Ground:
-    """The satellite's ground, met at the mapped shore by a beach or a quay."""
+def ground(
+    chart: Chart, rng: np.random.Generator, shore: terrain.Shore = "rock"
+) -> Ground:
+    """The satellite's ground, met at the mapped shore by `shore` or a quay."""
     half_m = chart.half_m
     n = round(2 * half_m / CELL_M) + 1
     x_m = np.linspace(-half_m, half_m, n)
@@ -189,19 +196,22 @@ def ground(chart: Chart, rng: np.random.Generator) -> Ground:
     streets = (cover == BUILT).astype(np.float32)
     town = cv2.blur(streets, (TOWN_CELLS, TOWN_CELLS)) > TOWN
     rough_m = 1.0 + RELIEF_M * terrain.fractal((n, n), CELL_M, RELIEF_REACH_M, rng)
-    beach = np.clip(inland * SHORE_SLOPE, 0.0, SHORE_M)
-    beach += np.clip(inland / INLAND_M, 0.0, 1.0) * rough_m
+    shore_m = np.clip(inland * SHORE_SLOPE, 0.0, SHORE_M)
+    shore_m += np.clip(inland / INLAND_M, 0.0, 1.0) * rough_m
     quay = np.clip(inland, 0.0, 1.0) * QUAY_M
     reach_m = np.where(town, TOWN_INLAND_M, INLAND_M)
     seen_m *= np.clip(inland / reach_m, 0.0, 1.0)
-    dry = np.maximum(seen_m, np.where(town, quay, beach))
+    dry = np.maximum(seen_m, np.where(town, quay, shore_m))
     seabed = np.maximum(inland * SEABED_SLOPE, -terrain.SEABED_M)
     up_m = np.where(inland > 0.0, dry, seabed)
     plots = _drawn(chart.structures, n, -half_m, CELL_M)
     built = cv2.dilate(plots, np.ones((3, 3), np.uint8)) > 0
-    wooded = (cover == TREES) & (up_m > terrain.SPRAY_M) & ~built
+    beach = np.zeros_like(up_m)
+    if shore == "shingle":
+        beach = np.clip(1.0 - inland / (2 * BEACH_M), 0.0, 1.0) * ~town
+    wooded = (cover == TREES) & (up_m > terrain.SPRAY_M) & ~built & (beach < 1 / 2)
     built |= town & (cover != TREES) & (cover != GRASS)
-    return Ground(x_m, up_m, wooded, built)
+    return Ground(x_m, up_m, wooded, built, beach)
 
 
 def hills(chart: Chart) -> Hills:
@@ -213,9 +223,8 @@ def hills(chart: Chart) -> Hills:
     # test_no_water_parts_the_square_from_the_land_around_it.
     dry = ~far.sea & (from_middle_m > chart.half_m - far.cell_m)
     up_m = np.where(dry, np.maximum(far.ground_m, SHORE_M), -terrain.SEABED_M)
-    return Hills(
-        x_m, up_m, dry & (far.cover == TREES), dry & np.isin(far.cover, FIELDS)
-    )
+    covers = (TREES, FIELDS, BUILT)
+    return Hills(x_m, up_m, *(dry & np.isin(far.cover, cover) for cover in covers))
 
 
 def _walls_m(structure: Structure) -> tuple[float, float]:

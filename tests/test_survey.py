@@ -327,12 +327,16 @@ def test_a_surveyed_coast_loads(
     monkeypatch.setattr(survey, "ask", lambda *_: [SHORE, *items])
     monkeypatch.setattr(survey, "terrain", lambda *_: relief)
     entry = tomllib.loads(
-        survey.survey(tmp_path / "smogen", LAT_DEG, LON_DEG, "nordic", "broadleaf")
+        survey.survey(
+            tmp_path / "smogen", LAT_DEG, LON_DEG, "nordic", "broadleaf", "shingle"
+        )
     )
     library = {name: coasts.Coast(**body) for name, body in entry.items()}
     monkeypatch.setattr(coasts, "library", lambda: library)
     monkeypatch.setattr("seascape.assets.CACHE", tmp_path / "cache")
 
+    coast = library["smogen"]
+    assert (coast.woods, coast.shore) == ("broadleaf", "shingle")
     chart = coasts.load("smogen")
     assert _at(chart.land, -10.0, 0.0)
     assert [s.kind for s in chart.structures] == ["block"] * len(items)
