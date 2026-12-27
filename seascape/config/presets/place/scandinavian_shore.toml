@@ -11,27 +11,16 @@ bearing_deg = { uniform = [-7.0, 7.0] }
 tree_height_m = 14.0
 boulders = 0.5
 
+[sky]
+# Judgement: a photographed sky looks natural; the computed one puts the sun where no photo has it.
+weights = [9, 1]
+
 [[sky.choice]]
-sun_elevation_deg = { uniform = [2.0, 60.0] }
-sun_bearing_deg = { uniform = [0.0, 360.0] }
-# Judgement: haze to a clear day, off the land.
-visibility_km = { log_uniform = [8.0, 60.0] }
-haze_type = "rural"
+preset = "coastal_photo"
 atmosphere = { choice = ["north_sea", "north_sea_winter", "north_sea_summer", "subarctic_winter"] }
 
 [[sky.choice]]
-hdri = { choice = [
-    "kloofendal_38d_partly_cloudy",
-    "kloofendal_48d_partly_cloudy",
-    "kloofendal_overcast",
-    "kloppenheim_06",
-    "table_mountain_1",
-    "wasteland_clouds",
-] }
-sun_bearing_deg = { uniform = [0.0, 360.0] }
-# Judgement: haze to a clear day, off the land.
-visibility_km = { log_uniform = [8.0, 60.0] }
-haze_type = "rural"
+preset = "coastal_clear"
 atmosphere = { choice = ["north_sea", "north_sea_winter", "north_sea_summer", "subarctic_winter"] }
 
 [sea]

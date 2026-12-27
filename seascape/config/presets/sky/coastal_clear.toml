@@ -1,0 +1,6 @@
+# A cloudless sky over a coast, computed, with the sun anywhere above the horizon.
+sun_elevation_deg = { uniform = [2.0, 60.0] }
+sun_bearing_deg = { uniform = [0.0, 360.0] }
+# Judgement: haze to a clear day, off the land.
+visibility_km = { log_uniform = [8.0, 60.0] }
+haze_type = "rural"
