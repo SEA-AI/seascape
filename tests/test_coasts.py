@@ -13,7 +13,7 @@ from mathutils import Matrix
 
 from seascape.assets import coasts as library
 from seascape.blender import coast, land, scene, vessels
-from seascape.blender.buildings import add_buildings
+from seascape.blender.buildings import BAYS, add_buildings
 from seascape.blender.heat import Heat, surroundings
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
@@ -406,15 +406,32 @@ def test_a_quay_no_camera_sees_is_built_plain() -> None:
     faces = []
     for cull in (False, True):
         scene.build(_ashore(), "eo", cull=cull)
-        faces.append(len(bpy.data.objects["coast_quays"].data.polygons))
-    assert faces[1] < faces[0]
+        polygons = bpy.data.objects["coast_quays"].data.polygons
+        faces.append([p.material_index for p in polygons].count(Part.TRIM))
+    assert 0 < faces[1] < faces[0]
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+def test_the_tide_marks_a_quay_as_high_as_its_coast_has_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corners = _placed(monkeypatch)["coast_quays"]
+    mesh = bpy.data.objects["coast_quays"].data
+    walls = [p.vertices for p in mesh.polygons if p.material_index == Part.QUAY]
+    up_m = corners[np.concatenate(walls), 2]
+    marks = np.array([mark.vector for mark in mesh.attributes[BAYS].data])
+    over_m = marks[np.concatenate(walls), 1]
+    high_water_m = library.library()[SHORE.chart].high_water_m
+    assert high_water_m > 0.0
+    assert over_m == pytest.approx(up_m - high_water_m, abs=0.01)
 
 
 @pytest.mark.usefixtures("charted")
 def test_a_coast_is_drawn_in_thermal_too() -> None:
     scene.build(_ashore(), "ir", cull=True)
     skins = {
-        obj: bpy.data.objects[obj].data.materials for obj in ("coast", "coast_hills")
+        obj: bpy.data.objects[obj].data.materials
+        for obj in ("coast", "coast_hills", "coast_quays")
     }
     for materials in skins.values():
         for skin in materials:

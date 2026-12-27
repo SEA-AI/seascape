@@ -86,13 +86,39 @@ def test_no_hole_shows_beside_a_quay_s_paving() -> None:
     assert dug[walled].max() < 0.0
 
 
-def test_a_building_by_the_wall_stands_on_the_quay() -> None:
-    house = Structure(_square(500.0, 8.0), "house", 6.0)
-    _, _, land = _laid(_chart([house], up_m=2.0))
+@pytest.mark.parametrize("up_m", [2.0, 60.0])
+def test_a_building_by_the_wall_stands_on_the_quay(up_m: float) -> None:
+    """Also where the ground behind it is steep."""
+    house = Structure(_square(500.0, 5.0, 12.0, 4.0), "house", 6.0)
+    _, _, land = _laid(_chart([house], up_m))
     spot = coasts.Spot((0.0, 0.0), np.eye(2))
     stood = coasts.founded(house, land, spot, 1e9, substream(0, "town"))
     assert stood.ground_m == pytest.approx(coasts.QUAY_M, abs=0.05)
-    assert stood.foot_m < 0.0
+    assert stood.foot_m < -quays.UNDER_M
+
+
+def _covered(chart: coasts.Chart, x_m: float, half_m: float, cover: int) -> None:
+    """Covers a strip of the chart's town, about `x_m`, up to 60 m inland."""
+    at_m = chart.near.middles_m
+    strip = np.ix_(np.abs(at_m - x_m) < half_m, (at_m > 0.0) & (at_m < 60.0))
+    chart.near.cover[strip] = cover
+
+
+def test_a_wall_runs_on_past_a_small_gap_in_its_town() -> None:
+    chart = _chart()
+    _covered(chart, 500.0, 20.0, coasts.GRASS)
+    land = coasts.ground(chart, substream(0, "ground"))
+    assert not land.town[np.ix_(np.abs(land.x_m - 500.0) < 5.0, land.x_m == 0.0)].any()
+    assert len(quays.runs(chart, land)) == 1
+
+
+def test_no_tree_grows_on_a_quay() -> None:
+    chart = _chart()
+    _covered(chart, 500.0, 15.0, coasts.TREES)
+    _, _, land = _laid(chart)
+    wooded = land.wooded[np.abs(land.x_m - 500.0) < 10.0]
+    assert wooded.any()
+    assert not wooded[:, land.x_m < quays.PAVED_M - 2 * coasts.CELL_M].any()
 
 
 def test_nothing_on_the_quay_stands_in_a_building() -> None:
@@ -149,18 +175,18 @@ def test_nothing_stands_over_the_water() -> None:
         assert _dry_m(chart, standing).min() > 0.0
 
 
-def test_a_wall_has_no_gaps() -> None:
-    """However it is built, its faces cover it from its foot to its coping."""
+def test_a_wall_faces_the_sea_with_no_gaps() -> None:
+    """However it is built, seen from the south it covers its foot to its coping."""
     (shore,) = _laid(_chart())[0]
     tall_m = coasts.QUAY_M - quays.COPING_M + quays.UNDER_M
     for seed in range(5):
         faces = _dressed(_chart(), seed)
-        area_m2 = 0.0
-        for face, part in zip(_corners(faces), faces.parts, strict=True):
-            if part is Part.QUAY:
-                wide_m = math.dist(face[0, :2], face[1, :2])
-                area_m2 += wide_m * (face[2, 2] - face[0, 2])
-        assert area_m2 >= shore.long_m * tall_m
+        south_m2 = -sum(
+            np.cross(face[1] - face[0], face[2] - face[0])[1]
+            for face, part in zip(_corners(faces), faces.parts, strict=True)
+            if part is Part.QUAY
+        )
+        assert south_m2 >= np.ptp(shore.edge_m[:, 0]) * tall_m * 0.999
 
 
 def test_a_wall_s_marks_are_measured_from_high_water() -> None:

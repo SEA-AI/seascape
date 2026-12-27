@@ -79,9 +79,9 @@ class Faces:
     """Faces side by side, each with corners of its own, anticlockwise from outside.
 
     `bays` holds each corner's place on its wall, in windows along and storeys up from
-    the floor, or on a `QUAY` metres over high water, and
-    how many metres under the wall's top it is. `wear` holds how shabby each face is,
-    from 0 to 1: `worn` as it was added.
+    the floor, or on a `QUAY` metres over high water, and how many metres under the
+    wall's top it is. `wear` holds how shabby each face is, from 0 to 1: `worn` as it
+    was added.
     """
 
     corners: list[Sequence[float]] = field(default_factory=list)

@@ -39,8 +39,7 @@ FLOOR_M = QUAY_M + 0.05
 KERB_M = FLOOR_M + 0.01
 # Judgement: half a metre past a cell's diagonal, how near a wall the ground is dug, and
 # paving to cover all of that: test_no_ground_shows_before_a_wall_or_through_its_paving.
-DIAGONAL_M = math.sqrt(2) * CELL_M
-DUG_M = DIAGONAL_M + 0.5
+DUG_M = math.sqrt(2) * CELL_M + 0.5
 PAVED_M = 2 * DUG_M + 1.0
 # Judgement: a wall is built anew where it turns this much, and at least this often.
 TURN_RAD, STRETCH_M = 0.35, 160.0
@@ -202,11 +201,12 @@ def laid(land: Ground, walls: Sequence[Run]) -> tuple[np.ndarray, Ground]:
         off = cv2.distanceTransform(line, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
         return off[::fine, ::fine] * CELL_M / fine < reach_m
 
-    # The ground by a run's end keeps its height, as no paving would hide a hole there.
-    near = within(walled, DUG_M) & ~within(ended, DIAGONAL_M)
+    # No paving would hide a hole past a run's end:
+    # test_no_hole_shows_beside_a_quay_s_paving.
+    near = within(walled, DUG_M) & ~within(ended, DUG_M)
     dug = np.where(near, np.minimum(land.up_m, -UNDER_M), land.up_m)
     floor = near | (paved[::fine, ::fine] > 0)
-    stood = np.where(floor, np.maximum(land.up_m, QUAY_M), land.up_m)
+    stood = np.where(floor, np.maximum(dug, QUAY_M), land.up_m)
     built = land.built | floor
     return dug, land._replace(up_m=stood, built=built, wooded=land.wooded & ~floor)
 
