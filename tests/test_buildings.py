@@ -624,7 +624,6 @@ def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> N
         bays = [(0.0, 0.0), (14.0, 0.0), (14.0, 2.0), (0.0, 2.0)]
         faces.add(corners, Part.WALL, (red, 0.08, 0.07), bays)
     blue = _front(faces, None, (80.0, 6.0), tmp_path, 4)[..., 2]
-    print([np.percentile(x, [50, 98, 100]) for x in np.split(blue, 2, axis=1)])
     # Judgement: between what algae leaves and what shows under paint. The sky shows
     # past the walls' edges.
     brick, paint = np.split(blue[2:-2, 2:-2] > 0.11, 2, axis=1)
