@@ -243,8 +243,10 @@ class _Lot(NamedTuple):
         if sampled(self.taken, self.half_m, within, cv2.INTER_NEAREST).any():
             return False
         ring = plan.astype(np.float32)
-        # Judgement: nothing on a quay is longer than this.
-        near = [p for p in self.placed if np.abs(p[0] - ring[0]).max() < 12.0]
+        low, high = ring.min(axis=0), ring.max(axis=0)
+        near = [
+            p for p in self.placed if (p.min(0) < high).all() and (p.max(0) > low).all()
+        ]
         if any(cv2.intersectConvexConvex(ring, other)[0] > 0.0 for other in near):
             return False
         self.placed.append(ring)

@@ -196,6 +196,16 @@ def test_nothing_stands_through_a_neighbour() -> None:
                 assert stacked or cv2.intersectConvexConvex(body, other)[0] == 0.0
 
 
+def test_containers_end_to_end_from_two_sides_do_not_overlap() -> None:
+    """Drawn from corners at far ends, as from facing sides of a pier."""
+    lot = quays._Lot(np.zeros((16, 16), np.uint8), 32.0, [])
+    long, deep = np.array([6.1, 0.0]), np.array([0.0, 2.44])
+    corner = np.array([0.0, 8.8])
+    first = np.array([corner, corner + long, corner + long + deep, corner + deep])
+    assert lot.claim(first)
+    assert not lot.claim(np.roll(first + np.array([6.0, 0.0]), 2, axis=0))
+
+
 def test_nothing_stands_through_a_shed_thinner_than_itself() -> None:
     pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
     shed = Structure(_square(400.0, -177.0, 58.0, 0.5), "shed", 3.0)
