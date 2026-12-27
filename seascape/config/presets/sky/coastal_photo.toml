@@ -1,0 +1,25 @@
+# Natural light over a coast: a photographed sky, from a high sun to sunset and overcast.
+hdri = { choice = [
+    "farm_field",
+    "hilly_terrain_01",
+    "industrial_sunset",
+    "kloofendal_28d_misty",
+    "kloofendal_38d_partly_cloudy",
+    "kloofendal_48d_partly_cloudy",
+    "kloofendal_overcast",
+    "kloppenheim_03",
+    "kloppenheim_05",
+    "kloppenheim_06",
+    "overcast_soil",
+    "quarry_04",
+    "rocky_ridge",
+    "scythian_tombs",
+    "sunflowers",
+    "table_mountain_1",
+    "table_mountain_2",
+    "wasteland_clouds",
+] }
+sun_bearing_deg = { uniform = [0.0, 360.0] }
+# Judgement: haze to a clear day, off the land.
+visibility_km = { log_uniform = [8.0, 60.0] }
+haze_type = "rural"

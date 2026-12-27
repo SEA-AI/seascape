@@ -1,8 +1,8 @@
-# A Scandinavian shore: wooded skerries, timber houses and jetties.
+# A Scandinavian shore: from skerries to a city under mountains.
 name = "scandinavian_shore"
 
 [coast]
-chart = "sandhamn"
+chart = { choice = ["sandhamn", "smogen", "bergen"] }
 # Judgement: across a sound to across a fjard.
 range_m = { log_uniform = [180.0, 1300.0] }
 # Judgement: the shore it faces, anywhere but the edge of a narrow camera.
@@ -11,34 +11,23 @@ bearing_deg = { uniform = [-7.0, 7.0] }
 tree_height_m = 14.0
 boulders = 0.5
 
+[sky]
+# Judgement: a photographed sky looks natural; the computed one puts the sun where no photo has it.
+weights = [9, 1]
+
 [[sky.choice]]
-sun_elevation_deg = { uniform = [2.0, 60.0] }
-sun_bearing_deg = { uniform = [0.0, 360.0] }
-# Judgement: haze to a clear day, off the land.
-visibility_km = { log_uniform = [8.0, 60.0] }
-haze_type = "rural"
+preset = "coastal_photo"
 atmosphere = { choice = ["north_sea", "north_sea_winter", "north_sea_summer", "subarctic_winter"] }
 
 [[sky.choice]]
-hdri = { choice = [
-    "kloofendal_38d_partly_cloudy",
-    "kloofendal_48d_partly_cloudy",
-    "kloofendal_overcast",
-    "kloppenheim_06",
-    "table_mountain_1",
-    "wasteland_clouds",
-] }
-sun_bearing_deg = { uniform = [0.0, 360.0] }
-# Judgement: haze to a clear day, off the land.
-visibility_km = { log_uniform = [8.0, 60.0] }
-haze_type = "rural"
+preset = "coastal_clear"
 atmosphere = { choice = ["north_sea", "north_sea_winter", "north_sea_summer", "subarctic_winter"] }
 
 [sea]
-# Judgement: an archipelago's lee, calm to a fresh breeze.
+# Judgement: sheltered water, calm to a fresh breeze.
 wind_speed_mps = { uniform = [1.0, 9.0] }
 wind_from_deg = { uniform = [0.0, 360.0] }
-# Judgement: from the next skerry to the archipelago's edge.
+# Judgement: from the next skerry to a wide fjord.
 fetch_km = { log_uniform = [0.5, 10.0] }
 
 [[objects]]
