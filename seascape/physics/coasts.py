@@ -13,9 +13,11 @@ import numpy as np
 from seascape.physics import earth, terrain
 from seascape.physics.buildings import (
     CHAPEL_M,
+    UNSAID,
     BellTower,
     Footprint,
     Kind,
+    Look,
     area_m2,
     boxed,
     within,
@@ -76,13 +78,15 @@ SPOTS = 4096
 
 class Structure(NamedTuple):
     """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
-    height, None where nobody mapped it. `towers` are a church's own.
+    height, None where nobody mapped it. `towers` are a church's own, and `look` what
+    the map says of its walls and roof.
     """
 
     outline_m: np.ndarray
     kind: Kind
     height_m: float | None
     towers: tuple[BellTower, ...] = ()
+    look: Look = UNSAID
 
     @property
     def area_m2(self) -> float:
@@ -429,6 +433,7 @@ def founded(
         height_m,
         structure.kind,
         tuple(t._replace(outline_m=spot.world(t.outline_m)) for t in structure.towers),
+        structure.look,
     )
 
 
