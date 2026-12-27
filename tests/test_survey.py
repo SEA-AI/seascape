@@ -308,12 +308,25 @@ def test_ground_no_satellite_saw_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.parametrize(
-    "items",
-    [[], [_way(*_box(-50.0, 0.0, 30.0), building="yes")]],
-    ids=["wild", "built"],
+    ("items", "kinds"),
+    [
+        ([], []),
+        ([_way(*_box(-50.0, 0.0, 30.0), building="yes")], ["block"]),
+        (
+            [
+                _way(*_box(-50.0, 0.0, 30.0), building="church"),
+                _way(*_box(-50.0, 0.0, 5.0), man_made="tower"),
+            ],
+            ["church"],
+        ),
+    ],
+    ids=["wild", "built", "church with its tower"],
 )
 def test_a_surveyed_coast_loads(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, items: list[survey.Item]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    items: list[survey.Item],
+    kinds: list[str],
 ) -> None:
     relief = {
         f"{name}_{part}": value
@@ -339,4 +352,4 @@ def test_a_surveyed_coast_loads(
     assert (coast.woods, coast.shore) == ("broadleaf", "shingle")
     chart = coasts.load("smogen")
     assert _at(chart.land, -10.0, 0.0)
-    assert [s.kind for s in chart.structures] == ["block"] * len(items)
+    assert [s.kind for s in chart.structures] == kinds

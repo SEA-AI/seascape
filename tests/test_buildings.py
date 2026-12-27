@@ -32,6 +32,7 @@ from seascape.physics.buildings import (
     ring,
     within,
 )
+from seascape.physics.lighthouses import Stage, Tower, grown
 from tests.probes import probe
 from tests.scenarios import variant
 
@@ -308,11 +309,17 @@ def test_a_mapped_tower_keeps_its_place_and_width(
     assert np.ptp(tips[:, 0]) == pytest.approx(drawn_m + 2 * PROUD_M, abs=1e-4)
 
 
+@pytest.mark.parametrize("height_m", [27.0, 11.0])
 @pytest.mark.parametrize("plain", [False, True])
-def test_a_mapped_tower_is_as_high_as_mapped(plain: bool) -> None:
+def test_a_mapped_tower_is_as_high_as_mapped(plain: bool, height_m: float) -> None:
     outline = np.array([(25, 3), (30, 3), (30, 8), (25, 8)], float)
-    faces = _churched(BellTower(outline, 27.0), plain=plain)
-    assert _high_m(faces).max() == pytest.approx(FLOOR_M + 27.0)
+    around = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    tower = [
+        face
+        for face in _split(_churched(BellTower(outline, height_m), plain=plain))
+        if within(outline + around, face[:, :2]).all()
+    ]
+    assert np.concatenate(tower)[:, 2].max() == pytest.approx(FLOOR_M + height_m)
 
 
 def _churched(tower: BellTower, *, plain: bool = False) -> Faces:
@@ -347,6 +354,20 @@ def test_a_round_tower_shades_as_a_curve_and_an_octagon_does_not() -> None:
 
     assert bends(24)
     assert not bends(8)
+
+
+def test_rounding_a_lighthouse_keeps_the_place_of_every_window() -> None:
+    stage = Stage(to_m=9.0, foot_m=5.0, head_m=4.0, paint="white", gallery_m=6.0)
+    light = grown(Tower(24, (stage,), 2.0, 11.0, 12.0, "red"))
+
+    def windows(*, rounded: bool) -> np.ndarray:
+        made = buildings.raised("light", light, "british", None, rounded=rounded)
+        mesh = made.data
+        marks = np.array([m.vector for m in mesh.attributes[buildings.BAYS].data])
+        at = np.array([mesh.vertices[c.vertex_index].co for c in mesh.loops])
+        return np.c_[at, marks]
+
+    np.testing.assert_allclose(windows(rounded=True), windows(rounded=False), atol=2e-3)
 
 
 @pytest.mark.parametrize("style", MANNERS)

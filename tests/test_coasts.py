@@ -873,6 +873,18 @@ def test_a_lighthouse_replaces_the_building_mapped_there(
     assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
 
 
+def test_a_round_lighthouse_has_no_flat_sides(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mapped(monkeypatch, _chart(), {"light": BEAM})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    mesh = bpy.data.objects["light"].data
+    shaded = np.array([n.vector for n in mesh.corner_normals])
+    flat = np.array([p.normal for p in mesh.polygons for _ in p.loop_indices])
+    # By hand: a corner of 24 sides leans half of 15 degrees from the side beside it.
+    leans = np.degrees(np.arccos(np.clip((shaded * flat).sum(1), -1.0, 1.0)))
+    assert np.isclose(leans, 7.5, atol=0.5).any()
+
+
 def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

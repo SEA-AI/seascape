@@ -1282,12 +1282,18 @@ def _church(
     for outline, height_m in mapped:
         known = boxed(outline)
         wide_m = min(known.short_m, TOWER_M) if known.short_m > POINT_M else side_m
-        head_m = top_m + steeple.belfry * wide_m
+        head_m, cap = top_m + steeple.belfry * wide_m, steeple
         if height_m is not None:
+            # Judgement: a tower stands a metre over its church's walls at least.
+            over_m = max(design.floor_m + height_m - top_m, 1.0)
             tip_m = max(steeple.rise, steeple.pinnacles) * wide_m
-            head_m = max(design.floor_m + height_m - tip_m, top_m)
+            low = min(over_m / tip_m, 1.0)
+            cap = steeple._replace(
+                rise=low * steeple.rise, pinnacles=low * steeple.pinnacles
+            )
+            head_m = top_m + over_m - low * tip_m
         plan = _square(box, known.middle, wide_m)
-        _tower(faces, design, steeple, plan, foot_m, head_m)
+        _tower(faces, design, cap, plan, foot_m, head_m)
 
 
 def _square(box: Box, at: np.ndarray, side_m: float) -> np.ndarray:
