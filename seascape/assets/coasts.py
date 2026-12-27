@@ -47,7 +47,7 @@ class Landmark(File):
     facing_deg: float = Field(ge=0.0, lt=360.0)
     licence: str = Field(min_length=1)
     attribution: str = Field(min_length=1)
-    zones: dict[str, ZoneName]
+    zones: dict[str, ZoneName] = Field(min_length=1)
 
 
 class Coast(FrozenModel):

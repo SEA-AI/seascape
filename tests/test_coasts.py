@@ -591,15 +591,15 @@ def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark
     """A 40 m shaft with a glass door in its front, inland on every coast."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     shapes = {
-        "shaft": ((0.0, 0.0, 20.0), (4.0, 4.0, 40.0)),
-        "door": ((0.0, -2.0, 1.0), (1.0, 0.2, 2.0)),
+        "shaft": ("stone", (0.0, 0.0, 20.0), (4.0, 4.0, 40.0)),
+        "door": ("glass", (0.0, -2.0, 1.0), (1.0, 0.2, 2.0)),
     }
-    for name, (at_m, size_m) in shapes.items():
+    for name, (skin, at_m, size_m) in shapes.items():
         bpy.ops.mesh.primitive_cube_add(location=at_m)
         cube = bpy.context.object
         cube.scale = Vector(size_m) / 2
         cube.name = name
-        cube.data.materials.append(bpy.data.materials.new(name))
+        cube.data.materials.append(bpy.data.materials.new(skin))
     path = tmp_path / "obelisk.glb"
     bpy.ops.export_scene.gltf(filepath=str(path))
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -613,7 +613,7 @@ def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark
         facing_deg=70.0,
         licence="CC0-1.0",
         attribution="nobody",
-        zones={"shaft": "paint_superstructure", "door": "glass"},
+        zones={"stone": "paint_superstructure", "glass": "glass"},
     )
     _mapped(monkeypatch, _chart(), {"obelisk": mark})
     return mark
@@ -622,7 +622,7 @@ def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark
 def test_a_landmark_faces_as_mapped(obelisk: library.Landmark) -> None:
     scenario, bearing_deg = _ashore(), 90.0
     there = SHORE.model_copy(update={"bearing_deg": bearing_deg})
-    summits_m = coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
+    coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
     draws = substream(scenario.seed, "coast/spot")
     spot = coasts.spot(_chart(), 300.0, math.radians(bearing_deg), [], draws)
     assert spot is not None
@@ -634,21 +634,65 @@ def test_a_landmark_faces_as_mapped(obelisk: library.Landmark) -> None:
     assert middle == pytest.approx([obelisk.east_m, obelisk.north_m], abs=0.01)
     front = _chart_point(spot, door[:2]) - middle
     assert angles.bearing_deg(*front) == pytest.approx(obelisk.facing_deg, abs=0.1)
-    ground_m = summits_m[-1] - 40.0
-    unseen_m = 3 * coasts.RELIEF_M
-    assert ground_m == pytest.approx(30.0, abs=unseen_m)
-    sea_m = earth.sea_z_m(shaft[0], shaft[1], RADIUS_M)
-    assert shaft[2] - 20.0 == pytest.approx(sea_m + ground_m, abs=0.01)
 
 
 @pytest.mark.usefixtures("obelisk")
-def test_a_landmark_s_parts_radiate_as_their_zones() -> None:
+def test_a_coast_tells_how_high_its_landmark_stands() -> None:
+    summits_m = coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    corners = box_corners([bpy.data.objects["obelisk/shaft"]])
+    assert max(corner.z for corner in corners) == pytest.approx(summits_m[-1], abs=0.01)
+    assert summits_m[-1] > 40.0
+
+
+def _slope(low_m: float, high_m: float) -> coasts.Ground:
+    """Ground rising to the chart's east, `low_m` to `high_m` over 100 m."""
+    ground = coasts.ground(_chart(), substream(0, "ground"))
+    up_m = np.interp(ground.x_m, (-50.0, 50.0), (low_m, high_m))
+    return ground._replace(up_m=np.tile(up_m[:, None], len(up_m)).astype(np.float32))
+
+
+@pytest.mark.parametrize(
+    ("low_m", "foot_m"), [(10.0, 14.0), (-10.0, 0.0)], ids=["land", "sea"]
+)
+def test_a_landmark_stands_on_the_lowest_ground_under_it(
+    low_m: float, foot_m: float
+) -> None:
+    base_m = np.array([[0.0, -10.0], [0.0, 10.0]])
+    spot = coasts.Spot((0.0, 0.0), np.eye(2))
+    land = _slope(low_m, low_m + 10.0)
+    east = coasts.stood((0.0, 0.0), math.pi / 2, base_m, land, spot, RADIUS_M)
+    assert east[2, 3] == pytest.approx(foot_m, abs=0.01)
+
+
+def _skins(*landmarks: str) -> dict[str, str]:
+    """What each part of `landmarks` wears."""
+    return {
+        name: bpy.data.objects[name].active_material.name
+        for which in landmarks
+        for name in (f"{which}/shaft", f"{which}/door")
+    }
+
+
+def test_landmarks_radiate_as_their_zones(
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+) -> None:
+    """Two of them, whose materials share names, one with the coast's stones."""
+    _mapped(monkeypatch, _chart(), {"east": obelisk, "west": obelisk})
     around = surroundings(_ashore())
     coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
-    worn = {
-        part: bpy.data.objects[part].active_material.name for part in ("shaft", "door")
+    shaft, door = "thermal_paint_superstructure_dry", "thermal_glass_dry"
+    assert _skins("east", "west") == {
+        "east/shaft": shaft,
+        "east/door": door,
+        "west/shaft": shaft,
+        "west/door": door,
     }
-    assert worn == {
-        "shaft": "thermal_paint_superstructure_dry",
-        "door": "thermal_glass_dry",
-    }
+
+
+def test_a_landmark_with_an_unzoned_material_is_named(
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+) -> None:
+    half = obelisk.model_copy(update={"zones": {"stone": "paint_superstructure"}})
+    _mapped(monkeypatch, _chart(), {"obelisk": half})
+    with pytest.raises(ValueError, match=r"obelisk.*glass"):
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
