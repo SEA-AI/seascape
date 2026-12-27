@@ -135,10 +135,10 @@ These charts are in a private Hugging Face dataset, so the first use of one need
 `seascape assets survey` maps another coast from its latitude and longitude. It needs the `survey` extra:
 
 ```bash
-uv run --extra survey seascape assets survey ~/coasts/smogen 58.3535 11.2235 --style nordic --woods nordic --shore rock
+uv run --extra survey seascape assets survey ~/coasts/felixstowe 51.955 1.305 --style british --woods broadleaf --shore shingle
 ```
 
-It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `smogen` to the charts. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
+It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `felixstowe` to the charts. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
 
 ## Skies
 
