@@ -200,6 +200,18 @@ def test_every_face_of_a_car_is_flat_and_looks_outward() -> None:
             assert np.abs((face - face[0]) @ normal).max() < 0.01
 
 
+def test_a_quay_has_four_kinds_of_cars_and_only_the_van_is_blind() -> None:
+    row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
+    kinds = set()
+    for seed in range(60):
+        faces = Faces()
+        quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        tall_m = np.concatenate(_corners(faces))[:, 2].max()
+        kinds.add((round(float(tall_m), 2), faces.colours.count(quays.GLASS)))
+    assert sorted(panes for _, panes in kinds) == [1, 4, 4, 4]
+    assert max(kinds)[1] == 1
+
+
 def test_each_car_is_worn_on_its_own_and_its_quay_stays_as_shabby() -> None:
     row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
     worn = set()
