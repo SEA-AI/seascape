@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from seascape.physics.buildings import Faces, Part, Rgb
-from seascape.physics.lighthouses import PAINTS, Stage, Tower, grown, ring
+from seascape.physics.lighthouses import PAINTS, SLAB_M, Stage, Tower, grown, ring
 
 TOWER = Tower(
     sides=8,
@@ -40,6 +40,24 @@ def test_a_lighthouse_is_as_wide_as_asked(up_m: float, wide_m: float) -> None:
     corners = np.array(grown(TOWER).corners)
     level = corners[np.isclose(corners[:, 2], up_m)]
     assert np.ptp(level, axis=0)[:2] == pytest.approx([wide_m, wide_m])
+
+
+@pytest.mark.parametrize(
+    ("up_m", "wide_m"), [(6.0, 8.5), (12.0 - SLAB_M, 9.5)], ids=["ledge", "gallery"]
+)
+def test_what_overhangs_is_closed_from_below(up_m: float, wide_m: float) -> None:
+    flat = [
+        face for face, _ in _faces(grown(TOWER), Part.IRON) if np.ptp(face[:, 2]) == 0.0
+    ]
+    below = [f for f in flat if np.cross(f[1] - f[0], f[2] - f[1])[2] < 0.0]
+    [under] = [face for face in below if face[0, 2] == pytest.approx(up_m)]
+    assert np.ptp(under, axis=0)[:2] == pytest.approx([wide_m, wide_m])
+
+
+def test_a_gallery_has_a_rail() -> None:
+    rails = [face for face, _ in _faces(grown(TOWER), Part.RAIL)]
+    assert {face[:, 2].min() for face in rails} == {12.0}
+    assert len(rails) == TOWER.sides
 
 
 def test_a_lighthouse_tapers() -> None:
@@ -77,7 +95,7 @@ def test_some_lighthouses_have_no_cornerstones(plain: Tower) -> None:
 def test_an_iron_stage_is_of_plate_in_its_paint() -> None:
     walls = _faces(grown(TOWER), Part.IRON)
     colours = {rgb for face, rgb in walls if face[:, 2].max() <= 12.0}
-    assert colours == {PAINTS["blue"], PAINTS["stone"]}
+    assert colours == {PAINTS["blue"]}
     assert {rgb for face, rgb in walls if face[:, 2].min() >= 14.0} == {PAINTS["red"]}
 
 

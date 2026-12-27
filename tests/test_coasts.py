@@ -820,6 +820,14 @@ BEAM = library.Lighthouse(
 )
 
 
+def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
+    pier = Structure(_square(0.0, 0.0, 4.0, 4.0), "pier", None)
+    house = Structure(_square(0.0, 0.0), "house", None)
+    beside = Structure(_square(60.0, 0.0), "house", None)
+    chart = _chart([pier, house, beside])
+    assert coasts.cleared(chart, [(0.0, 0.0, 10.0)]) == [pier, beside]
+
+
 def test_a_lighthouse_replaces_the_building_mapped_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -832,18 +840,22 @@ def test_a_lighthouse_replaces_the_building_mapped_there(
     assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
 
 
-def test_a_lighthouse_radiates_in_lwir(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _mapped(monkeypatch, _chart(), {"light": BEAM})
     bpy.ops.wm.read_factory_settings(use_empty=True)
     around = surroundings(_ashore())
     coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
-    kinds = {
-        node.bl_idname
+    hottest = {
+        skin.name: max(
+            np.max(node.image.pixels[:])
+            for node in skin.node_tree.nodes
+            if node.bl_idname == "ShaderNodeTexImage"
+        )
         for skin in bpy.data.objects["light"].data.materials
-        for node in skin.node_tree.nodes
     }
-    assert "ShaderNodeEmission" in kinds
-    assert "ShaderNodeBsdfPrincipled" not in kinds
+    assert hottest["building_iron"] != pytest.approx(hottest["building_trim"])
 
 
 STAGE = {"to_m": 9.0, "foot_m": 4.0, "head_m": 4.0, "paint": "red"}
@@ -855,6 +867,7 @@ STAGE = {"to_m": 9.0, "foot_m": 4.0, "head_m": 4.0, "paint": "red"}
         ({"stages": [STAGE, STAGE]}, "top what is under"),
         ({"glass_m": 8.0}, "top what is under"),
         ({"stages": []}, "needs a stage"),
+        ({"lantern_m": 4.5}, "must fit on its last stage"),
         ({"stages": [STAGE | {"foot_m": -4.0}]}, "widths must be > 0"),
         ({"stages": [STAGE | {"gallery_m": 3.0}]}, "gallery must stand out"),
     ],

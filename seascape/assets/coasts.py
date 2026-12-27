@@ -96,6 +96,9 @@ class Lighthouse(_Standing):
                 raise ValueError(
                     f"a gallery must stand out from its stage, got {stage}"
                 )
+        top = tower.stages[-1]
+        if tower.lantern_m > max(top.head_m, top.gallery_m):
+            raise ValueError(f"a lantern must fit on its last stage, got {tower}")
         return tower
 
 

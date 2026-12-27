@@ -58,8 +58,9 @@ class Stage(NamedTuple):
 class Tower(NamedTuple):
     """A lighthouse from its foot up. Widths are across its sides, 24 for a round one.
 
-    Its corners are bare stone where `cornerstones`. The lantern is `lantern_m` wide,
-    glass from the last stage up to `glass_m` and a roof in `roof` up to `height_m`.
+    The corners of its masonry are bare stone where `cornerstones`. The lantern is
+    `lantern_m` wide, glass from the last stage up to `glass_m` and a roof in `roof` up
+    to `height_m`.
     """
 
     sides: Sides
@@ -99,9 +100,10 @@ def _part(stage: Stage) -> Part:
 def _stage(faces: Faces, tower: Tower, stage: Stage, low_m: float) -> None:
     sides, high_m, rgb = tower.sides, stage.to_m, PAINTS[stage.paint]
     foot, head = ring(sides, stage.foot_m), ring(sides, stage.head_m)
+    stony = tower.cornerstones and not stage.iron
     edges = zip(foot, np.roll(foot, -1, 0), np.roll(head, -1, 0), head, strict=True)
     for corners in edges:
-        for (start, stop), of in _strips(corners, tower.cornerstones, rgb):
+        for (start, stop), of in _strips(corners, stony, rgb):
             a, b, c, d = corners
             plan = (_along(a, b, start), _along(a, b, stop))
             plan += (_along(d, c, stop), _along(d, c, start))
