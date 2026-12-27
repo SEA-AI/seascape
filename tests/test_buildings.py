@@ -1181,6 +1181,36 @@ def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> N
     assert paint[:12].mean() > max(0.02, 2 * paint[20:36].mean())
 
 
+def _plain_front(part: Part, tmp_path: Path) -> np.ndarray:
+    """(H, W, 3) a worn grey wall of `part`, 40 m wide, up from the sea."""
+    faces = Faces(worn=1.0)
+    corners = [(0, 0, 0), (40, 0, 0), (40, 0, 8), (0, 0, 8)]
+    faces.add(corners, part, (0.4, 0.4, 0.4))
+    return _front(faces, None, (40.0, 8.0), tmp_path, 16)[1:-1, 2:-2]
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_worn_iron_rusts_and_grows_weed_where_the_sea_wets_it(tmp_path: Path) -> None:
+    red, green, blue = np.moveaxis(_plain_front(Part.IRON, tmp_path), -1, 0)
+    rusty, weedy = red > 1.1 * green, (green > 1.1 * blue) & (red < 1.1 * green)
+    over_the_splash = slice(16, None)
+    # Judgement: rust shows but leaves most of the paint.
+    assert 0.1 < rusty[over_the_splash].mean() < 0.6
+    assert weedy[:2].mean() > 0.6
+    assert weedy[over_the_splash].mean() < 0.01
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_rain_streaks_masonry_down_not_across(tmp_path: Path) -> None:
+    grey = _plain_front(Part.TRIM, tmp_path).mean(-1)
+    down, across = (np.abs(np.diff(grey, axis=axis)).mean() for axis in (0, 1))
+    # Judgement: a streak is a pixel or two wide, and steps by 4 % of the wall.
+    assert across > 0.04 * grey.mean()
+    assert across > 3 * down
+
+
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_each_tile_draws_its_own_moss(tmp_path: Path) -> None:

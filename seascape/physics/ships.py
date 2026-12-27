@@ -19,8 +19,8 @@ GILT: Rgb = (0.45, 0.28, 0.06)
 RUST: Rgb = (0.09, 0.05, 0.035)
 ENSIGN: Rgb = (0.3, 0.015, 0.025)
 NAVY: Rgb = (0.01, 0.015, 0.08)
-# Judgement: how shabby, 0 to 1: a museum paints it every few years.
-WORN = 0.25
+# Judgement: how shabby, 0 to 1: a museum paints it, but not every year.
+WORN = 0.5
 # Judgement: how far under water the hull goes on, deeper than a harbour's waves.
 UNDER_M = 1.5
 # Judgement: the red paint over the water, the white line on it, and the white rail.
@@ -294,7 +294,9 @@ def _moorings(faces: Faces, ship: Ship) -> None:
     # Judgement: a rudder 2.6 m long and half a metre thick, up to the counter.
     blade = np.array([[-0.25, -2.6], [0.25, -2.6], [0.25, 0.3], [-0.25, 0.3]])
     top_m = GALLERY[0] * ship.rail_m
-    faces.box(blade + np.array([0.0, aft_m]), -UNDER_M, top_m, RED)
+    plan = blade + np.array([0.0, aft_m])
+    faces.band((plan, -UNDER_M), (plan, top_m), Part.IRON, RED)
+    faces.add([(*p, top_m) for p in plan], Part.IRON, RED)
     # Judgement: a chain falls by twice what it reaches aft.
     round_m = _stern(ship, GALLERY[0], 0.0)
     for i in (4, 7, 10, 13):
@@ -565,7 +567,9 @@ def _stays(faces: Faces, ship: Ship) -> None:
 def _rope(
     faces: Faces, a: np.ndarray | tuple[float, ...], b: np.ndarray, thick_m: float
 ) -> None:
+    faces.worn = 0.0
     _spar(faces, np.array(a), b, thick_m, thick_m, TARRED, ROPE_SIDES)
+    faces.worn = WORN
 
 
 def _spar(
