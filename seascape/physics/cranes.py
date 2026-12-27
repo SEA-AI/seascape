@@ -3,16 +3,16 @@
 import math
 from collections.abc import Sequence
 from itertools import pairwise
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, assert_never
 
 import numpy as np
 
-from seascape.physics.buildings import SPAR_SIDES, Facade, Faces, Part, Rgb, shade, spar
+from seascape.physics.buildings import GLAZED, SPAR_SIDES, Faces, Part, Rgb, shade, spar
 
 type CraneName = Literal["mobile", "hoist"]
 
-# Judgement: linear RGB of the paint makers and ports give a crane, by the look of
-# photographs, and of its steel, ropes, hook and tyres.
+# Judgement: linear RGB of a crane's paint, steel, ropes, hook and tyres, by the look of
+# photographs.
 HOUSES: tuple[Rgb, ...] = (
     (0.62, 0.3, 0.02),
     (0.55, 0.13, 0.02),
@@ -36,34 +36,36 @@ WORN = (0.4, 0.8)
 # Judgement: a rope's thickness, thicker than one as it stands for several.
 ROPE_M = 0.06
 
-# The mobile crane is a Liebherr LHM 420: 12.5 m between its props, its boom's foot
-# 17.8 m up, its driver's eyes 24 m, its tower 32.8 m, and an outreach of 10.5 to 48 m
-# (https://assets-cdn.liebherr.com/assets/api/81a4c123-3d63-4141-8acc-ad219b7fab32/Original).
-# Its undercarriage is 20 m by 6 m on 14 axles, its pads 5.5 m by 1.8 m
-# (https://www.manualsdir.com/manuals/520613/liebherr-lhm-420.html?page=7).
+# The mobile crane is a Liebherr LHM 420. Its props' spacing, its boom's foot, its
+# driver's eyes, its tower and its outreach:
+# https://assets-cdn.liebherr.com/assets/api/81a4c123-3d63-4141-8acc-ad219b7fab32/Original.
+# Its undercarriage, axle sets and pads:
+# https://www.manualsdir.com/manuals/520613/liebherr-lhm-420.html?page=7.
 PROPS_M, PAD_M = 12.5, (5.5, 1.8)
 FULCRUM_M, EYES_M, TOWER_M = 17.8, 24.0, 32.8
 OUTREACH_M = (10.5, 48.0)
 CHASSIS_M, AXLES = (20.0, 6.0), 14
 # Judgement: a wheel's height and width.
 WHEEL_M = (1.2, 0.4)
-# Judgement: the rest is measured in the brochure's drawing by those. Forward of the
-# axis it turns about, and up: the boom's foot, how long the boom is, the frame that
-# stays the tower, and the tower's foot and head.
+# Judgement: scaled off the brochure's drawing. Pairs are (forward of the axis it turns
+# about, up).
 BOOM_FOOT_M, BOOM_M = (1.9, FULCRUM_M), 49.0
 FRAME_M = (-5.5, 16.3)
 TOWER_FOOT_M, TOWER_HEAD_M = (1.5, 5.3), (0.8, 30.5)
 SHEAVES_M = (2.0, 32.0)
-# Judgement: the boom's width and depth, by shares of its length, from the same
-# drawing.
+# Judgement: its deck, its roof and the tower's two platforms, off the same drawing.
+DECK_M, ROOF_M = 5.2, 7.9
+PLATFORMS_M = (FULCRUM_M - 1.2, 29.6)
+# Judgement: how far past the boom's tip its hook hangs, clear of the wheels there.
+HOOK_AHEAD_M = 0.6
+# Judgement: (share of the boom's length, width, depth) and its lattice's bays, off the
+# same drawing.
 BOOM_SECTIONS = ((0.0, 2.6, 0.5), (0.17, 2.4, 2.5), (0.78, 2.0, 2.0), (1.0, 1.0, 0.7))
 BOOM_BAYS = 18
 
-# The hoist is a Marine Travelift 35 BFMII: 6.76 m wide, 5.79 m between its wheels'
-# middles and 5.64 m from axle to axle, 6.10 m tall and 5.49 m clear inside, on tyres of
-# 44.5 by 16.5 inches, with slings 7.92 m long
-# (https://freecranespecs.com/Marine-Travelift-35-BFMII(1).pdf). Makers build each
-# to order, so a real one may be larger.
+# The hoist is a Marine Travelift 35 BFMII: its track and base between its wheels'
+# middles, how high it is and clears, its tyres, in inches, and its slings:
+# https://freecranespecs.com/Marine-Travelift-35-BFMII(1).pdf.
 HOIST_TRACK_M, HOIST_BASE_M = 5.79, 5.64
 HOIST_CLEAR_M, HOIST_TALL_M = 5.49, 6.10
 HOIST_WIDE_M = 6.76
@@ -74,14 +76,17 @@ BEAM_ENDS_M = (-3.7, 4.4)
 
 
 def grown(crane: CraneName, rng: np.random.Generator) -> Faces:
-    """`crane` on level ground about the origin, its front to +Y. A `mobile` one's
-    boom points where `rng` turns it.
+    """`crane` on level ground about the origin, its front to +Y. `rng` draws its paint
+    and wear, and a `mobile` one's boom and hook.
     """
     faces = Faces(worn=rng.uniform(*WORN))
-    if crane == "mobile":
-        _mobile(faces, rng)
-    else:
-        _hoist(faces, rng)
+    match crane:
+        case "mobile":
+            _mobile(faces, rng)
+        case "hoist":
+            _hoist(faces, rng)
+        case _:
+            assert_never(crane)
     return faces
 
 
@@ -114,8 +119,7 @@ class _Turned(NamedTuple):
         up_m: tuple[float, float],
         rgb: Rgb,
     ) -> None:
-        """A closed box of painted plate."""
-        (x0, x1), (y0, y1) = right_m, ahead_m
+        (x0, x1), (y0, y1) = sorted(right_m), ahead_m
         plan = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
         plan = plan @ self.R_crane_upper[:2, :2].T
         self.faces.band((plan, up_m[0]), (plan, up_m[1]), Part.IRON, rgb)
@@ -125,14 +129,12 @@ class _Turned(NamedTuple):
     def pane(self, corners: Sequence[np.ndarray]) -> None:
         """Glass in a dark frame."""
         bays = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-        # Judgement: this seed frames a pane dark, as on a lighthouse's lantern.
-        glazed = Facade(width=0.9, height=0.9, seed=0.9)
         self.faces.add(
-            [p.tolist() for p in corners], Part.WALL, STEELS[1], bays, glazed
+            [p.tolist() for p in corners], Part.WALL, STEELS[1], bays, GLAZED
         )
 
     def rail(self, ends: list[np.ndarray]) -> None:
-        """A hand rail through `ends`, its posts at them, 1.1 m high."""
+        """A hand rail through `ends`, a post at each."""
         for up_m in (0.55, 1.1):
             for a, b in pairwise(ends):
                 self.bar(a + _up(up_m), b + _up(up_m), 0.05, STEELS[0], 4)
@@ -160,8 +162,8 @@ def _wheel(
 
 
 def _mobile(faces: Faces, rng: np.random.Generator) -> None:
-    # Judgement: a boom at rest or at work stands no further than this off square to
-    # the quay.
+    """After the maker's drawing. Judgement: what no constant above names is by eye."""
+    # Judgement: a boom swings no further than this from square to the quay.
     turn_rad = rng.uniform(-1.3, 1.3)
     sin, cos = math.sin(turn_rad), math.cos(turn_rad)
     upper = _Turned(faces, np.array([[cos, -sin, 0], [sin, cos, 0], [0, 0, 1.0]]))
@@ -219,21 +221,26 @@ def _arm(faces: Faces, foot: np.ndarray) -> None:
 def _house(rig: _Turned, house: Rgb) -> None:
     """The machinery that turns, its counterweight aft and rails round its roof."""
     spar(rig.faces, rig.at(0, 0, 2.7), rig.at(0, 0, 4.0), 3.4, 3.4, DARK, SPAR_SIDES)
-    rig.box((-2.6, 2.6), (-6.4, 3.2), (4.0, 5.2), DARK)
-    rig.box((-2.4, 2.4), (-5.4, 0.2), (5.2, 7.9), house)
+    rig.box((-2.6, 2.6), (-6.4, 3.2), (4.0, DECK_M), DARK)
+    rig.box((-2.4, 2.4), (-5.4, 0.2), (DECK_M, ROOF_M), house)
     rig.box((-2.45, 2.45), (-5.45, 0.25), (7.5, 7.7), DARK)
     rig.box((-2.65, 2.65), (-6.5, -5.5), (4.4, 9.2), DARK)
-    rig.box((-1.9, -0.2), (-4.6, -2.2), (7.9, 9.5), STEELS[1])
-    rig.box((0.5, 1.6), (-3.6, -2.4), (7.9, 8.8), STEELS[0])
-    spar(rig.faces, rig.at(1.6, -4.4, 7.9), rig.at(1.6, -4.4, 10.4), 0.4, 0.4, DARK)
+    rig.box((-1.9, -0.2), (-4.6, -2.2), (ROOF_M, 9.5), STEELS[1])
+    rig.box((0.5, 1.6), (-3.6, -2.4), (ROOF_M, 8.8), STEELS[0])
+    spar(rig.faces, rig.at(1.6, -4.4, ROOF_M), rig.at(1.6, -4.4, 10.4), 0.4, 0.4, DARK)
     for side in (-1.0, 1.0):
         for y_m in (-4.6, -3.4, -2.2):
-            across = sorted((side * 2.4, side * 2.44))
-            rig.box((across[0], across[1]), (y_m, y_m + 0.9), (5.6, 7.1), DARK)
+            across = (side * 2.4, side * 2.44)
+            rig.box(across, (y_m, y_m + 0.9), (5.6, 7.1), DARK)
     corners = [(-2.4, 0.2), (-2.4, -2.6), (-2.4, -5.4), (2.4, -5.4), (2.4, -2.6)]
-    rig.rail([rig.at(x, y, 7.9) for x, y in [*corners, (2.4, 0.2)]])
+    rig.rail([rig.at(x, y, ROOF_M) for x, y in [*corners, (2.4, 0.2)]])
     deck = [(-2.6, 0.4), (-2.6, 3.2), (0.0, 3.2), (2.6, 3.2), (2.6, 0.4)]
-    rig.rail([rig.at(x, y, 5.2) for x, y in deck])
+    rig.rail([rig.at(x, y, DECK_M) for x, y in deck])
+
+
+def _sheave(rig: _Turned, side: float) -> np.ndarray:
+    """The middle of a wheel the boom's ropes run over, at the tower's head."""
+    return rig.at(side * 0.3, *SHEAVES_M)
 
 
 def _tower(rig: _Turned, steel: Rgb) -> None:
@@ -246,30 +253,30 @@ def _tower(rig: _Turned, steel: Rgb) -> None:
         rig.bar(rig.at(side * 1.7, aft, 9.2), elbow, 0.28, steel, SPAR_SIDES)
         rig.bar(elbow, rig.at(side * 0.6, 0.6, TOWER_HEAD_M[1] - 0.6), 0.3, steel)
         rig.bar(elbow, rig.at(side * 0.7, 1.1, up_m), 0.22, steel)
-        cheek = sorted((side * 0.55, side * 0.75))
-        rig.box((cheek[0], cheek[1]), (-0.1, 2.6), (30.0, 32.3), steel)
+        cheek = (side * 0.55, side * 0.75)
+        rig.box(cheek, (-0.1, 2.6), (30.0, 32.3), steel)
         axis = rig.at(side, 0, 0)
-        sheave = rig.at(side * 0.3, *SHEAVES_M)
+        sheave = _sheave(rig, side)
         half = axis * 0.12
         spar(rig.faces, sheave - half, sheave + half, 1.5, 1.5, STEELS[0], SPAR_SIDES)
     aft, up_m = FRAME_M
     rig.bar(rig.at(-1.7, aft, up_m), rig.at(1.7, aft, up_m), 0.2, steel)
-    rig.bar(rig.at(0, 1.6, 30.5), rig.at(0, 1.6, TOWER_M), 0.12, steel)
-    for up_m, reach_m in ((FULCRUM_M - 1.2, 2.0), (29.6, 1.6)):
+    rig.bar(rig.at(0, 1.6, TOWER_HEAD_M[1]), rig.at(0, 1.6, TOWER_M), 0.12, steel)
+    for up_m, reach_m in zip(PLATFORMS_M, (2.0, 1.6), strict=True):
         rig.box((-reach_m, reach_m), (-1.0, 0.2), (up_m - 0.1, up_m), STEELS[0])
         ring = [(-reach_m, 0.2), (-reach_m, -1.0), (reach_m, -1.0), (reach_m, 0.2)]
         rig.rail([rig.at(x, y, up_m) for x, y in ring])
     for side in (-1.0, 1.0):
-        lug = sorted((side * 0.9, side * 1.35))
-        rig.box((lug[0], lug[1]), (0.9, 2.3), (FULCRUM_M - 0.7, FULCRUM_M + 0.7), steel)
+        lug = (side * 0.9, side * 1.35)
+        rig.box(lug, (0.9, 2.3), (FULCRUM_M - 0.7, FULCRUM_M + 0.7), steel)
     _stair(rig)
     _cab(rig)
 
 
 def _stair(rig: _Turned) -> None:
     """A stair that winds up behind the tower, in zigzag flights."""
-    levels = np.linspace(5.2, FULCRUM_M - 1.2, 6)
-    levels = np.r_[levels, np.linspace(FULCRUM_M - 1.2, 29.6, 6)[1:]]
+    levels = np.linspace(DECK_M, PLATFORMS_M[0], 6)
+    levels = np.r_[levels, np.linspace(*PLATFORMS_M, 6)[1:]]
     for i, (low, high) in enumerate(pairwise(levels.tolist())):
         x0, x1 = (-1.4, 1.4) if i % 2 else (1.4, -1.4)
         for y_m in (-0.75, -1.35):
@@ -284,9 +291,8 @@ def _stair(rig: _Turned) -> None:
                 (step[1] - 0.03, step[1]),
                 STEELS[0],
             )
-        landing = sorted((x1, x1 * 1.6))
         rig.box(
-            (landing[0], landing[1]),
+            (x1, x1 * 1.6),
             (-1.4, -0.7),
             (high - 0.09, high - 0.03),
             STEELS[0],
@@ -294,12 +300,11 @@ def _stair(rig: _Turned) -> None:
 
 
 def _cab(rig: _Turned) -> None:
-    """The driver's cab, beside the boom and high enough to see into a hold."""
     low, high = EYES_M - 1.4, EYES_M + 1.0
     (x0, x1), (y0, y1) = (1.5, 3.5), (1.6, 4.4)
     rig.box((x0, x1), (y0, y1), (low - 0.25, low), DARK)
     rig.box((x0, x1), (y0, y1), (high, high + 0.15), STEELS[1])
-    # Judgement: its windscreen leans out by 0.5 m, to see straight down.
+    # Judgement: its windscreen leans out this far, to see straight down.
     feet = [(x0, y0), (x1, y0), (x1, y1 - 0.5), (x0, y1 - 0.5)]
     heads = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     foot, head = (
@@ -316,7 +321,7 @@ def _cab(rig: _Turned) -> None:
 def _boom(rig: _Turned, steel: Rgb, rng: np.random.Generator) -> None:
     """A lattice boom, the ropes that hold it, and a hook hung from its tip."""
     foot_m = BOOM_FOOT_M[0]
-    out_m = rng.uniform(*OUTREACH_M) - foot_m
+    out_m = rng.uniform(*OUTREACH_M) - HOOK_AHEAD_M - foot_m
     luffed = math.acos(out_m / BOOM_M)
     along = np.array([0.0, math.cos(luffed), math.sin(luffed)])
     over = np.array([0.0, -along[2], along[1]])
@@ -347,13 +352,13 @@ def _boom(rig: _Turned, steel: Rgb, rng: np.random.Generator) -> None:
     for side in (-1.0, 1.0):
         wheel, half = rig.at(*(tip + np.array([side * 0.35, 0.0, 0.0]))), axis * 0.1
         spar(rig.faces, wheel - half, wheel + half, 1.3, 1.3, STEELS[0], SPAR_SIDES)
-        sheave = rig.at(side * 0.3, *SHEAVES_M)
+        sheave = _sheave(rig, side)
         rig.rope(sheave, wheel)
         rig.rope(sheave - _up(0.7), rig.at(*(tip - 1.2 * along + 0.5 * over)))
-        rig.rope(sheave, rig.at(side * 0.5, -1.6, 7.9))
-    # Judgement: a hook parks between a truck's height and just under the tip.
+        rig.rope(sheave, rig.at(side * 0.5, -1.6, ROOF_M))
+    # Judgement: a hook parks above a truck and well below the tip.
     hook_m = rng.uniform(6.0, tip[2] - 6.0)
-    ahead_m = tip[1] + 0.6
+    ahead_m = tip[1] + HOOK_AHEAD_M
     for x_m in (-0.45, 0.45):
         rig.rope(rig.at(x_m, ahead_m, tip[2]), rig.at(x_m, ahead_m, hook_m))
     rig.box((-0.9, 0.9), (ahead_m - 0.3, ahead_m + 0.3), (hook_m - 1.0, hook_m), HOOK)
@@ -369,7 +374,7 @@ def _boom(rig: _Turned, steel: Rgb, rng: np.random.Generator) -> None:
 
 def _hoist(faces: Faces, rng: np.random.Generator) -> None:
     """A frame on four wheels, open to the front so a mast can pass, two slings hung
-    across it.
+    across it. Judgement: what no constant above names is by eye on the maker's drawing.
     """
     rig = _Turned(faces, np.eye(3))
     paint = HOISTS[int(rng.integers(len(HOISTS)))]
@@ -410,12 +415,12 @@ def _hoist(faces: Faces, rng: np.random.Generator) -> None:
 
 
 def _sling(faces: Faces, y_m: float, half_m: float) -> None:
-    """A band 0.3 m wide that hangs in a parabola between the side beams."""
+    """A band `SLING_M` long that hangs in a parabola between the side beams."""
     x_m = np.linspace(-half_m, half_m, 13)
     span_m = 2 * half_m
-    # Judgement: as long as a shallow parabola, near b + 8 s^2 / 3 b for a sag of s
-    # over a span of b.
-    sag_m = math.sqrt(3 * span_m * (SLING_M - span_m) / 8)
+    slopes = np.linspace(0.1, 8.0, 800)
+    longs_m = span_m / 2 * (np.hypot(1.0, slopes) + np.arcsinh(slopes) / slopes)
+    sag_m = float(np.interp(SLING_M, longs_m, slopes)) * span_m / 4
     z_m = HOIST_CLEAR_M - 0.3 - sag_m * (1.0 - (x_m / half_m) ** 2)
     for (x0, z0), (x1, z1) in pairwise(zip(x_m.tolist(), z_m.tolist(), strict=True)):
         a, b = (x0, y_m - 0.15, z0), (x1, y_m - 0.15, z1)

@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from seascape.physics.buildings import WHITE, Facade, Faces, Part, Rgb, ring, spar
+from seascape.physics.buildings import GLAZED, WHITE, Faces, Part, Rgb, ring, spar
 
 # Judgement: linear RGB of fresh paint and tarred rope, by the look of photographs.
 BLACK: Rgb = (0.022, 0.022, 0.025)
@@ -72,7 +72,7 @@ LINK_M, LINK_THICK_M, SAG_M = (0.56, 0.32), 0.09, 0.35
 GAFF_DOWN_M = 4.0
 # Judgement: an ensign's length and height, and its staff's.
 ENSIGN_M, STAFF_M = (4.2, 2.2), 6.0
-# Judgement: links are drawn with 6 sides and ropes with 3.
+# Judgement: links and ropes are too thin to show more sides.
 LINK_SIDES, ROPE_SIDES = 6, 3
 # Judgement: the thickness of a shroud and of a stay.
 SHROUD_M, STAY_M = 0.05, 0.035
@@ -274,8 +274,6 @@ def _gallery(faces: Faces, ship: Ship) -> None:
         _wrapped(faces, ship, span, GALLERY_OFF_M, BLACK)
     for span in MOULDINGS:
         _wrapped(faces, ship, span, MOULDING_OFF_M, WHITE)
-    # Judgement: a dark pane that fills its frame.
-    glazed = Facade(width=0.9, height=0.9, seed=0.9)
     low, high = (_stern(ship, share, GALLERY_OFF_M) for share in PANES)
     z0, z1 = (share * ship.rail_m for share in PANES)
     for a, b, c, d in zip(low, low[1:], high[1:], high, strict=False):
@@ -288,7 +286,7 @@ def _gallery(faces: Faces, ship: Ship) -> None:
                 faces.add(corners, Part.IRON, GILT)
             else:
                 bays = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-                faces.add(corners, Part.WALL, BLACK, bays, glazed)
+                faces.add(corners, Part.WALL, BLACK, bays, GLAZED)
 
 
 def _moorings(faces: Faces, ship: Ship) -> None:

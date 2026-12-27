@@ -159,14 +159,15 @@ east_m = 1225.0
 north_m = 1963.0
 facing_deg = 277.0
 
-# https://www.openstreetmap.org/way/1092097638.
+# Along https://www.openstreetmap.org/way/1092097638, a line mapped on the quay's edge.
+# Judgement: 4 m in from it, so all its wheels stand on the quay.
 [portsmouth.landmarks.boat_hoist]
 kind = "crane"
 crane = "hoist"
 description = "A boat hoist in the naval base."
-east_m = 874.0
+east_m = 878.0
 north_m = 1459.0
-facing_deg = 270.0
+facing_deg = 0.0
 
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
@@ -371,10 +372,6 @@ glass_m = 26.4
 height_m = 28.0
 roof = "red"
 
-# The two rows on the avenue by the bay, their lines and kinds from
-# https://www.openstreetmap.org/way/392471760 and
-# https://www.openstreetmap.org/way/392472755. Judgement: 7 m apart, by eye on a
-# photograph of the row under the citadel's wall.
 # https://www.openstreetmap.org/node/1802507856. Judgement: square to the mapped quay.
 [cascais.landmarks.boat_hoist]
 kind = "crane"
@@ -384,6 +381,10 @@ east_m = -242.0
 north_m = -104.0
 facing_deg = 135.0
 
+# The two rows on the avenue by the bay, their lines and kinds from
+# https://www.openstreetmap.org/way/392471760 and
+# https://www.openstreetmap.org/way/392472755. Judgement: 7 m apart, by eye on a
+# photograph of the row under the citadel's wall.
 [[cascais.palms]]
 kind = "fan"
 line_m = [[-457.3, 485.9], [-381.9, 384.0]]

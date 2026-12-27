@@ -100,7 +100,14 @@ def add_coast(
     # Before the coast's own materials, which would rename a landmark's:
     # test_landmarks_radiate_as_their_zones.
     landmarks = {
-        which: _landmark(coast.chart, which, mark, described.style, heat, seed)
+        which: _landmark(
+            coast.chart,
+            which,
+            mark,
+            described.style,
+            heat,
+            substream(seed, f"coast/landmarks/{which}"),
+        )
         for which, mark in described.landmarks.items()
     }
     shore = described.shore
@@ -233,7 +240,7 @@ def _landmark(
     mark: library.Landmark,
     style: Style,
     heat: Heat | None,
-    seed: int,
+    rng: np.random.Generator,
 ) -> _Built:
     """The landmark `which` in the band's materials, its foot at the origin and its
     front to +Y.
@@ -246,7 +253,7 @@ def _landmark(
         hull = thermal.ZONES["paint_hull"]
         parts = [raised(which, ships.grown(mark.ship), style, heat, hull, rounded=True)]
     elif isinstance(mark, library.Crane):
-        faces = cranes.grown(mark.crane, substream(seed, f"coast/{which}"))
+        faces = cranes.grown(mark.crane, rng)
         tyres = thermal.ZONES["rubber"]
         parts = [raised(which, faces, style, heat, tyres, rounded=True)]
     else:

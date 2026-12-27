@@ -237,7 +237,7 @@ def test_nothing_stands_through_a_neighbour() -> None:
 
 
 def test_what_stands_on_a_quay_keeps_clear_of_a_crane() -> None:
-    """All over a quay, so nothing but lines and what hangs on the wall is left."""
+    """The crane's plot leaves only the pier's edge free."""
     chart = _chart([Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)])
     walls, _, _ = _laid(chart)
     kept = _square(400.0, -200.0, 50.0, 50.0)

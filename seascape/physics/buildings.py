@@ -263,6 +263,8 @@ IRON: Rgb = (0.02, 0.03, 0.025)
 # the sun and glow in LWIR. The seed frames them dark, without stone.
 LOUVRE: Rgb = (0.03, 0.03, 0.03)
 OPENING = Facade(width=0.96, height=0.96, seed=0.9)
+# Judgement: a pane that fills its frame, dark by the same seed.
+GLAZED = OPENING._replace(width=0.9, height=0.9)
 LEAD: Rgb = (0.14, 0.145, 0.15)
 # Judgement: Falun red, the paint of Swedish wooden houses.
 FALUN: Rgb = (0.24, 0.05, 0.035)
@@ -1251,7 +1253,7 @@ def _boat(
     wide_m = float(np.ptp(outline @ left))
     faces.worn = 0.3 * faces.worn  # Judgement: a boat is painted more than a house.
 
-    def spar(at: float, to: float, wide: float) -> np.ndarray:
+    def along_keel(at: float, to: float, wide: float) -> np.ndarray:
         """Its plan along the keel, both ends as shares of the hull from the stern."""
         a, b = stern + ahead * long_m * at, stern + ahead * long_m * to
         side = left * wide / 2
@@ -1262,16 +1264,16 @@ def _boat(
     # Judgement: a sailing boat's low cabin and a motor boat's wheelhouse.
     cabin = (0.3, 0.7, 0.55, 0.45) if sails else (0.3, 0.65, 0.7, 1.5)
     low, high, share, up_m = cabin
-    faces.box(spar(low, high, share * wide_m), deck, deck + up_m, PLASTER)
+    faces.box(along_keel(low, high, share * wide_m), deck, deck + up_m, PLASTER)
     if not sails:
         return
     # Judgement: a mast 1.2 to 1.4 hulls high, stepped over half way to the bow.
     thick_m, step = 0.015 * long_m, 0.58
-    mast = spar(step, step + thick_m / long_m, thick_m)
+    mast = along_keel(step, step + thick_m / long_m, thick_m)
     faces.box(mast, deck, deck + rng.uniform(1.2, 1.4) * long_m, ALLOY)
     boom_m = deck + up_m + 0.6
     cover = _pick(rng, COVERS)
-    faces.box(spar(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
+    faces.box(along_keel(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
 
 
 def _fort(

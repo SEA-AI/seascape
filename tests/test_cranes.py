@@ -18,15 +18,16 @@ def _polygons(faces: Faces) -> list[np.ndarray]:
     return np.split(np.array(faces.corners), np.cumsum(faces.sizes)[:-1])
 
 
+def _hook(faces: Faces) -> np.ndarray:
+    """The middle of its hook."""
+    drawn = zip(_polygons(faces), faces.colours, strict=True)
+    return np.concatenate([p for p, rgb in drawn if rgb == cranes.HOOK]).mean(axis=0)
+
+
 def _reach_m(faces: Faces) -> tuple[float, float]:
     """How far from the axis it turns about its hook hangs, and how high its boom is."""
-    hook = [
-        p
-        for p, rgb in zip(_polygons(faces), faces.colours, strict=True)
-        if rgb == cranes.HOOK
-    ]
-    middle = np.concatenate(hook)[:, :2].mean(axis=0)
-    return float(np.hypot(*middle)), float(np.array(faces.corners)[:, 2].max())
+    out_m = float(np.hypot(*_hook(faces)[:2]))
+    return out_m, float(np.array(faces.corners)[:, 2].max())
 
 
 @pytest.mark.parametrize("crane", ["mobile", "hoist"])
@@ -61,10 +62,16 @@ def test_a_boom_lifts_the_higher_the_nearer_its_hook_hangs() -> None:
     assert np.interp(30.0, out_m, up_m) == pytest.approx(58.7, abs=2.0)
 
 
-def test_a_boom_leans_over_the_water() -> None:
-    for seed in SEEDS:
-        corners = np.array(_grown("mobile", seed).corners)
-        assert corners[corners[:, 2].argmax(), 1] > 0.0
+def test_a_hook_hangs_no_further_out_than_published() -> None:
+    out_m = [_reach_m(_grown("mobile", seed))[0] for seed in range(100)]
+    assert 10.5 <= min(out_m) < 14.0
+    assert 44.0 < max(out_m) <= 48.0
+
+
+def test_a_boom_turns_over_the_water() -> None:
+    hooks = np.array([_hook(_grown("mobile", seed)) for seed in SEEDS])
+    assert (hooks[:, 1] > 0.0).all()
+    assert np.ptp(np.degrees(np.arctan2(hooks[:, 0], hooks[:, 1]))) > 45.0
 
 
 def test_a_hoist_is_as_large_as_published() -> None:
@@ -75,9 +82,21 @@ def test_a_hoist_is_as_large_as_published() -> None:
 
 
 def test_a_mast_passes_a_hoist_from_the_front() -> None:
-    corners = np.array(_grown("hoist").corners)
-    aloft = corners[(corners[:, 2] > 5.0) & (corners[:, 1] > 0.0)]
-    assert np.abs(aloft[:, 0]).min() > 2.0
+    aloft = [
+        p
+        for p in _polygons(_grown("hoist"))
+        if p[:, 2].min() > 5.0 and p[:, 1].max() > 0.0
+    ]
+    assert not [p for p in aloft if p[:, 0].min() < 2.0 and p[:, 0].max() > -2.0]
+
+
+def test_a_sling_is_as_long_as_published() -> None:
+    faces = _grown("hoist")
+    drawn = zip(_polygons(faces), faces.colours, strict=True)
+    band = np.concatenate([p for p, rgb in drawn if rgb == cranes.WEBBING])
+    edge = np.unique(band[band[:, 1] == band[:, 1].min()].round(6), axis=0)
+    long_m = np.hypot(*np.diff(edge[:, [0, 2]], axis=0).T).sum()
+    assert long_m == pytest.approx(7.92, abs=0.05)
 
 
 @pytest.mark.parametrize("crane", ["mobile", "hoist"])

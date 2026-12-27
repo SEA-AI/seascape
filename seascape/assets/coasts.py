@@ -182,7 +182,7 @@ class MooredShip(_Standing):
 
 
 class Crane(_Standing):
-    """A crane on a quay, its front the water."""
+    """A crane on a quay, its front to the water."""
 
     kind: Literal["crane"]
     crane: CraneName

@@ -445,10 +445,8 @@ def spaced(line_m: np.ndarray, apart_m: float) -> np.ndarray:
 def plot(
     p_chart: tuple[float, float], facing_rad: float, base_m: np.ndarray
 ) -> np.ndarray:
-    """(4, 2): the rectangle under a body that `stood` stands there."""
-    (x0, y0), (x1, y1) = base_m.min(axis=0), base_m.max(axis=0)
-    corners_m = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-    return np.array(p_chart) + corners_m @ _facing(facing_rad).T
+    """(4, 2): the smallest rectangle under a body that `stood` stands there."""
+    return boxed(np.array(p_chart) + base_m @ _facing(facing_rad).T).plan()
 
 
 def stood(
