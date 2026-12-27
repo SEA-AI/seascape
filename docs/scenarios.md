@@ -126,7 +126,6 @@ name = "portsmouth"
 [place.coast]
 chart = "portsmouth"
 range_m = 800.0
-woods = "broadleaf"
 ```
 
 World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.

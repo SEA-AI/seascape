@@ -717,30 +717,6 @@
             }
           ]
         },
-        "woods": {
-          "description": "Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
-          "default": "nordic",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WoodsName"
-            },
-            {
-              "$ref": "#/$defs/Uniform"
-            },
-            {
-              "$ref": "#/$defs/LogUniform"
-            },
-            {
-              "$ref": "#/$defs/Triangular"
-            },
-            {
-              "$ref": "#/$defs/Integer"
-            },
-            {
-              "$ref": "#/$defs/Choice"
-            }
-          ]
-        },
         "boulders": {
           "title": "Boulders",
           "description": "Share of the places for a boulder on its bare ground that hold one: a harbour's few to a skerry's many.",

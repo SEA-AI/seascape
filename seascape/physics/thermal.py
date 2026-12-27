@@ -300,6 +300,30 @@ ZONES: dict[ZoneName, Zone] = {
 # Judgement: absorptance, grey rock.
 ROCK = Zone(0.95, (0.5, 0.9), 0.7, "ground", _U_ROCK_W_M2K)
 
+# Walls. Conductivity, density and heat capacity: brick, and pine
+# (https://www.electronics-cooling.com/2008/02/thermal-properties-of-building-materials/).
+# Emissivity: rough red brick 0.93
+# (https://www.engineeringtoolbox.com/emissivity-coefficients-d_447.html), and paint's.
+# Judgement: a wall is deep, so a day's heat doesn't reach the rooms.
+BRICK = Zone(
+    0.93,
+    PAINT_ABSORPTANCE,
+    GREY_PAINT_ABSORPTANCE,
+    "ground",
+    _daily_u_w_m2k(0.7, 1600.0, 840.0),
+)
+TIMBER = Zone(
+    _PAINT_EMISSIVITY,
+    PAINT_ABSORPTANCE,
+    GREY_PAINT_ABSORPTANCE,
+    "ground",
+    _daily_u_w_m2k(0.12, 510.0, 1350.0),
+)
+# Double glazing, 2.8 W m^-2 K^-1 (https://www.designingbuildings.co.uk/wiki/U-values),
+# without the 0.04 m^2 K W^-1 of outer film that ISO 6946 counts in it and the balance
+# adds itself.
+DOUBLE_GLAZING = replace(ZONES["glass"], u_w_m2k=1.0 / (1.0 / 2.8 - 0.04))
+
 
 def canopy(tree_height_m: float) -> Zone:
     """Trees of that mean height.

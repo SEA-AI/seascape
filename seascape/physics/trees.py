@@ -24,9 +24,11 @@ BUSH_SPACING = 0.16
 # Judgement: undergrowth's places over a scenario's land. More of them than this take
 # more memory than the trees do.
 BUSHES_MAX = 1e6
-# Judgement: trees around a real coast's chart. Fewer leave gaps in its woods, more
-# take more memory than the trees near by do.
+# Judgement: places for trees around a real coast's chart. Fewer leave gaps in its
+# woods, more take more memory.
 FAR_MAX = 2e6
+# Judgement: hedgerow and garden trees' share of the places a wood would fill.
+FIELD_TREES = 0.06
 
 GOLDEN_RAD = np.pi * (3.0 - np.sqrt(5.0))
 SIDES = 5
@@ -37,8 +39,7 @@ CROWN_SHARE = 0.4
 
 
 class Species(NamedTuple):
-    """A tree 1 m tall. Judgement throughout, by eye on Nordic and English
-    shores.
+    """A tree 1 m tall. Judgement throughout, by eye on Nordic and English shores.
 
     Attributes:
         outline: Up the crown, its height over the tree's and radius over the crown's.
@@ -219,13 +220,18 @@ class Woods(NamedTuple):
     Attributes:
         stand: How many different trees of each species it repeats.
         bushes: The same, of its undergrowth.
-        stray: How much of its density undergrowth keeps past the wood, were the island
-            all forest.
+        stray: The share of its density undergrowth keeps on open ground; an island's
+            `tree_cover` scales it.
     """
 
     stand: Mapping[SpeciesName, int]
     bushes: Mapping[SpeciesName, int]
     stray: float
+
+    @property
+    def canopy_rgb(self) -> tuple[Rgba, Rgba]:
+        """The leaves of its commonest species."""
+        return SPECIES[max(self.stand, key=self.stand.__getitem__)].leaf_rgb
 
 
 # Judgement: the mixes, by eye. The nordic one is in spring, so some of it is bare.
@@ -253,6 +259,11 @@ class Tree(NamedTuple):
     faces: np.ndarray
     normals: np.ndarray
     leafy: np.ndarray
+
+
+def spacing_m(area_m2: float, most: float) -> float:
+    """How far apart to keep things for `area_m2` to hold no more than `most`."""
+    return float(np.sqrt(area_m2 / most))
 
 
 def _unit(v: np.ndarray) -> np.ndarray:

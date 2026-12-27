@@ -447,10 +447,6 @@ class Coast(Model):
         le=60.0,
         description="Mean height of its trees.",
     )
-    woods: trees.WoodsName = Field(
-        default="nordic",
-        description="Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
-    )
     boulders: float = Field(
         default=0.1,
         ge=0.0,

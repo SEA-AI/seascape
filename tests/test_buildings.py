@@ -1,0 +1,432 @@
+"""A town grown from outlines: the shapes, and what the bands see of them."""
+
+import math
+from pathlib import Path
+
+import bpy
+import numpy as np
+import pytest
+from mathutils import Matrix
+
+from seascape.blender import blend, buildings, heat, rigs
+from seascape.physics import lwir
+from seascape.physics.buildings import (
+    BLANK,
+    Facade,
+    Faces,
+    Footprint,
+    Kind,
+    Part,
+    grow,
+    inset,
+    within,
+)
+from tests.probes import probe
+from tests.scenarios import variant
+
+HOUSE = np.array([[0, 0], [12, 0], [12, 9], [0, 9]], float)
+TERRACE = np.array([[0, 0], [60, 0], [60, 30], [0, 30]], float)
+SHED = np.array([[0, 0], [40, 0], [40, 18], [0, 18]], float)
+NARROW = np.array([[0, 0], [9, 0], [9, 5.5], [0, 5.5]], float)
+NOTCHED = np.array([[0, 0], [14, 0], [14, 7], [9, 7], [9, 12], [0, 12]], float)
+COURT = np.array(
+    [[0, 0], [24, 0], [24, 14], [15, 14], [15, 9], [9, 9], [9, 14], [0, 14]], float
+)
+L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], float)
+FLOOR_M, FOOT_M = 5.0, 3.0
+TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
+AWAY_M = np.array([900.0, -700.0])
+
+
+def _grown(outline: np.ndarray, kind: Kind, height_m: float, seed: int) -> Faces:
+    faces = Faces()
+    footprint = Footprint(outline, FLOOR_M, FOOT_M, height_m, kind)
+    grow(faces, footprint, "nordic", np.random.default_rng(seed))
+    return faces
+
+
+def _sorted(rows: np.ndarray) -> np.ndarray:
+    return rows[np.lexsort(np.round(rows, 2).T)]
+
+
+def _of(faces: Faces, part: Part) -> list[np.ndarray]:
+    """The corners of each of `part`'s faces, (N, 3) each."""
+    split = np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1])
+    return [f for f, p in zip(split, faces.parts, strict=True) if p is part]
+
+
+SHAPES = [
+    pytest.param(HOUSE, "house", 6.0, id="house"),
+    pytest.param(L_SHAPE, "block", 9.0, id="L"),
+    pytest.param(L_SHAPE * 0.3, "house", 6.0, id="small-L"),
+    pytest.param(NOTCHED, "house", 6.0, id="notched"),
+    pytest.param(COURT, "house", 6.0, id="court"),
+    pytest.param(TERRACE, "block", 30.0, id="tall"),
+    pytest.param(SHED, "shed", 8.0, id="shed"),
+    pytest.param(SHED, "church", 9.0, id="church"),
+    pytest.param(L_SHAPE, "church", 9.0, id="L-church"),
+]
+SEEDS = range(20)
+
+
+@pytest.mark.parametrize(("outline", "kind", "height_m"), SHAPES)
+def test_a_building_stands_on_its_outline(
+    outline: np.ndarray, kind: Kind, height_m: float
+) -> None:
+    turned = outline @ TURN.T + AWAY_M
+    grown = [_grown(turned, kind, height_m, seed) for seed in SEEDS]
+    corners = np.concatenate([np.array(faces.corners, float) for faces in grown])
+    plan = (corners[:, :2] - AWAY_M) @ TURN
+    assert corners[:, 2].min() == FOOT_M
+    assert min(max(c[2] for c in faces.corners) for faces in grown) > FLOOR_M + 5.0
+    # Judgement: eaves, rails and cornices stand out less than 2 m.
+    assert (plan.min(0) > outline.min(0) - 2.0).all()
+    assert (plan.max(0) < outline.max(0) + 2.0).all()
+
+
+@pytest.mark.parametrize(("outline", "kind", "height_m"), SHAPES)
+def test_a_wall_stands_along_every_edge(
+    outline: np.ndarray, kind: Kind, height_m: float
+) -> None:
+    """Anticlockwise from outside, from the foot up."""
+    turned = outline @ TURN.T + AWAY_M
+    edges = _sorted(np.c_[turned, np.roll(turned, -1, 0)])
+    wrong = []
+    for seed in SEEDS:
+        walls = _of(_grown(turned, kind, height_m, seed), Part.WALL)
+        based = np.array([w[:2, :2].ravel() for w in walls if w[0, 2] == FOOT_M])
+        if len(based) != len(edges) or np.abs(_sorted(based) - edges).max() > 0.01:
+            wrong.append(seed)
+    assert wrong == []
+
+
+@pytest.mark.parametrize(("outline", "kind", "height_m"), SHAPES)
+def test_a_roof_covers_the_whole_building(
+    outline: np.ndarray, kind: Kind, height_m: float
+) -> None:
+    grid = np.random.default_rng(0).uniform(0.0, 60.0, (3000, 2))
+    points = grid[within(outline, grid)]
+    leaking = []
+    for seed in SEEDS:
+        faces = _grown(outline, kind, height_m, seed)
+        tops = _of(faces, Part.ROOF) + _of(faces, Part.DECK)
+        under = np.any([within(top[:, :2], points) for top in tops], axis=0)
+        if not under.all():
+            leaking.append(seed)
+    assert leaking == []
+
+
+def test_no_loft_window_stands_through_the_roof() -> None:
+    """On a narrow house, whose gable has little room for one."""
+    through = []
+    for seed in range(200):
+        faces = _grown(NARROW, "house", 6.0, seed)
+        roof = [top for top in _of(faces, Part.ROOF) if np.ptp(top[:, 2]) > 0.5]
+        for wall in _of(faces, Part.WALL):
+            ends = np.abs(wall[:, 0] - NARROW[:, 0].mean()) > np.ptp(NARROW[:, 0]) / 2
+            if ends.all() and wall[0, 2] > FLOOR_M:
+                through += [seed for c in wall if c[2] > _height_m(roof, c[1]) + 0.01]
+    assert through == []
+
+
+def _height_m(roof: list[np.ndarray], y: float) -> float:
+    """Of a ridged roof along x, over `y`."""
+    slopes = (np.interp(y, *top[np.argsort(top[:, 1])][:, 1:].T) for top in roof)
+    return max(slopes)
+
+
+def test_a_high_rise_has_a_flat_roof() -> None:
+    assert not any(_of(_grown(HOUSE, "block", 40.0, s), Part.ROOF) for s in SEEDS)
+
+
+def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
+    def top_m(outline: np.ndarray, height_m: float) -> float:
+        return max(c[2] for c in _grown(outline, "church", height_m, 0).corners)
+
+    # By hand: the spire of an 18 m wide nave, 3.9 of a tower 8 m wide over its walls.
+    assert top_m(SHED, 9.0) == pytest.approx(FLOOR_M + 9.0 + 3.9 * 8.0)
+    assert top_m(SHED, 20.0) == pytest.approx(FLOOR_M + 20.0 + 3.9 * 8.0)
+    assert top_m(HOUSE / 3.0, 4.0) < FLOOR_M + 10.0
+
+
+def test_a_spire_stands_only_where_the_plan_has_room_for_it() -> None:
+    """A deep notch leaves the box's middle inside but not a tower about it."""
+
+    def top_m(notch_y: float) -> float:
+        notch = [(15, 20), (15, notch_y), (5, notch_y), (5, 20)]
+        outline = np.array([(0, 0), (20, 0), (20, 20), *notch, (0, 20)], float)
+        return max(c[2] for c in _grown(outline, "church", 9.0, 0).corners)
+
+    assert top_m(11.0) < FLOOR_M + 20.0
+    assert top_m(15.0) > FLOOR_M + 30.0
+
+
+def test_balconies_hang_outside_from_the_first_floor_up() -> None:
+    hung = []
+    for seed in SEEDS:
+        faces = _grown(TERRACE, "block", 30.0, seed)
+        trim = np.concatenate(_of(faces, Part.TRIM))
+        # Judgement: a rail is a metre or more out, a cornice half that.
+        out = np.maximum(-trim[:, :2], trim[:, :2] - TERRACE.max(0)).max(1)
+        hung += trim[out > 0.9, 2].tolist()
+    # By hand: 30 m in ten storeys, a slab hanging 0.2 m under the first floor's.
+    assert min(hung) == pytest.approx(FLOOR_M + 3.0 - 0.2)
+
+
+def test_only_a_shed_has_no_windows() -> None:
+    def glazed(kind: Kind) -> bool:
+        faces = _grown(SHED, kind, 8.0, 0)
+        return any(facade.width > 0.0 for facade in faces.facades)
+
+    assert glazed("house")
+    assert not glazed("shed")
+
+
+@pytest.mark.parametrize(
+    "mapped",
+    [
+        pytest.param(HOUSE[::-1], id="clockwise"),
+        pytest.param(np.insert(HOUSE, 1, [6.0, 0.0], axis=0), id="needless-corner"),
+    ],
+)
+def test_a_map_s_careless_outline_grows_the_same_walls(mapped: np.ndarray) -> None:
+    walls, clean = (
+        np.array(_of(_grown(outline, "block", 30.0, 0), Part.WALL))
+        for outline in (mapped, HOUSE)
+    )
+    edges, wanted = (w[:, :2, :2].reshape(-1, 4) for w in (walls, clean))
+    assert _sorted(edges) == pytest.approx(_sorted(wanted))
+
+
+def test_an_outline_without_area_grows_nothing() -> None:
+    assert _grown(HOUSE * (1.0, 0.0), "house", 6.0, 0).corners == []
+
+
+def test_no_window_is_cut_at_a_corner_or_a_floor() -> None:
+    faces = _grown(L_SHAPE, "block", 14.0, 0)
+    corners, bays = np.array(faces.corners, float), np.array(faces.bays)
+    walls = np.repeat([p is Part.WALL for p in faces.parts], faces.sizes)
+    assert bays[walls, 0] == pytest.approx(np.round(bays[walls, 0]))
+    floor = walls & (corners[:, 2] >= FLOOR_M)
+    assert bays[floor, 1] == pytest.approx(np.round(bays[floor, 1]))
+    top = walls & (corners[:, 2] == FLOOR_M + 14.0)
+    foot = walls & (corners[:, 2] == FOOT_M)
+    storey_m = 14.0 / bays[top, 1].max()
+    assert bays[foot, 1] == pytest.approx((FOOT_M - FLOOR_M) / storey_m)
+
+
+def test_an_outline_moves_in_until_it_would_fold() -> None:
+    inner = inset(L_SHAPE, 3.0)
+    assert inner is not None
+    assert inner[0] == pytest.approx([3.0, 3.0])
+    assert inner[3] == pytest.approx([12.0, 12.0])
+    # By hand: its arms are 15 m wide, so 7.5 m closes them.
+    assert inset(L_SHAPE, 7.6) is None
+    notched = [[0, 0], [40, 0], [40, 20], [22, 20], [20, 5], [18, 20], [0, 20]]
+    # By hand: the notch's tip is 5 m off the far wall.
+    assert inset(np.array(notched, float), 4.0) is None
+
+
+def test_a_corner_mapped_twice_is_one() -> None:
+    triangle = np.array([[0, 0], [20, 0], [20, 0], [0, 20]], float)
+    faces = _grown(triangle, "block", 9.0, 0)
+    assert np.isfinite(faces.corners).all()
+    assert len([w for w in _of(faces, Part.WALL) if w[0, 2] == FOOT_M]) == 3
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_mesh_keeps_each_face_s_corners_and_part() -> None:
+    gabled = next(f for s in SEEDS if 3 in (f := _grown(HOUSE, "house", 6.0, s)).sizes)
+    mesh = buildings.raised("house", gabled, "nordic", None).data
+    assert [len(p.vertices) for p in mesh.polygons] == gabled.sizes
+    parts = [mesh.materials[p.material_index].name for p in mesh.polygons]
+    assert parts == [f"building_{part.name.lower()}" for part in gabled.parts]
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_town_keeps_its_houses_when_only_some_are_in_view() -> None:
+    """The one ahead is drawn the same, the one abeam plain."""
+    town = [
+        Footprint(HOUSE + at, 0.0, -2.0, 6.0, "house")
+        for at in ([200.0, 0.0], [0.0, 200.0])
+    ]
+    scenario = variant()
+    built = rigs.add_rigs(scenario)
+    seen = rigs.views(scenario, "eo", built.cameras)
+    whole, culled = (
+        buildings.add_buildings(
+            "town", town, "nordic", None, np.random.default_rng(3), views
+        ).data
+        for views in (None, seen)
+    )
+
+    def ahead(mesh: bpy.types.Mesh) -> np.ndarray:
+        co = np.array([v.co for v in mesh.vertices])
+        return co[co[:, 1] > 100.0]
+
+    assert ahead(whole) == pytest.approx(ahead(culled))
+    abeam = len(culled.vertices) - len(ahead(culled))
+    # By hand: four walls and a top.
+    assert abeam == 5 * 4
+
+
+PALE, DARK = (0.7, 0.7, 0.7), (0.1, 0.1, 0.1)
+PATCHES = ("pale", "dark", "shaded", "glazed")
+PATCH_PX = 32
+
+
+def _patches(worn: float) -> Faces:
+    """A closed block, its front of four walls 4 m square facing -Y: one pale, one dark,
+    a pale one under a slab, and a pale one that is nearly all window.
+    """
+    faces = Faces(worn=worn)
+    looks = ((PALE, BLANK), (DARK, BLANK), (PALE, BLANK), (PALE, Facade(0.9, 0.9)))
+    for i, (rgb, facade) in enumerate(looks):
+        x = 4.0 * i
+        corners = [(x, 0, 0), (x + 4, 0, 0), (x + 4, 0, 4), (x, 0, 4)]
+        bays = [(0.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)]
+        faces.add(corners, Part.WALL, rgb, bays, facade)
+    slab = [(8.0, 0, 4), (12.0, 0, 4), (12.0, -3, 4), (8.0, -3, 4)]
+    faces.add(slab, Part.TRIM, PALE)
+    behind = [(16, 3, 0), (0, 3, 0), (0, 3, 4), (16, 3, 4)]
+    over = [(0, 0, 4), (16, 0, 4), (16, 3, 4), (0, 3, 4)]
+    for face in (behind, over):
+        faces.add(face, Part.TRIM, PALE)
+    return faces
+
+
+@pytest.fixture
+def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
+    """How bright each of `PATCHES` is off its middle, under a dim even sky, with the
+    sun behind the camera in LWIR.
+    """
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    behind = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
+    band, worn = request.param
+    warm = heat.surroundings(variant(sky=behind)) if band == "ir" else None
+    buildings.raised("town", _patches(worn), "british", warm)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.world = bpy.data.worlds.new("sky")
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1.0,) * 4
+    sc.render.resolution_x, sc.render.resolution_y = 4 * PATCH_PX, PATCH_PX
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    lens = bpy.data.cameras.new("lens")
+    lens.type, lens.ortho_scale = "ORTHO", 16.0
+    probe(lens, at=(8.0, -20.0, 2.0), pitch_deg=90.0, samples=16)
+    sc.render.filepath = str(tmp_path / "a.exr")
+    bpy.ops.render.render(write_still=True)
+    across = blend.read(tmp_path / "a.exr")[..., 0]
+    patches = across.reshape(PATCH_PX, 4, PATCH_PX)[..., 18:26]
+    seen = np.median(patches[10:22], axis=(0, 2)).tolist()
+    ends = {"low": patches[26:30, 0], "high": patches[2:6, 0]}
+    return dict(zip(PATCHES, seen, strict=True)) | {
+        k: float(np.median(v)) for k, v in ends.items()
+    }
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("ir", 0.0)], indirect=True)
+def test_the_sun_warms_a_wall_by_its_colour_and_what_is_over_it(
+    patch: dict[str, float],
+) -> None:
+    kelvin = {k: float(lwir.brightness_temperature(v)) for k, v in patch.items()}
+    # Judgement: 0.3 K, well past what the render's grain moves a median.
+    assert kelvin["dark"] > kelvin["pale"] + 0.3
+    assert kelvin["shaded"] < kelvin["pale"] - 0.3
+    assert kelvin["low"] == pytest.approx(kelvin["pale"], abs=0.1)
+    assert kelvin["high"] == pytest.approx(kelvin["pale"], abs=0.1)
+    assert kelvin["glazed"] < kelvin["pale"] - 0.3
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("eo", 0.0)], indirect=True)
+def test_a_window_looks_darker_than_its_wall(patch: dict[str, float]) -> None:
+    # By hand: fresh paint keeps its reflectance under a sky of 1.
+    assert patch["pale"] == pytest.approx(PALE[0], abs=0.03)
+    assert patch["dark"] < patch["pale"] / 3
+    assert patch["glazed"] < patch["pale"] / 2
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_rolled_view_keeps_what_its_leaning_side_takes_in() -> None:
+    """A tower that only its top brings into the frame."""
+    scenario = variant()
+    level = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)[0]
+    rolled = level._replace(
+        matrix=level.matrix @ Matrix.Rotation(math.radians(10.0), 4, "Z")
+    )
+    aside = 200.0 * math.tan(level.angle_x_rad / 2)
+    feet = np.array([[-aside - 5.0, 200.0, 0.0], [aside + 5.0, 200.0, 0.0]])
+    tops = feet + np.array([0.0, 0.0, 90.0])
+    assert rigs.boxes_framed(level, feet, tops).sum() == 0
+    beside = np.array([20.0, 0.0, 0.0])
+    assert rigs.boxes_framed(level, feet - beside, tops + beside).all()
+    assert rigs.boxes_framed(rolled, feet, tops).sum() == 1
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("eo", 1.0)], indirect=True)
+def test_a_shabby_wall_is_stained(patch: dict[str, float]) -> None:
+    assert patch["pale"] < PALE[0] - 0.1
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("patch", [("ir", 1.0)], indirect=True)
+def test_stains_warm_a_pale_wall(patch: dict[str, float]) -> None:
+    """More than a clean one, which is cooler than a dark one by a lot."""
+    kelvin = {k: float(lwir.brightness_temperature(v)) for k, v in patch.items()}
+    # Judgement: a clean pale wall stays 7 K cooler than a dark one.
+    assert kelvin["dark"] - kelvin["pale"] < 4.0
+
+
+def test_only_the_ground_floor_stands_in_the_damp() -> None:
+    """The storeys of a loft or a dormer count on from those below."""
+    low = []
+    for seed in SEEDS:
+        faces = _grown(HOUSE, "house", 6.0, seed)
+        bays = np.split(np.array(faces.bays), np.cumsum(faces.sizes)[:-1])
+        for wall, part, bay in zip(
+            np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1]),
+            faces.parts,
+            bays,
+            strict=True,
+        ):
+            if part is Part.WALL and wall[:, 2].min() > FLOOR_M:
+                low.append(bay[:, 1].min())
+    assert low
+    assert min(low) >= 1.0
+
+
+def test_each_building_is_as_shabby_as_its_own_draw() -> None:
+    wear = [set(_grown(HOUSE, "house", 6.0, seed).wear) for seed in SEEDS]
+    assert all(len(w) == 1 for w in wear)
+    assert np.ptp([w.pop() for w in wear]) > 0.5
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_house_any_camera_sees_is_whole() -> None:
+    scenario = variant()
+    ahead = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)[0]
+    astern = ahead._replace(matrix=Matrix.Rotation(math.pi, 4, "Z") @ ahead.matrix)
+    town = [Footprint(HOUSE + np.array([0.0, 200.0]), 0.0, -2.0, 6.0, "house")]
+    alone, both = (
+        buildings.add_buildings(
+            "town", town, "nordic", None, np.random.default_rng(3), views
+        ).data
+        for views in ([ahead], [astern, ahead])
+    )
+    assert len(both.vertices) == len(alone.vertices) > 5 * 4
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_fisheye_frames_what_stands_beside_it() -> None:
+    scenario = variant()
+    view = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)[0]
+    camera = view.mount.camera
+    lens = camera.lens.model_copy(update={"fisheye": (0.0, 0.0, 0.0, 0.0)})
+    wide = camera.model_copy(update={"lens": lens})
+    fisheye = view._replace(mount=view.mount._replace(camera=wide))
+    abeam = np.array([[200.0, 0.0, 0.0]]), np.array([[210.0, 10.0, 9.0]])
+    assert not rigs.boxes_framed(view, *abeam).any()
+    assert rigs.boxes_framed(fisheye, *abeam).all()

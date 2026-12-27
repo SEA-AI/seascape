@@ -26,7 +26,7 @@ from seascape.blender.faces import floats
 from seascape.blender.heat import Heat, sheltered
 from seascape.blender.houses import houses
 from seascape.blender.land_heat import bark_skin, canopy_skin, ground_skin, tree_tone
-from seascape.blender.rigs import View
+from seascape.blender.rigs import View, framed
 from seascape.config import Land, Scenario, Sky, substream
 from seascape.physics import earth, sight, terrain, thermal, trees
 
@@ -138,7 +138,7 @@ def add_land(
     )
     rocks = boulder_meshes(substream(scenario.seed, "land/boulders"))
     grown = {
-        name: grown_woods(name, substream(scenario.seed, "land/trees"))
+        name: grown_woods(trees.WOODS[name], substream(scenario.seed, "land/trees"))
         for name in dict.fromkeys(
             land.woods for land in scenario.land if land.tree_cover
         )
@@ -148,7 +148,7 @@ def add_land(
         lee = None if heat is None else sheltered(heat)
         kinds = houses(lee, substream(scenario.seed, "land/houses"))
     forests_m2 = sum(land.forest_m2 for land in scenario.land)
-    closest_bush_m = math.sqrt(forests_m2 / trees.BUSHES_MAX)
+    closest_bush_m = trees.spacing_m(forests_m2, trees.BUSHES_MAX)
     tops_m = []
     islands: list[Island] = []
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
@@ -210,7 +210,7 @@ def wood(
     """
     stand, undergrowth = grown
     return [
-        canopy(name, stand, look, tall_m),
+        treetops(name, stand, look, tall_m),
         Layer(
             found=_wood(f"bushes_{name}", undergrowth, look),
             spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
@@ -221,7 +221,7 @@ def wood(
     ]
 
 
-def canopy(
+def treetops(
     name: str,
     stand: Grown,
     look: Look,
@@ -229,8 +229,8 @@ def canopy(
     closest_m: float = 0.0,
     stray: float = 0.0,
 ) -> Layer:
-    """A forest's trees alone, no closer than `closest_m`, which `stray` onto that share
-    of the open ground.
+    """A forest's trees alone, at least `closest_m` apart, on `stray` of the open
+    ground's places too.
     """
     return Layer(
         found=_wood(f"trees_{name}", stand, look),
@@ -269,8 +269,9 @@ def painted() -> Look:
 
 
 def radiating(tree_height_m: float, heat: Heat) -> Look:
-    """What an LWIR camera sees, under trees of that mean height. Birches keep a
-    conifer's heat balance.
+    """What an LWIR camera sees, under trees of that mean height. Limitation:
+    broadleaves keep a conifer's heat balance,
+    https://github.com/SEA-AI/seascape/issues/657.
     """
     canopy = thermal.canopy(tree_height_m)
     crown = partial(
@@ -621,7 +622,7 @@ def _shown(
     """
     outside = np.arange(len(starts))
     for view in views:
-        outside = outside[~_framed(view, starts[outside], ends[outside])]
+        outside = outside[~framed(view, starts[outside], ends[outside])]
     shown = np.ones(len(starts), dtype=bool)
     shown[outside] = False
     behind = np.flatnonzero(shown)
@@ -632,28 +633,6 @@ def _shown(
             behind = behind[~skyline.clears(points)]
     shown[behind] = False
     return shown
-
-
-def _framed(view: View, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
-    """Which lines from `starts` to `ends`, (N, 3) each, cross between the sides of the
-    view's frame; all of them for a fisheye.
-
-    Each side clips a line to the fractions of it inside, by both ends' distances.
-    """
-    if view.mount.camera.lens.fisheye is not None:
-        return np.ones(len(starts), dtype=bool)
-    T_world_camera = np.array(view.matrix)
-    across = math.tan(view.angle_x_rad / 2)
-    sides = np.array([[1.0, 0.0, -across], [-1.0, 0.0, -across]]).T
-    start, end = (
-        (points - T_world_camera[:3, 3]) @ T_world_camera[:3, :3] @ sides
-        for points in (starts, ends)
-    )
-    with np.errstate(divide="ignore", invalid="ignore"):
-        crossing = start / (start - end)
-    enters = np.where(start >= 0.0, 0.0, np.where(end >= 0.0, crossing, np.inf))
-    leaves = np.where(end >= 0.0, 1.0, np.where(start >= 0.0, crossing, -np.inf))
-    return enters.max(axis=1) <= leaves.min(axis=1)
 
 
 def _house(
@@ -672,9 +651,8 @@ def _house(
         bpy.context.scene.collection.objects.link(house)
 
 
-def grown_woods(name: trees.WoodsName, rng: np.random.Generator) -> tuple[Grown, Grown]:
-    """The trees and the bushes of those woods."""
-    woods = trees.WOODS[name]
+def grown_woods(woods: trees.Woods, rng: np.random.Generator) -> tuple[Grown, Grown]:
+    """Its trees and its bushes."""
     return grown_trees(woods.stand, rng), grown_trees(woods.bushes, rng)
 
 

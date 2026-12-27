@@ -15,7 +15,6 @@ from seascape.blender.land import (
     YARD,
     Island,
     boulder_meshes,
-    canopy,
     ground,
     grown_woods,
     lit,
@@ -25,18 +24,14 @@ from seascape.blender.land import (
     plant,
     radiating,
     stones,
+    treetops,
     wood,
 )
 from seascape.blender.rigs import View
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
-from seascape.physics import coasts, sight, terrain, thermal, trees
-
-# Judgement: hedgerow and garden trees, over the places a wood would fill.
-FIELD_TREES = 0.06
-# Judgement: grass and crops, linear, from the darkest to the lightest.
-FIELD_RGB = ((0.05, 0.075, 0.02, 1.0), (0.15, 0.145, 0.055, 1.0))
+from seascape.physics import coasts, terrain, thermal, trees
 
 
 def add_coast(
@@ -56,7 +51,8 @@ def add_coast(
         radius_m: Earth's effective radius.
         heat: The LWIR build's surroundings; None in EO.
         hulls: What must stay afloat, in every frame.
-        views: Plant only what these see, and what shades it; None plants it all.
+        views: Plant only what these see, and what shades it, and draw buildings outside
+            them as plain blocks; None draws it all.
 
     Raises:
         OverlapError: Nowhere on its water keeps every hull off the land.
@@ -86,7 +82,9 @@ def add_coast(
         {FOREST: land.wooded, YARD: land.built},
         look.ground,
     )
-    grown = grown_woods(coast.woods, substream(seed, "coast/trees"))
+    described = library.library()[coast.chart]
+    woods = trees.WOODS[described.woods]
+    grown = grown_woods(woods, substream(seed, "coast/trees"))
     forest_m2 = land.wooded.sum() * hill.cell_m**2
     layers = [
         stones(
@@ -100,68 +98,53 @@ def add_coast(
             grown,
             look,
             tall_m,
-            math.sqrt(forest_m2 / trees.BUSHES_MAX),
-            trees.WOODS[coast.woods].stray,
+            trees.spacing_m(forest_m2, trees.BUSHES_MAX),
+            woods.stray,
         ),
     ]
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
-    plant([island], scenario.sky, heat, views)
     draws = substream(seed, "coast/buildings")
     town = [coasts.founded(s, land, spot, radius_m, draws) for s in chart.structures]
-    style = library.library()[coast.chart].style
-    add_buildings("coast_town", town, style, heat and sheltered(heat), draws)
-    first = next(iter(trees.WOODS[coast.woods].stand))
-    leaf_rgb = trees.SPECIES[first].leaf_rgb
-    skins = (
+    around = heat and sheltered(heat)
+    built = add_buildings("coast_town", town, described.style, around, draws, views)
+    far = coasts.hills(chart)
+    canopy, soil = thermal.canopy(tall_m), thermal.SOIL
+    hills = ground(
+        "coast_hills",
+        (far.x_m, far.x_m, far.up_m),
+        spot,
+        radius_m,
+        {FOREST: far.wooded, YARD: far.up_m < 0.0},
         look.ground,
-        _far("far_canopy", leaf_rgb, thermal.canopy(tall_m), heat),
-        _far("far_fields", FIELD_RGB, thermal.SOIL, heat),
     )
-    hills, far_hill, far_m = _hills(chart, spot, radius_m, skins)
-    far = chart.far
-    places = np.where(far.cover == coasts.TREES, 1.0, FIELD_TREES)[~far.sea].sum()
-    closest_m = math.sqrt(places * far.cell_m**2 / trees.FAR_MAX)
-    layer = canopy("coast_hills", grown[0], look, tall_m, closest_m, FIELD_TREES)
+    _skin(hills[0], far.fields, _far("far_fields", terrain.FIELD_RGB, soil, heat))
+    _skin(hills[0], far.wooded, _far("far_canopy", woods.canopy_rgb, canopy, heat))
+    places = np.where(far.wooded, 1.0, trees.FIELD_TREES)[far.up_m > 0.0].sum()
+    closest_m = trees.spacing_m(places * hills[1].cell_m ** 2, trees.FAR_MAX)
+    layer = treetops(
+        "coast_hills", grown[0], look, tall_m, closest_m, trees.FIELD_TREES
+    )
     planting = substream(seed, "coast/hills")
-    plant([Island(hills, far_hill, [layer], planting)], scenario.sky, heat, views)
+    plant([island, Island(*hills, [layer], planting)], scenario.sky, heat, views)
     return [
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
-        *(b.ground_m + b.height_m for b in town),
-        far_m + trees.SPREAD[1] * tall_m,
+        max(corner[2] for corner in built.bound_box),
+        float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
     ]
 
 
-def _hills(
-    chart: coasts.Chart,
-    spot: coasts.Spot,
-    radius_m: float,
-    skins: tuple[bpy.types.Material, bpy.types.Material, bpy.types.Material],
-) -> tuple[bpy.types.Object, sight.Hill, float]:
-    """The land around the chart's square, its grid, and its summit's height. Its skin
-    is bare ground's, or a forest's or fields' where its cover is those.
-    """
-    far = chart.far
-    middles_m = far.middles_m
-    p_chart = np.stack(np.meshgrid(middles_m, middles_m, indexing="ij"), axis=-1)
-    # A cell further in, or its slope up from the seabed shows as a strip of water:
-    # test_no_water_parts_the_square_from_the_land_around_it.
-    outside = np.abs(p_chart).max(axis=-1) > chart.half_m - far.cell_m
-    dry_m = np.maximum(far.ground_m, coasts.SHORE_M)
-    up_m = np.where(far.sea | ~outside, -terrain.SEABED_M, dry_m)
-    dry = up_m > 0.0
-    wooded = dry & (far.cover == coasts.TREES)
-    grid = middles_m, middles_m, up_m
-    masks = {FOREST: wooded, YARD: ~dry}
-    obj, hill = ground("coast_hills", grid, spot, radius_m, masks, skins[0])
-    corners = np.empty(4 * len(obj.data.polygons), np.int32)
-    obj.data.polygons.foreach_get("vertices", corners)
-    worn = np.zeros(len(obj.data.polygons), np.int32)
-    covers = far.cover == coasts.TREES, np.isin(far.cover, coasts.FIELDS)
-    for slot, cover in enumerate(covers, start=1):
-        obj.data.materials.append(skins[slot])
-        worn[cover.ravel()[corners.reshape(-1, 4)].mean(axis=1) >= 1 / 2] = slot
-    obj.data.polygons.foreach_set("material_index", worn)
-    return obj, hill, float(up_m.max())
+def _skin(obj: bpy.types.Object, covered: np.ndarray, skin: bpy.types.Material) -> None:
+    """Give `skin` to the faces with half their corners or more on `covered`."""
+    faces = obj.data.polygons
+    corners = np.empty(4 * len(faces), np.int32)
+    faces.foreach_get("vertices", corners)
+    worn = np.empty(len(faces), np.int32)
+    faces.foreach_get("material_index", worn)
+    worn[covered.ravel()[corners.reshape(-1, 4)].mean(axis=1) >= 1 / 2] = len(
+        obj.data.materials
+    )
+    obj.data.materials.append(skin)
+    faces.foreach_set("material_index", worn)
 
 
 def _far(
