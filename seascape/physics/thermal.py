@@ -335,6 +335,21 @@ TIMBER = Zone(
     "ground",
     _daily_u_w_m2k(0.12, 510.0, 1350.0),
 )
+# Roof tiles, clay or slate. Emissivity: a new red clay tile's, 0.88, which years
+# outdoors leave as it was (Paolini et al., Sol. Energy Mater. Sol. Cells 205 110264,
+# 2020, table 1). Judgement: thin, and open to the loft's air, so it stores nothing.
+TILE = Zone(0.88, PAINT_ABSORPTANCE, 0.75, "none", 0.0)
+# How much more of the sun than of its light a red surface reflects, for each step its
+# red lies over its green: iron oxides are bright in the near infrared. The same new
+# tile reflects 0.47 of the sun; Judgement: it is painted (0.34, 0.16, 0.1) here, 0.19
+# of the light. That gives common red brick an absorptance of 0.67, tabulated as 0.68
+# (https://www.engineeringtoolbox.com/solar-radiation-absorbed-materials-d_1568.html).
+RED_GAIN = (0.47 - 0.19) / (0.34 - 0.16)
+# Judgement: the share of the sun it absorbs that leaves moss as vapour, `SOIL`'s mean
+# of dry and wet. Watered moss on a roof in Seoul ran 6 to 7 K under the bare roof over
+# summer days, 20 K at most (Kim et al., Atmosphere 16(11) 1277, 2025,
+# doi:10.3390/atmos16111277).
+MOSS_VAPOUR = 13.0 / 30.0
 # Double glazing, 2.8 W m^-2 K^-1 (https://www.designingbuildings.co.uk/wiki/U-values),
 # without the 0.04 m^2 K W^-1 of outer film that ISO 6946 counts in it and the balance
 # adds itself.
