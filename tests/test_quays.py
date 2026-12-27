@@ -75,7 +75,6 @@ def test_no_hole_shows_beside_a_quay_s_paving() -> None:
     paved = np.zeros((980, 180), np.uint8)
     for piece in np.concatenate([run.paving_m for run in walls]) - start_m:
         cv2.fillPoly(paved, [np.round(piece[:, ::-1]).astype(np.int32)], 1)
-    # OpenCV looks up 32767 points at once at most.
     at = np.argwhere(paved >= 0)[::7]
     paved = paved[tuple(at.T)] > 0
     at = at + start_m
@@ -143,11 +142,11 @@ def test_a_mole_and_its_shore_share_one_wall() -> None:
 
 
 def test_nothing_stands_over_the_water() -> None:
-    chart = _chart([MOLE])
+    chart = _chart([Structure(_square(400.0, -130.0, 6.0, 270.0), "pier", None)])
     for seed in range(5):
         at = np.array(_dressed(chart, seed).corners)
         standing = at[at[:, 2] > quays.FLOOR_M + 1.2, :2]
-        assert _dry_m(chart, standing).min() > -4.0
+        assert _dry_m(chart, standing).min() > 0.0
 
 
 def test_a_wall_has_no_gaps() -> None:

@@ -375,6 +375,10 @@ class Land(Model):
         le=60.0,
         description="Mean height of its trees.",
     )
+    woods: trees.WoodsName = Field(
+        default="nordic",
+        description="Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
+    )
     tree_cover: float = Field(
         default=0.8,
         ge=0.0,
@@ -447,8 +451,8 @@ class Coast(Model):
         default=0.1,
         ge=0.0,
         le=1.0,
-        description="Share of the places for a boulder on its bare ground that hold "
-        "one: a harbour's few to a skerry's many.",
+        description="Share of the places for a boulder on its open ground, clear of "
+        "any beach, that hold one: none in a harbour to a skerry's many.",
     )
 
     @field_validator("chart")

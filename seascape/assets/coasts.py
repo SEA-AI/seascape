@@ -12,6 +12,8 @@ from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.terrain import Shore
+from seascape.physics.trees import WoodsName
 
 LIBRARY = resources.files("seascape.assets") / "coasts.toml"
 # The words each source asks for: https://www.openstreetmap.org/copyright, article 6 of
@@ -29,12 +31,14 @@ TERRAIN_CREDIT = (
 
 
 class Coast(FrozenModel):
-    """A coast's two files, what its houses look like, and how high over its mean sea
-    the tide marks its quays.
+    """A coast's two files, what its houses, woods and shore look like, and how high
+    over its mean sea the tide marks its quays.
     """
 
     description: str = Field(min_length=1)
     style: Style
+    woods: WoodsName
+    shore: Shore
     high_water_m: float = Field(ge=0.0)
     map: File
     terrain: File

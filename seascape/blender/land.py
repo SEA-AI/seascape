@@ -44,11 +44,22 @@ JOINT_TURN_RAD = (0.2, 0.3, 0.5)
 CRACK = 0.04
 CRACK_M = 0.12
 CRACK_SHADE = 0.65
-# The dark belt algae and lichen draw above the water. Judgement: its height, how far
-# its edge strays, and the light it keeps.
+# The dark belt above the water: algae and lichen on rock, or wet shingle. Judgement:
+# its height, how far its edge strays, and the light it keeps.
 SPLASH_M = 0.5
 SPLASH_STRAY_M = 0.3
 SPLASH_SHADE = 0.3
+# Judgement: the lumps feet and waves leave in shingle and turf, and how high they are.
+LUMPS_PER_M = 0.8
+LUMP_M = 0.25
+# Judgement: the weed the last tides left: how high over the sea it lies, half its
+# width, and the light it keeps.
+STRAND_M = 1.3
+STRAND_HALF_M = 0.2
+STRAND_SHADE = 0.55
+# Judgement: where a noise of 0 to 1 is under this, gardens and verges take a town's
+# ground: a quarter of it.
+VERGES = 0.35
 LEAN_RAD = 0.05
 BOULDERS = 5
 # Judgement: past twice the trees' mean height, what stands around hides little sky.
@@ -68,6 +79,7 @@ ALL_HIDDEN = 0.999
 FOREST = "forest"
 HEIGHT = "height_m"
 YARD = "yard"
+BEACH = "beach"
 
 type Grown = list[tuple[trees.SpeciesName, bpy.types.Mesh]]
 type Surface = Callable[
@@ -137,17 +149,18 @@ def add_land(
         else [radiating(land.tree_height_m, heat) for land in scenario.land]
     )
     rocks = boulder_meshes(substream(scenario.seed, "land/boulders"))
-    grown = substream(scenario.seed, "land/trees")
-    wooded = any(land.tree_cover for land in scenario.land)
-    stand, undergrowth = (
-        grown_trees(mix if wooded else {}, grown) for mix in (trees.STAND, trees.BUSHES)
-    )
+    grown = {
+        name: grown_woods(trees.WOODS[name], substream(scenario.seed, "land/trees"))
+        for name in dict.fromkeys(
+            land.woods for land in scenario.land if land.tree_cover
+        )
+    }
     kinds = []
     if any(land.houses for land in scenario.land):
         lee = None if heat is None else sheltered(heat)
         kinds = houses(lee, substream(scenario.seed, "land/houses"))
     forests_m2 = sum(land.forest_m2 for land in scenario.land)
-    closest_bush_m = math.sqrt(forests_m2 / trees.BUSHES_MAX)
+    closest_bush_m = trees.spacing_m(forests_m2, trees.BUSHES_MAX)
     tops_m = []
     islands: list[Island] = []
     for i, (land, look) in enumerate(zip(scenario.land, looks, strict=True)):
@@ -160,9 +173,9 @@ def add_land(
         tall_m = land.tree_height_m
         layers = [stones(str(i), rocks, look, terrain.BOULDER_COVER)]
         if land.tree_cover:
-            stray = trees.BUSH_STRAY * land.tree_cover
+            stray = trees.WOODS[land.woods].stray * land.tree_cover
             layers += wood(
-                str(i), (stand, undergrowth), look, tall_m, closest_bush_m, stray
+                str(i), grown[land.woods], look, tall_m, closest_bush_m, stray
             )
         planting = substream(scenario.seed, f"land/{i}/planting")
         islands.append(Island(obj, hill, layers, planting))
@@ -209,13 +222,7 @@ def wood(
     """
     stand, undergrowth = grown
     return [
-        Layer(
-            found=_wood(f"trees_{name}", stand, look),
-            spacing_m=trees.SPACING * tall_m,
-            size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
-            wooded=1.0,
-            bare=0.0,
-        ),
+        treetops(name, stand, look, tall_m),
         Layer(
             found=_wood(f"bushes_{name}", undergrowth, look),
             spacing_m=max(trees.BUSH_SPACING * tall_m, closest_bush_m),
@@ -226,12 +233,37 @@ def wood(
     ]
 
 
-def painted() -> Look:
-    """What an EO camera sees; the same on every island."""
+def treetops(
+    name: str,
+    stand: Grown,
+    look: Look,
+    tall_m: float,
+    closest_m: float = 0.0,
+    stray: float = 0.0,
+) -> Layer:
+    """A forest's trees alone, at least `closest_m` apart, on `stray` of the open
+    ground's places too.
+    """
+    return Layer(
+        found=_wood(f"trees_{name}", stand, look),
+        spacing_m=max(trees.SPACING * tall_m, closest_m),
+        size_m=(trees.SPREAD[0] * tall_m, trees.SPREAD[1] * tall_m),
+        wooded=1.0,
+        bare=stray,
+    )
+
+
+def painted(shore: terrain.Shore = "rock") -> Look:
+    """What an EO camera sees."""
+    moss = partial(_mottled, ends=terrain.FLOOR_RGB)
+    if shore == "rock":
+        floor = partial(_floor, rock=_shore, turf=moss, forest=moss)
+    else:
+        turf = partial(_mottled, ends=terrain.FIELD_RGB)
+        paving = partial(_mottled, ends=terrain.PAVING_RGB)
+        floor = partial(_downs, shingle=_shingle, turf=turf, paving=paving, forest=moss)
     return Look(
-        ground=material(
-            "ground", partial(_floor, rock=_shore, turf=_moss, forest=_moss)
-        ),
+        ground=material("ground", floor),
         stone=material("stone", partial(_boulder, stone=_stone)),
         leaf={
             name: material(
@@ -253,9 +285,10 @@ def painted() -> Look:
     )
 
 
-def radiating(tree_height_m: float, heat: Heat) -> Look:
-    """What an LWIR camera sees, under trees of that mean height. Birches keep a
-    conifer's heat balance.
+def radiating(tree_height_m: float, heat: Heat, shore: terrain.Shore = "rock") -> Look:
+    """What an LWIR camera sees, under trees of that mean height. Limitation:
+    broadleaves keep a conifer's heat balance,
+    https://github.com/SEA-AI/seascape/issues/657.
     """
     canopy = thermal.canopy(tree_height_m)
     crown = partial(
@@ -267,12 +300,21 @@ def radiating(tree_height_m: float, heat: Heat) -> Look:
     )
     under = partial(_patchy, shade_m=SHADE_REACH * tree_height_m)
     rock = partial(under, zone=thermal.ROCK, heat=heat, name="rock")
+    shingle = partial(under, zone=thermal.SHINGLE, heat=heat, name="shingle")
+    paving = partial(under, zone=thermal.PAVING, heat=sheltered(heat), name="paving")
     turf = partial(under, zone=thermal.SOIL, heat=heat, name="turf")
     floor = partial(under, zone=thermal.SOIL, heat=sheltered(heat), name="floor")
     leaf = material("leaf", partial(_crown, foliage=crown))
     bark = material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
     return Look(
-        ground=material("ground", partial(_floor, rock=rock, turf=turf, forest=floor)),
+        ground=material(
+            "ground",
+            partial(_floor, rock=rock, turf=turf, forest=floor)
+            if shore == "rock"
+            else partial(
+                _downs, shingle=shingle, turf=turf, paving=paving, forest=floor
+            ),
+        ),
         stone=material("stone", partial(_boulder, stone=rock)),
         leaf=dict.fromkeys(trees.SPECIES, leaf),
         bark=dict.fromkeys(trees.SPECIES, bark),
@@ -325,6 +367,56 @@ def _floor(
         tree, (grown * above).socket, rock(tree, normal), turf(tree, normal)
     )
     return mix_shader(tree, wooded.socket, bare, forest(tree, normal))
+
+
+def _downs(
+    tree: bpy.types.NodeTree,
+    shingle: Surface,
+    turf: Surface,
+    paving: Surface,
+    forest: Surface,
+) -> bpy.types.NodeSocket:
+    """A beach under grass, a town's paving between its gardens, and the forest's
+    floor, their borders ragged.
+    """
+    where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    # Judgement: a border strays by tufts 2.5 m across, over the middle half of its
+    # mask's fade.
+    tufts = node(
+        tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.4, "Detail": 4.0}
+    )
+    stray = Num(tree, spread(tree, tufts.outputs["Factor"])) * 0.5 + 0.25
+    # Judgement: gardens and streets alternate over some 15 m.
+    plots = node(tree, "ShaderNodeTexNoise", {"Vector": where, "Scale": 0.06})
+    paved = Num(tree, spread(tree, plots.outputs["Factor"])).op("GREATER_THAN", VERGES)
+
+    def over(name: str) -> Num:
+        return Num(tree, attribute(tree, name).outputs["Factor"]).op(
+            "GREATER_THAN", stray
+        )
+
+    lumps = _lumps(tree)
+    ground = mix_shader(
+        tree, over(BEACH).socket, turf(tree, lumps), shingle(tree, lumps)
+    )
+    ground = mix_shader(tree, (over(YARD) * paved).socket, ground, lit(tree, paving))
+    return mix_shader(tree, over(FOREST).socket, ground, forest(tree, lumps))
+
+
+def _lumps(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
+    """The normal of ground feet and waves have turned over."""
+    where = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    lumps = node(
+        tree,
+        "ShaderNodeTexNoise",
+        {"Vector": where, "Scale": LUMPS_PER_M, "Detail": 6.0, "Roughness": 0.6},
+    )
+    bump = node(
+        tree,
+        "ShaderNodeBump",
+        {"Height": lumps.outputs["Factor"], "Distance": LUMP_M},
+    )
+    return bump.outputs["Normal"]
 
 
 def _boulder(tree: bpy.types.NodeTree, stone: Surface) -> bpy.types.NodeSocket:
@@ -388,14 +480,33 @@ def _stone(
     return _granite(tree, normal, 1.0)
 
 
+def _shingle(
+    tree: bpy.types.NodeTree, normal: bpy.types.NodeSocket
+) -> bpy.types.NodeSocket:
+    """Pebbles, dark where the sea wets them and along the tide's line of weed."""
+    up = Num(tree, attribute(tree, HEIGHT).outputs["Factor"])
+    off = (up + _stray_m(tree) - STRAND_M).op("ABSOLUTE")
+    weed = ramp(tree, off, (0.0, STRAND_SHADE), (STRAND_HALF_M, 1.0))
+    shade = Num(tree, _splashed(tree)) * weed
+    return _mottled(tree, normal, terrain.SHINGLE_RGB, shade)
+
+
 def _shore(
     tree: bpy.types.NodeTree, normal: bpy.types.NodeSocket
 ) -> bpy.types.NodeSocket:
     """Granite, dark in a ragged belt where the sea wets it."""
+    return _granite(tree, normal, _splashed(tree))
+
+
+def _splashed(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
+    """The light ground keeps for being wet, over dry ground's."""
     up = Num(tree, attribute(tree, HEIGHT).outputs["Factor"])
-    strayed = up + (Num(tree, _lichen(tree)) * 2.0 - 1.0) * SPLASH_STRAY_M
-    kept = ramp(tree, strayed, (0.0, SPLASH_SHADE), (SPLASH_M, 1.0))
-    return _granite(tree, normal, kept)
+    return ramp(tree, up + _stray_m(tree), (0.0, SPLASH_SHADE), (SPLASH_M, 1.0))
+
+
+def _stray_m(tree: bpy.types.NodeTree) -> Num:
+    """How far the sea's marks on a shore stray from their height."""
+    return (Num(tree, _lichen(tree)) * 2.0 - 1.0) * SPLASH_STRAY_M
 
 
 def _lichen(tree: bpy.types.NodeTree) -> bpy.types.NodeSocket:
@@ -414,25 +525,19 @@ def _granite(
     """`kept` is the light it keeps, over dry granite's."""
     cracked = ramp(tree, _cracks(tree), (0.0, CRACK_SHADE), (1.0, 1.0))
     shade = cracked * Num(tree, kept)
-    colour = vector(tree, "SCALE", _patched(tree, terrain.ROCK_RGB), shade)
-    return node(
-        tree, "ShaderNodeBsdfDiffuse", {"Color": colour, "Normal": normal}
-    ).outputs["BSDF"]
+    return _mottled(tree, normal, terrain.ROCK_RGB, shade)
 
 
-def _moss(
-    tree: bpy.types.NodeTree, normal: bpy.types.NodeSocket
+def _mottled(
+    tree: bpy.types.NodeTree,
+    normal: bpy.types.NodeSocket,
+    ends: tuple[tuple[float, ...], tuple[float, ...]],
+    kept: Operand = 1.0,
 ) -> bpy.types.NodeSocket:
-    """The forest's floor."""
-    colours = {"Color": _patched(tree, terrain.FLOOR_RGB), "Normal": normal}
+    """Matte ground in patches between two linear RGBA `ends`, `kept` of their light."""
+    patched = _mixed(tree, spread(tree, _lichen(tree)), ends)
+    colours = {"Color": vector(tree, "SCALE", patched, kept), "Normal": normal}
     return node(tree, "ShaderNodeBsdfDiffuse", colours).outputs["BSDF"]
-
-
-def _patched(
-    tree: bpy.types.NodeTree, ends: tuple[tuple[float, ...], tuple[float, ...]]
-) -> bpy.types.NodeSocket:
-    """Patches between two linear RGBA `ends`."""
-    return _mixed(tree, spread(tree, _lichen(tree)), ends)
 
 
 def _mixed(
@@ -635,6 +740,11 @@ def _house(
         bpy.context.scene.collection.objects.link(house)
 
 
+def grown_woods(woods: trees.Woods, rng: np.random.Generator) -> tuple[Grown, Grown]:
+    """Its trees and its bushes."""
+    return grown_trees(woods.stand, rng), grown_trees(woods.bushes, rng)
+
+
 def grown_trees(
     mix: Mapping[trees.SpeciesName, int], rng: np.random.Generator
 ) -> Grown:
@@ -699,7 +809,9 @@ def _collection(
 def _plant(
     island: bpy.types.Object, layers: list[Layer], rng: np.random.Generator
 ) -> None:
-    """Instance `layers` over the island's dry ground, clear of its yards."""
+    """Instance `layers` over the island's dry ground, clear of its yards and
+    beaches.
+    """
     group = bpy.data.node_groups.new(f"{island.name}_planting", "GeometryNodeTree")
     for in_out in ("INPUT", "OUTPUT"):
         group.interface.new_socket(
@@ -708,7 +820,9 @@ def _plant(
     ground = node(group, "NodeGroupInput").outputs["Geometry"]
     wooded = _named(group, FOREST)
     dry = _named(group, HEIGHT).op("GREATER_THAN", terrain.SPRAY_M)
-    open_ground = dry * _named(group, YARD).op("LESS_THAN", 0.5)
+    open_ground = dry
+    for mask in (YARD, BEACH):
+        open_ground *= _named(group, mask).op("LESS_THAN", 0.5)
     joined = group.nodes.new("GeometryNodeJoinGeometry")
     feed(group, joined.inputs["Geometry"], ground)
     for layer in layers:

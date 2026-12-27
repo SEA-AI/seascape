@@ -1,6 +1,7 @@
 """Real coasts, on a made-up chart: no test downloads one."""
 
 import math
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -8,14 +9,15 @@ from typing import Any
 import bpy
 import numpy as np
 import pytest
+from mathutils import Matrix
 
 from seascape.assets import coasts as library
-from seascape.blender import coast, scene, vessels
+from seascape.blender import coast, land, scene, vessels
 from seascape.blender.buildings import add_buildings
-from seascape.blender.heat import Heat
+from seascape.blender.heat import Heat, surroundings
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
-from seascape.physics import coasts, earth, quays, thermal
+from seascape.physics import coasts, earth, quays, thermal, trees
 from seascape.physics.buildings import Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from tests.scenarios import target, variant
@@ -201,6 +203,17 @@ def test_the_ground_is_the_satellite_s_inland_and_the_sea_s_at_the_shore() -> No
     assert (ground.up_m[:, y_m > 4.0] > 0.0).all()
 
 
+def test_a_beach_lies_along_the_shore_but_not_before_a_town() -> None:
+    ground = coasts.ground(_chart(), substream(0, "ground"), "shingle")
+    x_m = ground.x_m
+    west, east = x_m < -100.0, x_m > 100.0
+    shore, inland = np.abs(x_m) < 8.0, x_m > 2 * coasts.BEACH_M
+    assert ground.beach[np.ix_(west, shore)].min() > 0.5
+    assert not ground.beach[np.ix_(west, inland)].any()
+    assert not ground.wooded[ground.beach > 0.5].any()
+    assert not ground.beach[np.ix_(east, x_m > 0.0)].any()
+
+
 def test_woods_and_streets_grow_where_the_cover_has_them() -> None:
     house = Structure(_square(-500.0, 500.0, 40.0, 40.0), "block", None)
     ground = coasts.ground(_chart([house]), substream(0, "ground"))
@@ -246,6 +259,16 @@ def charted(monkeypatch: pytest.MonkeyPatch) -> None:
 SHORE = Coast(chart="sandhamn", range_m=300.0)
 
 
+def _planted(layer: str) -> list[tuple[str, Matrix]]:
+    """The species and pose of everything `layer` planted."""
+    names = re.compile(rf"{layer}_([a-z]+)(\.\d+)?")
+    return [
+        (named[1], i.matrix_world.copy())
+        for i in bpy.context.evaluated_depsgraph_get().object_instances
+        if i.is_instance and (named := names.fullmatch(i.instance_object.name))
+    ]
+
+
 def _ashore(**fields: Any) -> Scenario:
     return variant(place={"name": "here", "coast": SHORE}, **fields)
 
@@ -264,13 +287,19 @@ def test_a_place_s_land_stands_around_the_ownship() -> None:
     assert camera.clip_end > 3000.0
 
 
-@pytest.mark.usefixtures("charted")
-def test_a_culled_town_is_simpler_out_of_view() -> None:
-    faces = []
+def test_a_culled_coast_is_simpler_out_of_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Low ground, which the hills show over."""
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)], up_m=3.0)
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    faces, hill_trees = [], []
     for cull in (False, True):
         scene.build(_ashore(), "eo", cull=cull)
         faces.append(len(bpy.data.objects["coast_town"].data.polygons))
+        hill_trees.append(len(_planted("trees_coast_hills")))
     assert faces[1] < faces[0]
+    assert 0 < hill_trees[1] < hill_trees[0] / 2
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")
@@ -295,8 +324,10 @@ def test_a_pier_stands_in_the_water() -> None:
 
 @pytest.fixture
 def harboured(monkeypatch: pytest.MonkeyPatch) -> Chart:
-    """The chart with a mole off its town, a dock dug in it, and quays offshore."""
-    mole = Structure(_square(400.0, -40.0, 20.0, 120.0), "pier", None)
+    """The chart with a mole off its town, two docks dug in it, a narrow wall
+    between them, and quays offshore.
+    """
+    mole = Structure(_square(250.0, -40.0, 20.0, 120.0), "pier", None)
     offshore = [
         Structure(_square(x_m, -300.0, 60.0, 40.0), "pier", None)
         for x_m in (-700.0, 0.0, 800.0)
@@ -304,7 +335,9 @@ def harboured(monkeypatch: pytest.MonkeyPatch) -> Chart:
     house = Structure(_square(700.0, 60.0), "house", None)
     chart = _chart([mole, house, *offshore])
     east, north = np.meshgrid(MIDDLES_M, MIDDLES_M, indexing="ij")
-    chart.land[(np.abs(east - 550.0) < 60.0) & (np.abs(north - 120.0) < 60.0)] = False
+    for y_m, half_m in ((80.0, 60.0), (168.0, 14.0)):
+        dock = (np.abs(east - 500.0) < 100.0) & (np.abs(north - y_m) < half_m)
+        chart.land[dock] = False
     monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
     return chart
 
@@ -356,13 +389,13 @@ def test_a_quay_takes_the_place_of_ground_and_pier(
 ) -> None:
     placed = _placed(monkeypatch)
     ground = placed["coast"]
-    mole = (np.abs(ground[:, :2] - [400.0, -60.0]) < [10.0, 40.0]).all(axis=1)
+    mole = (np.abs(ground[:, :2] - [250.0, -60.0]) < [10.0, 40.0]).all(axis=1)
     assert ground[mole, 2].max() < 0.0
     assert np.abs(placed["coast_town"][:, :2] - [700.0, 60.0]).max() < 20.0
 
 
 @pytest.mark.usefixtures("empty_blend")
-def test_paving_leaves_a_dock_open(
+def test_paving_leaves_docks_open(
     harboured: Chart, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     middles = _paving(_placed(monkeypatch)["coast_quays"])[..., :2].mean(axis=1)
@@ -439,6 +472,120 @@ def test_low_land_far_off_stays_dry(monkeypatch: pytest.MonkeyPatch) -> None:
     hills = np.array([v.co for v in bpy.data.objects["coast_hills"].data.vertices])
     up_m = hills[:, 2] - earth.sea_z_m(*hills[:, :2].T, RADIUS_M)
     assert up_m.max() == pytest.approx(coasts.SHORE_M, abs=0.01)
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_trees_stand_on_the_hills_thick_in_woods_and_sparse_in_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    east = chart.far.middles_m > 0.0
+    chart.far.cover[east] = np.where(
+        chart.far.cover[east] == coasts.TREES, coasts.GRASS, coasts.WATER
+    )
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    feet = np.array([m.translation.xy for _, m in _planted("trees_coast_hills")])
+    x_m, y_m = _chart_point(spot, feet).T
+    assert y_m.min() > -60.0
+    assert np.maximum(np.abs(x_m), np.abs(y_m)).min() > HALF_M - 60.0
+    in_woods, in_fields = np.sum(x_m < -60.0), np.sum(x_m > 60.0)
+    # Judgement: half to twice the share, as a wood's trees crowd each other out.
+    assert 0.5 < in_fields / in_woods / trees.FIELD_TREES < 2.0
+
+
+@pytest.mark.parametrize("name", ["portsmouth", "sandhamn"])
+@pytest.mark.usefixtures("empty_blend")
+def test_a_coast_grows_its_own_woods(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    there = SHORE.model_copy(update={"chart": name})
+    summits_m = coast.add_coast(_ashore(), there, RADIUS_M, None, hulls=[], views=None)
+    woods = trees.WOODS[library.library()[name].woods]
+    near, far = _planted("trees_coast"), _planted("trees_coast_hills")
+    assert {species for species, _ in near} == set(woods.stand)
+    assert {species for species, _ in far} == set(woods.stand)
+    assert {species for species, _ in _planted("bushes_coast")} == set(woods.bushes)
+    tops_m = [
+        m.translation.z - earth.sea_z_m(*m.translation.xy, RADIUS_M) + m.to_scale().z
+        for _, m in far
+    ]
+    assert max(tops_m) <= max(summits_m)
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_the_hills_wear_their_cover(monkeypatch: pytest.MonkeyPatch) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    worn = {
+        coasts.TREES: "far_canopy",
+        coasts.GRASS: "far_fields",
+        coasts.CROPS: "far_fields",
+        coasts.BUILT: "far_town",
+    }
+    dry = chart.far.cover != coasts.WATER
+    bands = np.repeat(list(worn), len(dry) // 4)[:, None]
+    chart.far.cover[:] = np.where(dry, bands, coasts.WATER)
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    ground = bpy.data.objects["coast_hills"].data
+    seen = {}
+    for cover, x_m in zip(worn, (-2250.0, -750.0, 750.0, 2250.0), strict=True):
+        at = spot.world(np.array([x_m, 2000.0]))
+        face = min(ground.polygons, key=lambda f: math.dist(f.center.xy, at))
+        seen[cover] = ground.materials[face.material_index].name
+    assert seen == worn
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+@pytest.mark.parametrize("band", ["eo", "ir"])
+def test_a_coast_wears_its_own_shore(band: str) -> None:
+    around = surroundings(_ashore()) if band == "ir" else None
+    built = {}
+    for name in ("portsmouth", "sandhamn"):
+        there = SHORE.model_copy(update={"chart": name})
+        coast.add_coast(_ashore(), there, RADIUS_M, around, hulls=[], views=None)
+        nodes = bpy.data.objects["coast"].active_material.node_tree.nodes
+        built[name] = {n.attribute_name for n in nodes if n.type == "ATTRIBUTE"}
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    assert built["portsmouth"] - built["sandhamn"] == {land.BEACH, land.YARD}
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_nothing_grows_on_a_shingle_beach(monkeypatch: pytest.MonkeyPatch) -> None:
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    scenario = _ashore()
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    nearest_m = {}
+    for name in ("portsmouth", "sandhamn"):
+        there = SHORE.model_copy(update={"chart": name})
+        coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
+        feet = [m.translation.xy for _, m in _planted("(?:trees|bushes)_coast")]
+        x_m, y_m = _chart_point(spot, np.array(feet)).T
+        nearest_m[name] = y_m[x_m < -100.0].min()
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+    assert nearest_m["portsmouth"] > coasts.BEACH_M - coasts.CELL_M
+    assert nearest_m["sandhamn"] < coasts.CELL_M
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+@pytest.mark.parametrize(("limit", "most"), [("FAR_MAX", 2000), ("FAR_TRIED", 2500)])
+def test_the_hills_hold_no_more_trees_than_memory_does(
+    monkeypatch: pytest.MonkeyPatch, limit: str, most: int
+) -> None:
+    monkeypatch.setattr(trees, limit, most)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    # Judgement: a wood fills more of its places.
+    assert 400 < len(_planted("trees_coast_hills")) < most
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")

@@ -128,9 +128,17 @@ chart = "portsmouth"
 range_m = 800.0
 ```
 
-World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
+World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml), each with its `shore`: `rock`, or `shingle` under grass, with paving in its towns. They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
 
-The charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.
+These charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.
+
+`seascape assets survey` maps another coast from its latitude and longitude. It needs the `survey` extra:
+
+```bash
+uv run --extra survey seascape assets survey ~/coasts/felixstowe 51.955 1.305 --style british --woods broadleaf --shore shingle
+```
+
+It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `felixstowe` to the charts. Set its `high_water_m`, how high over mean sea the tide marks its quays. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
 
 ## Skies
 
@@ -204,7 +212,7 @@ staggered = false      # true shifts every other row half a spacing
 
 ## Land
 
-`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest of pine, spruce and birch, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
 
 ```toml
 [[land]]
@@ -215,6 +223,7 @@ depth_m = 500.0
 height_m = 25.0     # of its summit, trees aside
 tree_height_m = 15.0
 tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+woods = "nordic"    # pine, spruce and birch; "broadleaf" is oak, ash and hawthorn
 houses = 100        # in villages by the shore
 ```
 

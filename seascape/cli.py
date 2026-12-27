@@ -41,6 +41,9 @@ from seascape.outputs import (
 from seascape.outputs.calibration import FILENAME as CALIBRATION
 from seascape.outputs.calibration import Calibration, Frame
 from seascape.outputs.previs import VIEWS, View
+from seascape.physics.buildings import Style
+from seascape.physics.terrain import Shore
+from seascape.physics.trees import WoodsName
 
 _BANDS = click.Choice(BANDS)
 _FILE = click.Path(exists=True, dir_okay=False, path_type=Path)
@@ -816,6 +819,51 @@ def show(name: str) -> None:
     width = max(map(len, fields))
     for key, value in fields.items():
         click.echo(f"{click.style(key.ljust(width), bold=True)}  {value}")
+
+
+@assets_.command()
+@click.argument("folder", type=click.Path(file_okay=False, path_type=Path))
+@click.argument("lat_deg", type=click.FloatRange(-90, 90))
+@click.argument("lon_deg", type=click.FloatRange(-180, 180))
+@click.option(
+    "--style",
+    type=click.Choice(get_args(Style.__value__)),
+    required=True,
+    help="What its houses look like.",
+)
+@click.option(
+    "--woods",
+    type=click.Choice(get_args(WoodsName.__value__)),
+    required=True,
+    help="What grows on it.",
+)
+@click.option(
+    "--shore",
+    type=click.Choice(get_args(Shore.__value__)),
+    required=True,
+    help="What its beaches are.",
+)
+def survey(
+    folder: Path,
+    lat_deg: float,
+    lon_deg: float,
+    style: Style,
+    woods: WoodsName,
+    shore: Shore,
+) -> None:
+    """Map the real coast about a latitude and longitude into FOLDER.
+
+    Prints its entry for seascape/assets/coasts.toml, named for the folder. Needs the
+    `survey` extra. Put -- before a negative coordinate.
+    """
+    try:
+        from seascape.assets import survey as surveyor
+    except ImportError as error:
+        raise click.ClickException(
+            "mapping a coast needs the survey extra: uv sync --extra survey"
+        ) from error
+
+    click.echo(surveyor.survey(folder, lat_deg, lon_deg, style, woods, shore), nl=False)
 
 
 @assets_.command()
