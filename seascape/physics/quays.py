@@ -283,14 +283,15 @@ def dressed(
     high_water_m: float,
     seen: Sequence[bool] | np.ndarray,
     rng: np.random.Generator,
+    kept: Sequence[np.ndarray] = (),
 ) -> Faces:
-    """Every wall and, where `seen`, what hangs on it and stands by it; `Run.paving_m`
-    is still to lay.
+    """Every wall and, where `seen`, what hangs on it and stands by it, clear of the
+    rectangles `kept`, each (4, 2); `Run.paving_m` is still to lay.
     """
     faces = Faces()
     taken = _taken(chart)
     for run, whole, own in zip(walls, seen, rng.spawn(len(walls)), strict=True):
-        lot = _Lot(taken, chart.half_m, [])
+        lot = _Lot(taken, chart.half_m, [plan.astype(np.float32) for plan in kept])
         # Judgement: no quay is newer than this.
         faces.worn = own.uniform(0.4, 1.0)
         if not run.closed:

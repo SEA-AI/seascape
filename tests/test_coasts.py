@@ -26,6 +26,7 @@ from seascape.physics import coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Look, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.colour import srgb_hex_decode
+from seascape.physics.cranes import CraneName
 from seascape.physics.keeps import Row, Turret
 from seascape.physics.lighthouses import Stage, Tower
 from seascape.physics.ships import Funnel, Mast, Ports, Yard
@@ -957,6 +958,60 @@ def test_a_ship_floats_where_it_is_mapped(monkeypatch: pytest.MonkeyPatch) -> No
     assert foot_m == pytest.approx(-ships.UNDER_M, abs=earth_drop_m)
     town = box_corners([bpy.data.objects["coast_town"]])
     assert np.ptp(town, axis=0)[:2].max() < 60.0
+
+
+def _crane(kind: CraneName, north_m: float, facing_deg: float) -> library.Crane:
+    return library.Crane(
+        kind="crane",
+        description="A crane.",
+        crane=kind,
+        east_m=0.0,
+        north_m=north_m,
+        facing_deg=facing_deg,
+    )
+
+
+def test_a_crane_stands_on_the_ground(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mapped(monkeypatch, _chart(), {"crane": _crane("mobile", 300.0, 180.0)})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    crane = bpy.data.objects["crane"]
+    assert crane.matrix_world.translation.z == pytest.approx(30.0, abs=0.1)
+
+
+def test_a_crane_varies_with_the_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mapped(monkeypatch, _chart(), {"crane": _crane("mobile", 300.0, 180.0)})
+    heights = set()
+    for seed in (0, 1):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scenario = _ashore().model_copy(update={"seed": seed})
+        coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+        heights.add(round(bpy.data.objects["crane"].dimensions.z, 3))
+    assert len(heights) == 2
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_town_s_quays_keep_clear_of_a_crane(monkeypatch: pytest.MonkeyPatch) -> None:
+    pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
+    house = Structure(_square(600.0, 100.0, 40.0, 40.0), "block", 30.0)
+    crane = _crane("mobile", -200.0, 90.0).model_copy(update={"east_m": 380.0})
+    _mapped(monkeypatch, _chart([pier, house]), {"crane": crane})
+    stood = _placed(monkeypatch)["coast_quays"]
+    ground_m = bpy.data.objects["crane"].matrix_world.translation.z
+    # Judgement: a car's or a container's foot is not told from paint on the ground.
+    goods = stood[stood[:, 2] > ground_m + 0.5]
+    under = (np.abs(goods[:, :2] - [380.0, -200.0]) < [7.0, 9.0]).all(axis=1)
+    assert not under.any()
+
+
+def test_a_landmark_s_plot_lies_under_where_it_stands() -> None:
+    base_m = np.array([(-3.0, -1.0), (5.0, -1.0), (5.0, 9.0), (-3.0, 9.0)])
+    plan = coasts.plot((100.0, 50.0), 0.5, base_m)
+    # By hand: a front at 0.5 rad looks along (sin, cos), its right along (cos, -sin).
+    ahead, right = np.array([(0.4794, 0.8776), (0.8776, -0.4794)])
+    corners = (100.0, 50.0) + base_m[:, :1] * right + base_m[:, 1:] * ahead
+    apart_m = np.linalg.norm(plan[:, None] - corners, axis=2)
+    assert apart_m.min(axis=0) == pytest.approx(np.zeros(4), abs=0.01)
 
 
 def test_warrior_s_masts_are_as_tall_as_published() -> None:

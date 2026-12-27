@@ -59,6 +59,8 @@ WOODEN_LEVELS = 4
 BOARD_M, PROUD_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
 BOATHOUSE_M2 = 200.0
+# Judgement: enough sides that a bar shades round.
+SPAR_SIDES = 12
 
 # Judgement: how thick a town wall is, its parapet's size, how long that runs between
 # its gun openings, and how wide those are.
@@ -273,6 +275,8 @@ IRON: Rgb = (0.02, 0.03, 0.025)
 # the sun and glow in LWIR. The seed frames them dark, without stone.
 LOUVRE: Rgb = (0.03, 0.03, 0.03)
 OPENING = Facade(width=0.96, height=0.96, seed=0.9)
+# Judgement: a pane that fills its frame, dark by the same seed.
+GLAZED = OPENING._replace(width=0.9, height=0.9)
 LEAD: Rgb = (0.14, 0.145, 0.15)
 # Judgement: Falun red, the paint of Swedish wooden houses.
 FALUN: Rgb = (0.24, 0.05, 0.035)
@@ -1276,7 +1280,7 @@ def _boat(
     wide_m = float(np.ptp(outline @ left))
     faces.worn = 0.3 * faces.worn  # Judgement: a boat is painted more than a house.
 
-    def spar(at: float, to: float, wide: float) -> np.ndarray:
+    def along_keel(at: float, to: float, wide: float) -> np.ndarray:
         """Its plan along the keel, both ends as shares of the hull from the stern."""
         a, b = stern + ahead * long_m * at, stern + ahead * long_m * to
         side = left * wide / 2
@@ -1287,16 +1291,16 @@ def _boat(
     # Judgement: a sailing boat's low cabin and a motor boat's wheelhouse.
     cabin = (0.3, 0.7, 0.55, 0.45) if sails else (0.3, 0.65, 0.7, 1.5)
     low, high, share, up_m = cabin
-    faces.box(spar(low, high, share * wide_m), deck, deck + up_m, PLASTER)
+    faces.box(along_keel(low, high, share * wide_m), deck, deck + up_m, PLASTER)
     if not sails:
         return
     # Judgement: a mast 1.2 to 1.4 hulls high, stepped over half way to the bow.
     thick_m, step = 0.015 * long_m, 0.58
-    mast = spar(step, step + thick_m / long_m, thick_m)
+    mast = along_keel(step, step + thick_m / long_m, thick_m)
     faces.box(mast, deck, deck + rng.uniform(1.2, 1.4) * long_m, ALLOY)
     boom_m = deck + up_m + 0.6
     cover = _pick(rng, COVERS)
-    faces.box(spar(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
+    faces.box(along_keel(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
 
 
 def _fort(
@@ -1497,6 +1501,31 @@ def ring(sides: int, width_m: float) -> np.ndarray:
     turn = math.pi / 2 + math.pi / sides * (2 * np.arange(sides) - 1)
     out_m = width_m / 2 / math.cos(math.pi / sides)
     return out_m * np.c_[np.cos(turn), np.sin(turn)]
+
+
+def spar(
+    faces: Faces,
+    a: np.ndarray,
+    b: np.ndarray,
+    wide_a_m: float,
+    wide_b_m: float,
+    rgb: Rgb,
+    sides: int = SPAR_SIDES,
+    part: Part = Part.IRON,
+) -> None:
+    """A closed round bar between two points, (3,), `wide_a_m` and `wide_b_m` thick."""
+    along = (b - a) / math.dist(a, b)
+    aside = np.eye(3)[np.argmin(np.abs(along))]
+    u = np.cross(along, aside)
+    u /= np.linalg.norm(u)
+    basis = np.array([u, np.cross(along, u)])
+    low: list[list[float]] = (a + ring(sides, wide_a_m) @ basis).tolist()
+    high: list[list[float]] = (b + ring(sides, wide_b_m) @ basis).tolist()
+    for i in range(sides):
+        k = (i + 1) % sides
+        faces.add([low[i], low[k], high[k], high[i]], part, rgb)
+    faces.add(low[::-1], part, rgb)
+    faces.add(high, part, rgb)
 
 
 def capped(

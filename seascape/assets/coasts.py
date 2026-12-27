@@ -32,6 +32,7 @@ from seascape.physics.buildings import (
 )
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.colour import srgb_hex_decode
+from seascape.physics.cranes import CraneName
 from seascape.physics.keeps import Keep
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
@@ -199,6 +200,13 @@ class MooredShip(_Standing):
         return ship
 
 
+class Crane(_Standing):
+    """A crane on a quay, its front to the water."""
+
+    kind: Literal["crane"]
+    crane: CraneName
+
+
 class StoneKeep(_Standing):
     """A medieval hall or tower grown from a few sizes, its front a long side."""
 
@@ -268,7 +276,7 @@ class StoneKeep(_Standing):
 
 
 type Landmark = Annotated[
-    Modelled | Lighthouse | MooredShip | StoneKeep, Field(discriminator="kind")
+    Modelled | Lighthouse | MooredShip | StoneKeep | Crane, Field(discriminator="kind")
 ]
 
 

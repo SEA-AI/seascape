@@ -9,6 +9,7 @@ import numpy as np
 
 from seascape.physics.buildings import (
     DOME,
+    GLAZED,
     PROUD_M,
     SLAB_M,
     WHITE,
@@ -170,8 +171,8 @@ def _lantern(faces: Faces, tower: Tower, low_m: float) -> None:
     # Judgement: a lantern is round or many-sided on any tower.
     sides = max(tower.sides, 8)
     plan, rgb = ring(sides, tower.lantern_m), PAINTS[tower.roof]
-    # Judgement: this seed draws the bars of a window dark, and no stone around it.
-    glazed = Facade(width=0.86, height=0.9, seed=0.9)
+    # Judgement: bars a little wider than a pane's frame.
+    glazed = GLAZED._replace(width=0.86)
     for i, (a, b) in enumerate(zip(plan, np.roll(plan, -1, 0), strict=True)):
         corners = [(*a, low_m), (*b, low_m), (*b, tower.glass_m), (*a, tower.glass_m)]
         bays = [(i, 0.0), (i + 1.0, 0.0), (i + 1.0, 1.0), (i, 1.0)]
