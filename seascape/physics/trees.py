@@ -252,7 +252,8 @@ WOODS: Mapping[WoodsName, Woods] = {
 
 
 class Tree(NamedTuple):
-    """Triangles 1 m tall, foot at the origin, +Z up the trunk: `points` (N, 3), `faces`
+    """Triangles, 1 m tall from `grow` here and in metres from `palms.grow`, foot at the
+    origin, +Z up the trunk: `points` (N, 3), `faces`
     (M, 3), the unit normal each point is lit by (N, 3), and which faces are foliage and
     not bark (M,).
     """
@@ -268,7 +269,8 @@ def spacing_m(area_m2: float, most: float) -> float:
     return float(np.sqrt(area_m2 / most))
 
 
-def _unit(v: np.ndarray) -> np.ndarray:
+def unit(v: np.ndarray) -> np.ndarray:
+    """`v` (..., 3) at length 1."""
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 
 
@@ -276,8 +278,8 @@ def _limbs(
     start: np.ndarray, end: np.ndarray, radius: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Spikes from `start` (N, 3), `radius` (N,) wide there, to a point at `end`."""
-    along = _unit(end - start)
-    side = _unit(np.cross(along, [0.31, 0.95, 0.05]))
+    along = unit(end - start)
+    side = unit(np.cross(along, [0.31, 0.95, 0.05]))
     other = np.cross(along, side)
     turn = np.linspace(0.0, 2.0 * np.pi, SIDES, endpoint=False)
     around = (
@@ -334,19 +336,19 @@ def grow(species: Species, rng: np.random.Generator) -> Tree:
     size = np.append(size, 0.9 * species.clump * min(species.flat * 2, 1.0))
 
     pick = rng.choice(len(size), species.leaves, p=size**2 / (size**2).sum())
-    own = _unit(rng.standard_normal((species.leaves, 3)))
+    own = unit(rng.standard_normal((species.leaves, 3)))
     depth = rng.uniform(size=species.leaves) ** 0.33
     own[:, 2] = np.where(own[:, 2] < -0.3, -own[:, 2], own[:, 2])
     offset = own * (depth * size[pick])[:, None] * [1.0, 1.0, species.flat]
     where = middle[pick] + offset
-    corner = _unit(rng.standard_normal((species.leaves, 3, 3))) * species.leaf / 2
+    corner = unit(rng.standard_normal((species.leaves, 3, 3))) * species.leaf / 2
     leaves = (where[:, None] + corner).reshape(-1, 3)
 
     axis = where * [1.0, 1.0, 0.0]
     axis[:, 2] = 0.5 * species.crown * (where[:, 2] - low)
-    faced = _unit(own / [1.0, 1.0, species.flat])
-    lit = (1.0 - CROWN_SHARE) * faced + CROWN_SHARE * _unit(axis)
-    lit = _unit(lit + rng.normal(scale=SCATTER, size=lit.shape))
+    faced = unit(own / [1.0, 1.0, species.flat])
+    lit = (1.0 - CROWN_SHARE) * faced + CROWN_SHARE * unit(axis)
+    lit = unit(lit + rng.normal(scale=SCATTER, size=lit.shape))
 
     first = len(limbs[0])
     points = np.vstack([limbs[0], leaves])

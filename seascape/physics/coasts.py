@@ -381,6 +381,16 @@ def founded(
     return Footprint(outline, sea_m + floor_m, sea_m + foot_m, height_m, structure.kind)
 
 
+def spaced(line_m: np.ndarray, apart_m: float) -> np.ndarray:
+    """(M, 2): places along the line through `line_m` (N, 2), from its first corner to
+    its last, evenly and as near `apart_m` apart as that leaves.
+    """
+    along_m = np.append(0.0, np.cumsum(np.linalg.norm(np.diff(line_m, axis=0), axis=1)))
+    gaps = max(round(along_m[-1] / apart_m), 1)
+    at_m = np.linspace(0.0, along_m[-1], gaps + 1)
+    return np.column_stack([np.interp(at_m, along_m, axis) for axis in line_m.T])
+
+
 def stood(
     p_chart: tuple[float, float],
     facing_rad: float,

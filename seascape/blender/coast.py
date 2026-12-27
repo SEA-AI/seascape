@@ -33,6 +33,7 @@ from seascape.blender.land import (
     wood,
 )
 from seascape.blender.meshes import load_mesh, prefix_names, triangles
+from seascape.blender.palms import add_palms
 from seascape.blender.rigs import View, boxes_framed
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
@@ -62,8 +63,8 @@ def add_coast(
     hulls: Sequence[Hull],
     views: Sequence[View] | None = None,
 ) -> list[float]:
-    """Add `coast`; return how high its ground with trees, its walls, its hills and
-    each of its landmarks stand.
+    """Add `coast`; return how high its ground with trees, its walls, its hills,
+    its palms and each of its landmarks stand.
 
     Args:
         scenario: Its seed and sky.
@@ -72,7 +73,7 @@ def add_coast(
         heat: The LWIR build's surroundings; None in EO.
         hulls: What must stay afloat, in every frame.
         views: Plant only what these see, and what shades it, and draw buildings and
-            quays outside them plain; None draws it all.
+            quays outside them plain; None draws it all. Palms always stand.
 
     Raises:
         OverlapError: Nowhere on its water keeps every hull off the land.
@@ -196,6 +197,9 @@ def add_coast(
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
         max(corner[2] for made in (built, afloat) for corner in made.bound_box),
         float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
+        *add_palms(
+            described.palms, land, spot, radius_m, heat, substream(seed, "coast/palms")
+        ),
         *(
             _stand(described.landmarks[which], built, land, spot, radius_m)
             for which, built in landmarks.items()

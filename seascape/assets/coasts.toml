@@ -228,3 +228,17 @@ lantern_m = 2.4
 glass_m = 26.4
 height_m = 28.0
 roof = "red"
+
+# The two rows on the avenue by the bay, their lines and kinds from
+# https://www.openstreetmap.org/way/392471760 and
+# https://www.openstreetmap.org/way/392472755. Judgement: 7 m apart, by eye on a
+# photograph of the row under the citadel's wall.
+[[cascais.palms]]
+kind = "fan"
+line_m = [[-457.3, 485.9], [-381.9, 384.0]]
+spacing_m = 7.0
+
+[[cascais.palms]]
+kind = "date"
+line_m = [[-444.1, 544.9], [-450.0, 540.0], [-456.2, 535.1], [-460.7, 525.0], [-461.8, 515.2], [-458.6, 502.8]]
+spacing_m = 7.0
