@@ -3,6 +3,7 @@
 [portsmouth]
 description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"
+woods = "broadleaf"
 
 [portsmouth.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/map.npz"
@@ -15,6 +16,7 @@ sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
+woods = "nordic"
 
 [sandhamn.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/map.npz"
@@ -27,6 +29,7 @@ sha256 = "7616f0fd9e7247134f887de8946ff2afadee99de8bfe2cfd6d8ce790d050b15d"
 [smogen]
 description = "Smögen, Sweden: fishing villages on bare granite, on the west coast."
 style = "nordic"
+woods = "nordic"
 
 [smogen.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/map.npz"
@@ -39,6 +42,7 @@ sha256 = "54f01a1399e56f902070c33d767d9895b1145f4db17a76237c27c37495dffb57"
 [bergen]
 description = "Bergen, Norway: a city between a fjord and wooded mountains."
 style = "nordic"
+woods = "nordic"
 
 [bergen.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/map.npz"

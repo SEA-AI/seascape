@@ -28,9 +28,15 @@ RADIUS_M = earth.earth_radius_m(variant().sea.refraction_k)
 SUNNY = heat.surroundings(variant(sky={"sun_elevation_deg": 50.0}))
 
 
-def _coast(**land: float) -> Land:
-    size = {"range_m": 800.0, "bearing_deg": 0.0, "width_m": 600.0, "depth_m": 200.0}
-    return Land(**size | {"height_m": 20.0} | land)
+def _coast(**land: Any) -> Land:
+    fields: dict[str, Any] = {
+        "range_m": 800.0,
+        "bearing_deg": 0.0,
+        "width_m": 600.0,
+        "depth_m": 200.0,
+        "height_m": 20.0,
+    }
+    return Land(**fields | land)
 
 
 def test_a_profile_of_the_ground_is_brownian() -> None:
@@ -526,7 +532,7 @@ class TestWoodedCoast:
         found = Counter(
             o.name.split("_")[2].split(".")[0] for o, _ in self.standing("trees")
         )
-        assert set(found) == set(trees.STAND)
+        assert set(found) == set(trees.WOODS["nordic"].stand)
         assert found.most_common(1)[0][0] == "pine"
 
     def test_trees_stand_nearly_upright_on_dry_land(self) -> None:
@@ -576,6 +582,21 @@ def test_a_bare_skerry_carries_boulders_no_wider_than_theirs() -> None:
     assert len(found) > 100
     across = [max(o.dimensions) * m.to_scale().x for o, m in found]
     assert max(across) <= terrain.BOULDER_M[1] * (1 + 1e-5)
+
+
+def test_each_island_grows_the_woods_it_names() -> None:
+    size = {"width_m": 300.0, "depth_m": 200.0, "tree_cover": 1.0}
+    lands = [
+        _coast(**size, bearing_deg=0.0, woods="broadleaf"),
+        _coast(**size, bearing_deg=180.0),
+    ]
+    scene.build(variant(land=lands), "eo")
+    names = [o.name.split(".")[0].split("_") for o, _ in _instances()]
+    grown = [
+        {species for kind, i, species in names if (kind, i) == ("trees", island)}
+        for island in "01"
+    ]
+    assert grown == [set(trees.WOODS[w].stand) for w in ("broadleaf", "nordic")]
 
 
 def test_coasts_together_hold_no_more_undergrowth_than_memory_does() -> None:

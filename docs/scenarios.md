@@ -135,7 +135,7 @@ These charts are in a private Hugging Face dataset, so the first use of one need
 `seascape assets survey` maps another coast from its latitude and longitude. It needs the `survey` extra:
 
 ```bash
-uv run --extra survey seascape assets survey ~/coasts/felixstowe 51.955 1.305 --style british
+uv run --extra survey seascape assets survey ~/coasts/felixstowe 51.955 1.305 --style british --woods broadleaf
 ```
 
 It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `felixstowe` to the charts. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
@@ -212,7 +212,7 @@ staggered = false      # true shifts every other row half a spacing
 
 ## Land
 
-`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest of pine, spruce and birch, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
+`[[land]]` puts an island on the sea, or a coast when it is wider than the frame: eroded rock and boulders under a forest, its shape and trees drawn from the seed. It hides the horizon behind it; `horizon_px` in `labels.json` stays where the open sea would have it.
 
 ```toml
 [[land]]
@@ -223,6 +223,7 @@ depth_m = 500.0
 height_m = 25.0     # of its summit, trees aside
 tree_height_m = 15.0
 tree_cover = 0.8    # of the ground clear of the spray; 0 is a bare skerry
+woods = "nordic"    # pine, spruce and birch; "broadleaf" is oak, ash and hawthorn
 houses = 100        # in villages by the shore
 ```
 

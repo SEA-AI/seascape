@@ -10,7 +10,8 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 
-type SpeciesName = Literal["pine", "spruce", "birch", "bare"]
+type SpeciesName = Literal["pine", "spruce", "birch", "bare", "oak", "ash", "hawthorn"]
+type WoodsName = Literal["nordic", "broadleaf"]
 type Rgba = tuple[float, float, float, float]
 
 # Judgement: the closest stems, over their mean height.
@@ -23,13 +24,13 @@ BUSH_SPACING = 0.16
 # Judgement: undergrowth's places over a scenario's land. More of them than this take
 # more memory than the trees do.
 BUSHES_MAX = 1e6
-# Judgement: how much of its density undergrowth keeps past the wood of an island all
-# forest.
-BUSH_STRAY = 0.4
-# Judgement: how many different trees of each species a wood repeats. It is spring, so
-# some are bare.
-STAND: Mapping[SpeciesName, int] = {"pine": 6, "spruce": 3, "birch": 2, "bare": 1}
-BUSHES: Mapping[SpeciesName, int] = {"spruce": 1, "birch": 2, "bare": 1, "pine": 1}
+# Judgement: places for trees around a real coast's chart. Fewer leave gaps in its
+# woods, more take more memory.
+FAR_MAX = 2e6
+# Judgement: places Blender tries there, sea and thin fields included; 1 GB of memory.
+FAR_TRIED = 2e7
+# Judgement: hedgerow and garden trees' share of the places a wood would fill.
+FIELD_TREES = 0.06
 
 GOLDEN_RAD = np.pi * (3.0 - np.sqrt(5.0))
 SIDES = 5
@@ -40,7 +41,7 @@ CROWN_SHARE = 0.4
 
 
 class Species(NamedTuple):
-    """A tree 1 m tall. Judgement throughout, by eye on Nordic shores.
+    """A tree 1 m tall. Judgement throughout, by eye on Nordic and English shores.
 
     Attributes:
         outline: Up the crown, its height over the tree's and radius over the crown's.
@@ -150,6 +151,103 @@ SPECIES: Mapping[SpeciesName, Species] = {
         bark_rgb=((0.12, 0.11, 0.1, 1.0), (0.25, 0.23, 0.2, 1.0)),
         passed=0.0,
     ),
+    "oak": Species(
+        outline=(
+            (0.1, 0.45),
+            (0.2, 0.85),
+            (0.42, 1.0),
+            (0.68, 0.88),
+            (0.88, 0.55),
+            (1.0, 0.1),
+        ),
+        crown=0.4,
+        branches=90,
+        rise=0.35,
+        rise_top=1.3,
+        clump=0.095,
+        flat=0.75,
+        along=(0.35, 1.0),
+        clumps=4,
+        leaves=60_000,
+        leaf=0.021,
+        leaf_rgb=((0.03, 0.052, 0.014, 1.0), (0.085, 0.12, 0.03, 1.0)),
+        bark_rgb=((0.06, 0.05, 0.04, 1.0), (0.15, 0.13, 0.1, 1.0)),
+        passed=0.3,
+    ),
+    "ash": Species(
+        outline=(
+            (0.14, 0.35),
+            (0.28, 0.8),
+            (0.52, 1.0),
+            (0.75, 0.8),
+            (0.92, 0.4),
+            (1.0, 0.05),
+        ),
+        crown=0.3,
+        branches=75,
+        rise=0.8,
+        rise_top=1.8,
+        clump=0.075,
+        flat=0.9,
+        along=(0.35, 1.0),
+        clumps=4,
+        leaves=44_000,
+        leaf=0.0195,
+        leaf_rgb=((0.045, 0.075, 0.02, 1.0), (0.11, 0.15, 0.04, 1.0)),
+        bark_rgb=((0.1, 0.09, 0.08, 1.0), (0.22, 0.2, 0.17, 1.0)),
+        passed=0.35,
+    ),
+    "hawthorn": Species(
+        outline=((0.02, 0.75), (0.2, 1.0), (0.5, 0.95), (0.8, 0.6), (1.0, 0.1)),
+        crown=0.6,
+        branches=70,
+        rise=0.5,
+        rise_top=1.4,
+        clump=0.13,
+        flat=0.8,
+        along=(0.3, 1.0),
+        clumps=4,
+        leaves=30_000,
+        leaf=0.032,
+        leaf_rgb=((0.035, 0.055, 0.016, 1.0), (0.09, 0.115, 0.035, 1.0)),
+        bark_rgb=((0.06, 0.05, 0.04, 1.0), (0.13, 0.11, 0.09, 1.0)),
+        passed=0.25,
+    ),
+}
+
+
+class Woods(NamedTuple):
+    """What a wood is made of.
+
+    Attributes:
+        stand: How many different trees of each species it repeats.
+        bushes: The same, of its undergrowth.
+        stray: The share of its density undergrowth keeps on open ground; an island's
+            `tree_cover` scales it.
+    """
+
+    stand: Mapping[SpeciesName, int]
+    bushes: Mapping[SpeciesName, int]
+    stray: float
+
+    @property
+    def canopy_rgb(self) -> tuple[Rgba, Rgba]:
+        """The leaves of its commonest species."""
+        return SPECIES[max(self.stand, key=self.stand.__getitem__)].leaf_rgb
+
+
+# Judgement: the mixes, by eye. The nordic one is in spring, so some of it is bare.
+WOODS: Mapping[WoodsName, Woods] = {
+    "nordic": Woods(
+        stand={"pine": 6, "spruce": 3, "birch": 2, "bare": 1},
+        bushes={"spruce": 1, "birch": 2, "bare": 1, "pine": 1},
+        stray=0.4,
+    ),
+    "broadleaf": Woods(
+        stand={"oak": 4, "ash": 3},
+        bushes={"hawthorn": 3, "ash": 1},
+        stray=0.08,
+    ),
 }
 
 
@@ -163,6 +261,11 @@ class Tree(NamedTuple):
     faces: np.ndarray
     normals: np.ndarray
     leafy: np.ndarray
+
+
+def spacing_m(area_m2: float, most: float) -> float:
+    """How far apart to keep things for `area_m2` to hold no more than `most`."""
+    return float(np.sqrt(area_m2 / most))
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
