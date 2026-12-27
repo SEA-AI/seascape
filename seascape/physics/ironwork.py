@@ -19,8 +19,8 @@ ROPE_M = 0.06
 
 
 class Ironwork(NamedTuple):
-    """Draws a part of a body: `R_body_part` takes its right, ahead and up to the
-    body's.
+    """Draws a part of a body: `R_body_part`, (3, 3), takes its right, ahead and up to
+    the body's. Points, (3,), are in the body's frame, a box's bounds in the part's.
     """
 
     faces: Faces

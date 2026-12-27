@@ -24,7 +24,7 @@ from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import boats, coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Look, Part, Style
-from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.coasts import Chart, Kind, Relief, Structure
 from seascape.physics.colour import srgb_hex_decode
 from seascape.physics.cranes import CraneName
 from seascape.physics.keeps import Row, Turret
@@ -105,9 +105,12 @@ def _berth(plan: np.ndarray) -> Structure:
     return Structure(plan, "boat", None)
 
 
-def test_boats_berth_clear_of_a_landmark() -> None:
+@pytest.mark.parametrize(
+    ("east_m", "wide_m"), [(8.0, 6.0), pytest.param(2.5, 1.0, id="at-their-sterns")]
+)
+def test_boats_berth_clear_of_a_landmark(east_m: float, wide_m: float) -> None:
     pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
-    kept = _square(8.0, -60.0, 6.0, 30.0)
+    kept = _square(east_m, -60.0, wide_m, 30.0)
     boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0), [_berth(kept)])
     assert boats
     plots = [cv2.convexHull(boat.outline_m.astype(np.float32)) for boat in boats]
@@ -164,10 +167,11 @@ def test_no_other_land_lies_before_the_shore() -> None:
         assert not (eye[0] < 0.0 and abs(eye[1] + 100.0) < coasts.OFFING_M)
 
 
-def test_no_boat_starts_at_a_pier() -> None:
-    """Piers all along the shore, 300 m off it, where the ownship would lie."""
+@pytest.mark.parametrize("kind", ["pier", "boat"])
+def test_no_boat_starts_at_a_pier_or_a_moored_boat(kind: Kind) -> None:
+    """Such all along the shore, 300 m off it, where the ownship would lie."""
     piers = [
-        Structure(_square(x_m, -300.0, 20.0, 20.0), "pier", None)
+        Structure(_square(x_m, -300.0, 20.0, 20.0), kind, None)
         for x_m in range(-900, 1000, 100)
     ]
     chart = _chart(piers)
@@ -1039,9 +1043,10 @@ def test_goods_keep_clear_of_a_hoist_s_overhang(
     own = np.array([v.co for v in bpy.data.objects["hoist"].data.vertices])
     low = own[own[:, 2] < own[:, 2].min() + 5.0, :2]
     [[plan]] = given
-    assert np.sort(np.ptp(plan, axis=0)) == pytest.approx(
-        np.sort(np.ptp(low, axis=0)), abs=0.01
-    )
+    p_chart_hoist = np.array([0.0, 300.0])
+    for end in (np.min, np.max):
+        at_m = p_chart_hoist + end(low, axis=0)
+        assert end(plan, axis=0) == pytest.approx(at_m, abs=0.01)
 
 
 def test_a_landmark_s_plot_lies_under_where_it_stands() -> None:
