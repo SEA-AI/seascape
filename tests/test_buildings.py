@@ -26,7 +26,9 @@ from seascape.physics.buildings import (
     Faces,
     Footprint,
     Kind,
+    Look,
     Part,
+    Roof,
     Style,
     beside,
     block,
@@ -168,6 +170,59 @@ def _height_m(roof: list[np.ndarray], y: float) -> float:
 
 def test_a_high_rise_has_a_flat_roof() -> None:
     assert not any(_of(_grown(HOUSE, "block", 40.0, s), Part.ROOF) for s in SEEDS)
+
+
+@pytest.mark.parametrize(
+    ("roof", "steep", "crowned"),
+    [
+        ("flat", False, True),
+        ("gabled", True, False),
+        ("hipped", True, False),
+        ("mansard", True, True),
+    ],
+)
+def test_a_house_looks_as_the_map_says(roof: Roof, steep: bool, crowned: bool) -> None:
+    wall, tile = (0.1, 0.2, 0.3), (0.3, 0.2, 0.1)
+    look = Look(wall, tile, roof)
+    footprint = Footprint(HOUSE, FLOOR_M, FOOT_M, 6.0, "house", look=look)
+
+    def like(rgb: tuple[float, ...], said: tuple[float, float, float]) -> bool:
+        return np.divide(rgb, said) == pytest.approx(rgb[0] / said[0])
+
+    for seed in SEEDS:
+        faces = Faces()
+        grow(faces, footprint, "nordic", np.random.default_rng(seed))
+        painted = list(zip(faces.parts, faces.colours, strict=True))
+        assert any(like(rgb, wall) for p, rgb in painted if p is Part.WALL)
+        tiled = [like(rgb, tile) for p, rgb in painted if p is Part.ROOF]
+        assert bool(tiled) == steep
+        assert all(tiled)
+        ends = [f for f in _of(faces, Part.ROOF) if len(f) == 3]
+        assert bool(ends) == (roof == "hipped")
+        assert bool(_of(faces, Part.DECK)) == crowned
+
+
+@pytest.mark.parametrize(
+    ("outline", "kind", "height_m"),
+    [
+        pytest.param(HOUSE, "block", 40.0, id="high-rise"),
+        pytest.param(L_SHAPE, "shed", 5.0, id="L-shed"),
+    ],
+)
+def test_a_roof_mapped_as_pitched_is_never_flat(
+    outline: np.ndarray, kind: Kind, height_m: float
+) -> None:
+    look = Look(roof="gabled")
+    footprint = Footprint(outline, FLOOR_M, FOOT_M, height_m, kind, look=look)
+    for seed in SEEDS:
+        faces = Faces()
+        grow(faces, footprint, "nordic", np.random.default_rng(seed))
+        roofs = _of(faces, Part.ROOF)
+        assert roofs
+        chimney_m = np.array(faces.corners)[:, 2].max() - max(
+            face[:, 2].max() for face in roofs
+        )
+        assert (chimney_m > 0.0) == (kind != "shed")
 
 
 RAMPART = np.array([[0, 0], [24, 0], [24, RAMPART_M], [0, RAMPART_M]], float)

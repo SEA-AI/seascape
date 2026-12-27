@@ -23,8 +23,9 @@ from seascape.blender.meshes import box_corners, load_mesh
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, quays, thermal, trees
-from seascape.physics.buildings import BellTower, Footprint, Part, Style
+from seascape.physics.buildings import BellTower, Footprint, Look, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.colour import srgb_hex_decode
 from seascape.physics.lighthouses import Stage, Tower
 from tests.scenarios import target, variant
 
@@ -721,6 +722,11 @@ def test_a_chart_is_read_from_its_two_files(
         ring_of=[0, 0, 1],
         height_m=[7.0, 0.0],
         kind=["block", "shed"],
+        colour=["Red", ""],
+        material=["brick", "brick"],
+        roof_colour=["#808080", ""],
+        roof_material=["", "slate"],
+        roof_shape=["half-hipped", "sawtooth"],
     )
     near, far = np.full((2, 2), 3.0), np.full((2, 2), 90.0)
     np.savez(
@@ -742,8 +748,29 @@ def test_a_chart_is_read_from_its_two_files(
     assert shed.outline_m == pytest.approx(rings[2])
     assert (block.kind, block.height_m) == ("block", 7.0)
     assert (shed.kind, shed.height_m) == ("shed", None)
+    # By hand: sRGB's mid grey, 128, is 0.2159 in linear light.
+    assert block.look.tile == pytest.approx((0.2159,) * 3, abs=1e-4)
+    assert (block.look.wall, block.look.roof) == (library.PAINTS["red"], "hipped")
+    paints = library.MATERIALS
+    assert shed.look == (paints["brick"], paints["slate"], None)
     assert (chart.near.half_m, chart.far.half_m) == (10.0, 60.0)
     assert (chart.far.ground_m == 90.0).all()
+
+
+@pytest.mark.parametrize(
+    ("colour", "material", "looks"),
+    [
+        pytest.param("", "brick", library.MATERIALS["brick"], id="material"),
+        pytest.param("Grey", "", library.PAINTS["gray"], id="spelling"),
+        pytest.param("mahogany", "", None, id="unknown"),
+        pytest.param("#ffffff", "", (library.BRIGHTEST,) * 3, id="whitest"),
+        pytest.param("#000000", "", (0.0,) * 3, id="black"),
+    ],
+)
+def test_paint_is_what_the_tags_say(
+    colour: str, material: str, looks: tuple[float, float, float] | None
+) -> None:
+    assert library.paint(colour, material) == looks
 
 
 @pytest.mark.usefixtures("charted")
@@ -867,15 +894,22 @@ def test_only_a_small_church_without_a_tower_is_low() -> None:
     assert high_m > 7.0
 
 
-def test_a_church_s_tower_goes_where_its_church_does() -> None:
+def test_a_bright_tint_keeps_its_hue() -> None:
+    pale, half = library.paint("#ffbcbc", ""), srgb_hex_decode("#ffbcbc")
+    assert pale == pytest.approx([library.BRIGHTEST * c for c in half])
+
+
+def test_a_church_s_tower_and_look_go_where_it_does() -> None:
     corner = _square(-12.0, 0.0, 5.0, 5.0)
     outline = _square(0.0, 0.0, 30.0, 15.0)
-    church = Structure(outline, "church", None, (BellTower(corner, None),))
+    look = Look(wall=(0.3, 0.1, 0.1))
+    church = Structure(outline, "church", None, (BellTower(corner, None),), look)
     spot = coasts.Spot((900.0, 40.0), np.array([(0.0, -1.0), (1.0, 0.0)]))
     ground = coasts.ground(_chart(), substream(0, "ground"))
     stood = coasts.founded(church, ground, spot, RADIUS_M, substream(0, "walls"))
     [tower] = stood.towers
     np.testing.assert_allclose(tower.outline_m, spot.world(corner))
+    assert stood.look == look
 
 
 def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
