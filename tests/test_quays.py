@@ -167,6 +167,44 @@ def test_a_mole_and_its_shore_share_one_wall() -> None:
     assert shore.edge_m[:, 1].min() < -90.0
 
 
+def test_a_pier_on_mapped_land_walls_its_shore() -> None:
+    """In the woods, where no town does."""
+    pier = Structure(_square(-500.0, 25.0, 60.0, 45.0), "pier", None)
+    walls = _laid(_chart([pier]))[0]
+    assert any(np.abs(run.edge_m[:, 0] + 500.0).min() < 5.0 for run in walls)
+
+
+def _bodies(faces: Faces) -> list[np.ndarray]:
+    """The plans of cars and of what is stacked, (4, 2) each."""
+    caps = [
+        face[:, :2].astype(np.float32)
+        for face, part in zip(_corners(faces), faces.parts, strict=True)
+        if part is Part.ROOF and quays.FLOOR_M + 0.8 < face[0, 2] < 5.0
+    ]
+    # By hand: a car's roof is smaller, its body and a container larger.
+    return [cap for cap in caps if cv2.contourArea(cap) > 5.0]
+
+
+def test_nothing_stands_through_a_neighbour() -> None:
+    """On a pier, where four rows meet."""
+    pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
+    for seed in range(12):
+        bodies = _bodies(_dressed(_chart([pier]), seed))
+        for i, body in enumerate(bodies):
+            for other in bodies[:i]:
+                stacked = np.abs(body - other).max() < 0.1
+                assert stacked or cv2.intersectConvexConvex(body, other)[0] == 0.0
+
+
+def test_nothing_stands_through_a_shed_thinner_than_itself() -> None:
+    pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
+    shed = Structure(_square(400.0, -177.0, 58.0, 0.5), "shed", 3.0)
+    wall = shed.outline_m.astype(np.float32)
+    for seed in range(12):
+        for body in _bodies(_dressed(_chart([pier, shed]), seed)):
+            assert cv2.intersectConvexConvex(body, wall)[0] == 0.0
+
+
 def test_nothing_stands_over_the_water() -> None:
     chart = _chart([Structure(_square(400.0, -130.0, 6.0, 270.0), "pier", None)])
     for seed in range(5):

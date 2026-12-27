@@ -4,7 +4,7 @@ Everything here is in a chart's own frame, `chart`, its height over the sea.
 """
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from itertools import pairwise
 from typing import Literal, NamedTuple
 
@@ -24,7 +24,6 @@ from seascape.physics.coasts import (
 )
 
 type Build = Literal["stone", "concrete", "piling"]
-type Free = Callable[[np.ndarray], bool]
 
 # Judgement: how far a wall's line may leave the mapped shore's steps.
 STRAIGHT_M = 3.0
@@ -126,7 +125,7 @@ def runs(chart: Chart, land: Ground) -> list[Run]:
         inner = np.abs(line).max(axis=1) < chart.half_m - 2 * CELL_M
         walled = land.town[tuple(cells.T)] & inner
         back = _back(line, inland, chart)
-        found += [Run(line[at], back[at]) for at in _stretches(walled)]
+        found += [Run(line[at], back[at]) for at in _stretches(walled, line)]
     return [run for run in found if run.long_m > RUN_M]
 
 
@@ -141,14 +140,18 @@ def _pieces(ring: np.ndarray) -> np.ndarray:
     )
 
 
-def _stretches(walled: np.ndarray) -> list[np.ndarray]:
-    """The runs of True round a ring, as indices, over gaps of `GAP_M` or less."""
+def _stretches(walled: np.ndarray, line: np.ndarray) -> list[np.ndarray]:
+    """The runs of True round the ring `line`, as indices, over gaps of `GAP_M` or
+    less.
+    """
     n = len(walled)
     if not walled.any():
         return []
     at = np.flatnonzero(walled)
-    after = np.diff(np.append(at, at[0] + n))
-    breaks = np.flatnonzero(after > max(1.0, GAP_M / PIECE_M))
+    sides_m = np.hypot(*(np.roll(line, -1, 0) - line).T)
+    along_m = np.cumsum(np.r_[0.0, sides_m])
+    after_m = np.diff(np.append(along_m[at], along_m[-1] + along_m[at[0]]))
+    breaks = np.flatnonzero(after_m > GAP_M)
     if not len(breaks):
         return [np.arange(n + 1) % n]
     found = []
@@ -211,6 +214,40 @@ def laid(land: Ground, walls: Sequence[Run]) -> tuple[np.ndarray, Ground]:
     return dug, land._replace(up_m=stood, built=built, wooded=land.wooded & ~floor)
 
 
+def _taken(chart: Chart) -> np.ndarray:
+    """1 in the chart's cells where nothing can be set down: water and buildings."""
+    corner_m = chart.cell_m / 2 - chart.half_m
+    built = [structure for structure in chart.structures if not structure.quay]
+    taken = built_on(built, len(chart.land), corner_m, chart.cell_m)
+    taken[~quayed(chart)] = 1
+    return taken
+
+
+class _Lot(NamedTuple):
+    """What a quay has room for: its chart's `taken` cells, and the rectangles, (4, 2),
+    `placed` on it.
+    """
+
+    taken: np.ndarray
+    half_m: float
+    placed: list[np.ndarray]
+
+    def claim(self, plan: np.ndarray) -> bool:
+        """Take the rectangle `plan`, (4, 2), if nothing stands there yet."""
+        a, b, _, d = plan
+        u, v = np.meshgrid(np.linspace(0.0, 1.0, 5), np.linspace(0.0, 1.0, 5))
+        within = a + u[..., None] * (b - a) + v[..., None] * (d - a)
+        if sampled(self.taken, self.half_m, within, cv2.INTER_NEAREST).any():
+            return False
+        ring = plan.astype(np.float32)
+        # Judgement: nothing on a quay is longer than this.
+        near = [p for p in self.placed if np.abs(p[0] - ring[0]).max() < 12.0]
+        if any(cv2.intersectConvexConvex(ring, other)[0] > 0.0 for other in near):
+            return False
+        self.placed.append(ring)
+        return True
+
+
 def dressed(
     chart: Chart,
     walls: Sequence[Run],
@@ -222,18 +259,9 @@ def dressed(
     is still to lay.
     """
     faces = Faces()
-    corner_m = chart.cell_m / 2 - chart.half_m
-    built = [structure for structure in chart.structures if not structure.quay]
-    taken = built_on(built, len(chart.land), corner_m, chart.cell_m) > 0
-    taken |= ~quayed(chart)
-
-    def free(plan: np.ndarray) -> bool:
-        at = sampled(
-            taken.astype(np.uint8), chart.half_m, plan[None], cv2.INTER_NEAREST
-        )
-        return not at.any()
-
+    taken = _taken(chart)
     for run, whole, own in zip(walls, seen, rng.spawn(len(walls)), strict=True):
+        lot = _Lot(taken, chart.half_m, [])
         # Judgement: no quay is newer than this.
         faces.worn = own.uniform(0.4, 1.0)
         if not run.closed:
@@ -242,7 +270,7 @@ def dressed(
         for stretch in _cut(run.edge_m, TURN_RAD, STRETCH_M):
             if whole:
                 _wall(faces, stretch, own)
-                _furnish(faces, stretch, free, own)
+                _furnish(faces, stretch, lot, own)
             else:
                 for a, b in pairwise(stretch):
                     _plain(faces, a, b)
@@ -350,7 +378,7 @@ class _Row(NamedTuple):
 
 
 def _furnish(
-    faces: Faces, line: np.ndarray, free: Free, rng: np.random.Generator
+    faces: Faces, line: np.ndarray, lot: _Lot, rng: np.random.Generator
 ) -> None:
     """What hangs on a wall and stands along it: a working quay's fenders, bollards and
     containers, or a promenade's railings and cars.
@@ -370,16 +398,18 @@ def _furnish(
             _fenders(faces, row, fender_m, rng)
         for at in row.every(bollard_m, rng):
             faces.box(row.plan(at, 0.5, 0.4, 0.4), FLOOR_M, FLOOR_M + 0.5, IRON)
-        lamps = [at for at in row.every(lamp_m, rng) if free(row.plan(at, 2, 1, 3))]
+        lamps = [
+            at for at in row.every(lamp_m, rng) if lot.claim(row.plan(at, 2, 1, 3))
+        ]
         for at in lamps:
             _lamp(faces, row, at, tall_m)
         if working:
-            _stacks(faces, row, free, crowded, rng)
+            _stacks(faces, row, lot, crowded, rng)
             continue
         if railed:
             _railing(faces, row)
         if parked:
-            _cars(faces, row, free, full, rng)
+            _cars(faces, row, lot, full, rng)
 
 
 def _row(line: np.ndarray) -> _Row:
@@ -418,20 +448,22 @@ def _railing(faces: Faces, row: _Row) -> None:
 def _stacks(
     faces: Faces,
     row: _Row,
-    free: Free,
+    lot: _Lot,
     crowded: bool,
     rng: np.random.Generator,
 ) -> None:
     """Pallets of goods, and containers one or two high, many on a `crowded` quay."""
     for at in row.every(13.0, rng, 0.2):
         kind, set_m = rng.random(), rng.uniform(5.0, 9.0)
-        if kind < (0.3 if crowded else 0.05) and free(row.plan(at, set_m, 6.1, 2.44)):
+        if kind < (0.3 if crowded else 0.05) and lot.claim(
+            row.plan(at, set_m, 6.1, 2.44)
+        ):
             for level in range(int(rng.integers(1, 3))):
                 rgb = CONTAINERS[int(rng.integers(len(CONTAINERS)))]
                 low = FLOOR_M + 2.6 * level
                 plan = row.plan(at, set_m, 6.1, 2.44)
                 faces.box(plan, low, low + 2.55, rgb, cap=Part.ROOF)
-        elif kind > 0.8 and free(row.plan(at, set_m, 3.0, 2.0)):
+        elif kind > 0.8 and lot.claim(row.plan(at, set_m, 3.0, 2.0)):
             size = rng.uniform((1.0, 1.0, 0.8), (3.0, 2.0, 2.0))
             plan = row.plan(at, set_m, size[0], size[1])
             grey = tuple(
@@ -443,13 +475,13 @@ def _stacks(
 def _cars(
     faces: Faces,
     row: _Row,
-    free: Free,
+    lot: _Lot,
     full: float,
     rng: np.random.Generator,
 ) -> None:
     """Cars in a share `full` of the row's places."""
     for at in row.every(2.9, rng, 0.03):
-        if rng.random() < full and free(row.plan(at, 5.0, 2.2, 5.0)):
+        if rng.random() < full and lot.claim(row.plan(at, 5.0, 2.2, 5.0)):
             _car(faces, row, at, rng)
 
 

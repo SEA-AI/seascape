@@ -205,8 +205,8 @@ def _in_view(
         return np.ones(len(walls), dtype=bool)
     lines = [spot.world(run.edge_m) for run in walls]
     # Judgement: nothing along a quay stands further off it, or higher.
-    low = np.array([(*line.min(0) - 10.0, -10.0) for line in lines])
-    high = np.array([(*line.max(0) + 10.0, 15.0) for line in lines])
+    low = np.array([(*line.min(0) - 15.0, -10.0) for line in lines])
+    high = np.array([(*line.max(0) + 15.0, 15.0) for line in lines])
     return np.any([boxes_framed(view, low, high) for view in views], axis=0)
 
 

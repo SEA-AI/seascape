@@ -189,11 +189,16 @@ def built_on(
     return plots
 
 
-def quayed(chart: Chart) -> np.ndarray:
-    """Which of `chart.land`'s cells are land or a quay reaching out from it."""
+def _piers(chart: Chart) -> np.ndarray:
+    """Which of `chart.land`'s cells a pier wide enough to be a quay covers."""
     n, corner_m = len(chart.land), chart.cell_m / 2 - chart.half_m
     piers = [structure for structure in chart.structures if structure.quay]
-    return chart.land | (built_on(piers, n, corner_m, chart.cell_m) > 0)
+    return built_on(piers, n, corner_m, chart.cell_m) > 0
+
+
+def quayed(chart: Chart) -> np.ndarray:
+    """Which of `chart.land`'s cells are land or a quay reaching out from it."""
+    return chart.land | _piers(chart)
 
 
 def ground(
@@ -211,7 +216,7 @@ def ground(
     seen_m = sampled(np.nan_to_num(near.ground_m), near.half_m, p_chart)
     streets = (cover == BUILT).astype(np.float32)
     town = cv2.blur(streets, (TOWN_CELLS, TOWN_CELLS)) > TOWN
-    off_m = -inland_m(land & ~chart.land, chart.cell_m)
+    off_m = -inland_m(_piers(chart), chart.cell_m)
     town |= sampled(off_m, half_m, p_chart) < CELL_M
     rough_m = 1.0 + RELIEF_M * terrain.fractal((n, n), CELL_M, RELIEF_REACH_M, rng)
     shore_m = np.clip(inland * SHORE_SLOPE, 0.0, SHORE_M)
