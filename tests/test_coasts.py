@@ -26,7 +26,7 @@ from seascape.physics import coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.lighthouses import Stage, Tower
-from seascape.physics.ships import Funnel, Mast, Yard
+from seascape.physics.ships import Funnel, Mast, Ports, Yard
 from tests.scenarios import target, variant
 
 HALF_M = 1000.0
@@ -947,6 +947,16 @@ MAST = Mast(0.0, 1.0, 28.0, 32.0, 45.0, 60.0, ())
         ({"masts": []}, "needs a mast"),
         ({"masts": [MAST._replace(cap_m=20.0)]}, "heights must rise"),
         ({"masts": [MAST._replace(at_m=70.0)]}, "must stand on the hull"),
+        ({"masts": [MAST._replace(gaff_m=-9.0)]}, "gaff must clear"),
+        ({"masts": [MAST._replace(top_m=11.0, gaff_m=9.0)]}, "gaff must clear"),
+        ({"long_m": 14.0}, "outrun its gallery"),
+        ({"ports": Ports(-40.0, 30.0, 0, 5.6)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 30.0, 9, 2.8)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 30.0, 9, 9.0)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 63.0, 9, 5.6)}, "must stand on the hull"),
+        ({"davits_m": [63.0]}, "must stand on the hull"),
+        ({"cowls_m": [70.0]}, "must stand on the hull"),
+        ({"steps_m": 60.0}, "must stand on the hull"),
         ({"masts": [MAST._replace(yards=(Yard(25.0, 0.0),))]}, "must cross its mast"),
         ({"masts": [MAST._replace(yards=(Yard(90.0, 9.0),))]}, "must cross its mast"),
     ],
@@ -958,6 +968,12 @@ def test_a_ship_that_cannot_float_is_refused(
     body = _moored().model_dump() | {"ship": ship}
     with pytest.raises(ValueError, match=said):
         library.MooredShip.model_validate(body)
+
+
+def test_a_ship_needs_no_funnel() -> None:
+    ship = _moored().ship._replace(funnels=())
+    body = _moored().model_dump() | {"ship": ship._asdict()}
+    assert library.MooredShip.model_validate(body).ship.funnels == ()
 
 
 @pytest.mark.parametrize(

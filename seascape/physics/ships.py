@@ -27,8 +27,12 @@ UNDER_M = 1.5
 BOOT_M, LINE_M, RAIL_M = 2.3, 0.2, 0.6
 # Judgement: half the hull's width, in shares of it, by how far forward of its middle,
 # in shares of half its length: a round stern and a fine bow.
-PLAN = ((-1.0, 0.0), (-0.995, 0.5), (-0.98, 0.65), (-0.93, 0.73), (-0.86, 0.79))
-PLAN += (
+PLAN = (
+    (-1.0, 0.0),
+    (-0.995, 0.5),
+    (-0.98, 0.65),
+    (-0.93, 0.73),
+    (-0.86, 0.79),
     (-0.75, 0.88),
     (-0.6, 0.96),
     (-0.4, 1.0),
@@ -39,8 +43,7 @@ PLAN += (
     (1.0, 0.0),
 )
 # Judgement: the waterline's ends, in shares of half the length, under the overhang of
-# stern and bow, and the powers of the plan's widths it has
-# aft and forward.
+# stern and bow, and the powers of the plan's widths it has aft and forward.
 AFLOAT, FINER = (-0.9, 0.86), (4.0, 1.35)
 # Judgement: the gallery round a stern: how far along each side it reaches, how far it
 # and its mouldings stand off the hull, its windows, and the gilt between two of them.
@@ -59,10 +62,16 @@ LEDGE_DOWN_M, LEDGE_OFF_M, LEDGE_M = 1.9, 0.5, 0.15
 DAVIT_DOWN_M, DAVIT_M, DAVIT_WIDE_M = 1.9, (4.3, 2.4, 2.6), 0.38
 # Judgement: the steps up a side, and how far apart they are.
 STEP_M, STEP_EVERY_M = (1.3, 0.12), 0.42
+# Judgement: a chain's links: their length and width, and how thick their iron is; and
+# how far it sags from a straight line.
+LINK_M, LINK_THICK_M, SAG_M = (0.56, 0.32), 0.09, 0.35
+# Judgement: a gaff leaves its mast this far under the platform.
+GAFF_DOWN_M = 4.0
 # Judgement: an ensign's length and height, and its staff's.
 ENSIGN_M, STAFF_M = (4.2, 2.2), 6.0
-# Judgement: spars are drawn with 12 sides, which shade round, and ropes with 3.
-SPAR_SIDES, ROPE_SIDES = 12, 3
+# Judgement: spars are drawn with 12 sides, which shade round, links with 6 and ropes
+# with 3.
+SPAR_SIDES, LINK_SIDES, ROPE_SIDES = 12, 6, 3
 # Judgement: the thickness of a shroud and of a stay.
 SHROUD_M, STAY_M = 0.05, 0.035
 # Judgement: the rungs across the shrouds, and how far apart they are.
@@ -139,8 +148,8 @@ class Ship(NamedTuple):
     """A ship from her waterline up: `long_m` over all, her rail `rail_m` over the
     water, her masts leaning aft by `rake_deg`, and a bowsprit reaching `sprit_m` past
     the hull and up to `sprit_up_m`. On each side a davit hangs out at each of
-    `davits_m`, and steps climb at `steps_m`, both forward of her middle. Cowls that
-    catch air for below stand along her middle at `cowls_m`.
+    `davits_m`, and steps climb at `steps_m`. Cowls that catch air for below stand on
+    her deck at `cowls_m`. All three are measured forward from her middle.
     """
 
     long_m: float
@@ -174,6 +183,12 @@ def grown(ship: Ship) -> Faces:
         _mast(faces, ship, mast)
     _stays(faces, ship)
     return faces
+
+
+def ends_m(ship: Ship, up_m: float) -> tuple[float, float]:
+    """How far her stern and her stem reach forward of her middle at a height."""
+    along_m = _ring(ship, up_m / ship.rail_m)[:, 1]
+    return float(along_m.min()), float(along_m.max())
 
 
 def _ring(ship: Ship, share: float) -> np.ndarray:
@@ -280,13 +295,35 @@ def _moorings(faces: Faces, ship: Ship) -> None:
     blade = np.array([[-0.25, -2.6], [0.25, -2.6], [0.25, 0.3], [-0.25, 0.3]])
     top_m = GALLERY[0] * ship.rail_m
     faces.box(blade + np.array([0.0, aft_m]), -UNDER_M, top_m, RED)
-    # Judgement: a chain's thickness, and that it falls by twice what it reaches aft.
+    # Judgement: a chain falls by twice what it reaches aft.
     round_m = _stern(ship, GALLERY[0], 0.0)
     for i in (4, 7, 10, 13):
         high = np.array([*round_m[i], top_m])
-        fall_m = top_m + UNDER_M
+        fall_m = top_m + UNDER_M - LINK_M[0]
         low = high - np.array([-0.3 * high[0], fall_m / 2, fall_m])
-        _spar(faces, high, low, 0.15, 0.15, RUST)
+        _chain(faces, high, low)
+
+
+def _chain(faces: Faces, high: np.ndarray, low: np.ndarray) -> None:
+    """Links from `high` to `low`, each turned a quarter from the one before."""
+    long_m, wide_m = LINK_M
+    pitch_m = long_m - 2 * LINK_THICK_M
+    share = np.linspace(0.0, 1.0, round(math.dist(high, low) / pitch_m) + 1)[:, None]
+    path = high + share * (low - high)
+    path[:, 2] -= 4 * SAG_M * (share * (1 - share))[:, 0]
+    # Judgement: a link's iron runs round six corners, its ends half as wide.
+    bend = np.array([(-1, 0.5), (-0.5, 1), (0.5, 1), (1, 0.5), (1, -0.5), (0.5, -1)])
+    bend = np.vstack([bend, [(-0.5, -1), (-1, -0.5)]])
+    bend *= (np.array([long_m, wide_m]) - LINK_THICK_M) / 2
+    for i, (a, b) in enumerate(pairwise(path)):
+        along = (b - a) / math.dist(a, b)
+        across = np.cross(along, [1.0, 0.0, 0.0])
+        across /= np.linalg.norm(across)
+        if i % 2:
+            across = np.cross(along, across)
+        corners = (a + b) / 2 + bend @ np.array([along, across])
+        for p, q in zip(corners, np.roll(corners, -1, axis=0), strict=True):
+            _spar(faces, p, q, LINK_THICK_M, LINK_THICK_M, RUST, LINK_SIDES)
 
 
 def _beside(ship: Ship, side: float, y_m: float, up_m: float) -> np.ndarray:
@@ -361,17 +398,23 @@ def _cowl(faces: Faces, foot: np.ndarray) -> None:
 
 def _figurehead(faces: Faces, ship: Ship) -> None:
     """A white figure that leans out under the bowsprit, its scrolls run back gilt."""
-    # Judgement: a head taller than two men, from 2 m under the rail.
+    # Judgement: 2.9 m tall from 2 m under the rail, and how far each part of it leans
+    # out from the stem behind it.
     up_m = ship.rail_m - 2.0
-    stem_m = _ring(ship, up_m / ship.rail_m)[:, 1].max()
-    feet, chest, chin, crown = np.array([0.0, stem_m, up_m]) + np.array(
-        [[0.0, -0.2, 0.0], [0.0, 1.5, 1.9], [0.0, 1.8, 2.3], [0.0, 2.0, 2.9]]
+    feet, chest, chin, crown = (
+        np.array([0.0, ends_m(ship, min(z_m, ship.rail_m))[1] + out_m, z_m])
+        for z_m, out_m in (
+            (up_m, -0.2),
+            (up_m + 1.9, 0.6),
+            (up_m + 2.3, 0.9),
+            (up_m + 2.9, 1.1),
+        )
     )
     _spar(faces, feet, chest, 0.6, 1.15, WHITE)
     _spar(faces, chest, chin, 1.15, 0.45, WHITE)
     _spar(faces, chin, crown, 0.6, 0.45, WHITE)
     for side in (-1.0, 1.0):
-        aft = _beside(ship, side, stem_m - 3.5, up_m - 0.9)
+        aft = _beside(ship, side, feet[1] - 3.3, up_m - 0.9)
         _spar(faces, aft, feet, 0.3, 0.5, GILT)
 
 
@@ -393,7 +436,6 @@ def _ensign(faces: Faces, ship: Ship) -> None:
             down = [np.array([0.0, 0.0, -share * tall_m]) for share in (low, high)]
             quad = [a + down[0], b + down[0], b + down[1], a + down[1]]
             faces.add(quad, Part.TRIM, rgb)
-            faces.add(quad[::-1], Part.TRIM, rgb)
 
 
 def _funnel(faces: Faces, funnel: Funnel, deck_m: float) -> None:
@@ -437,8 +479,8 @@ def _mast(faces: Faces, ship: Ship, mast: Mast) -> None:
         for end in (middle - reach, middle + reach):
             _spar(faces, middle, end, thick_m, thick_m / 2, rgb)
     if mast.gaff_m > 0.0:
-        # Judgement: it leaves the mast 4 m under the platform and rises by 40 degrees.
-        jaw = _at(ship, mast, mast.top_m - 4.0) - [0.0, wide_m / 2, 0.0]
+        # Judgement: it rises by 40 degrees.
+        jaw = _at(ship, mast, mast.top_m - GAFF_DOWN_M) - [0.0, wide_m / 2, 0.0]
         peak = jaw + mast.gaff_m * np.array([0.0, -0.77, 0.64])
         thick_m = mast.gaff_m / 40
         _spar(faces, jaw, peak, thick_m, TAPER * thick_m, rgb)

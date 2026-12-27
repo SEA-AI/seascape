@@ -16,7 +16,18 @@ from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
-from seascape.physics.ships import BOOT_M, LINE_M, RAIL_M, Ship
+from seascape.physics.ships import (
+    BOOT_M,
+    DAVIT_DOWN_M,
+    FRAME_M,
+    GAFF_DOWN_M,
+    GALLERY_M,
+    LINE_M,
+    PORT_M,
+    RAIL_M,
+    Ship,
+    ends_m,
+)
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -115,11 +126,14 @@ class MooredShip(_Standing):
     def _buildable(cls, ship: Ship) -> Ship:
         if min(ship.long_m, ship.beam_m, ship.sprit_m) <= 0.0:
             raise ValueError(f"a hull's sizes must be > 0, got {ship}")
+        # Judgement: a stern's gallery takes up at most a quarter of the hull.
+        if ship.long_m < 4 * GALLERY_M:
+            raise ValueError(f"a hull must outrun its gallery, got {ship.long_m} m")
         if ship.rail_m <= BOOT_M + LINE_M + RAIL_M:
             raise ValueError(f"a rail must top the paint under it, got {ship.rail_m}")
         if not 0.0 <= ship.rake_deg < 45.0:
             raise ValueError(f"masts lean aft by 0 to 45 deg, got {ship.rake_deg}")
-        if min(ship.sprit_up_m, *(f.up_m for f in ship.funnels)) <= ship.rail_m:
+        if min([ship.sprit_up_m, *(f.up_m for f in ship.funnels)]) <= ship.rail_m:
             raise ValueError(f"bowsprit and funnels must rise over the rail: {ship}")
         return ship
 
@@ -132,6 +146,9 @@ class MooredShip(_Standing):
             ups_m = [ship.rail_m, mast.top_m, mast.cap_m, mast.trees_m, mast.truck_m]
             if any(high <= low for low, high in pairwise(ups_m)):
                 raise ValueError(f"a mast's heights must rise, got {ups_m}")
+            jaw_m = mast.top_m - GAFF_DOWN_M
+            if mast.gaff_m < 0.0 or (mast.gaff_m and jaw_m <= ship.rail_m):
+                raise ValueError(f"a gaff must clear the rail, got {mast}")
             for yard in mast.yards:
                 if yard.long_m <= 0.0 or not ship.rail_m < yard.up_m < mast.truck_m:
                     raise ValueError(f"a yard must cross its mast, got {yard}")
@@ -143,13 +160,21 @@ class MooredShip(_Standing):
     @field_validator("ship")
     @classmethod
     def _fitted(cls, ship: Ship) -> Ship:
-        along_m = [*ship.davits_m, *ship.cowls_m, ship.steps_m or 0.0]
+        hung_m = [(at_m, ship.rail_m - DAVIT_DOWN_M) for at_m in ship.davits_m]
+        hung_m += [(at_m, ship.rail_m) for at_m in ship.cowls_m]
+        if ship.steps_m is not None:
+            hung_m.append((ship.steps_m, BOOT_M))
         if ship.ports:
-            along_m += [ship.ports.aft_m, ship.ports.fore_m]
-            if ship.ports.count < 1 or not BOOT_M < ship.ports.up_m < ship.rail_m:
-                raise ValueError(f"ports open over the red paint, got {ship.ports}")
-        if max(abs(at_m) for at_m in along_m) >= ship.long_m / 2:
-            raise ValueError(f"must stand on the hull, got {along_m}")
+            aft_m, fore_m, count, up_m = ship.ports
+            hung_m += [(aft_m, up_m), (fore_m, up_m)]
+            reach_m = PORT_M[1] / 2 + FRAME_M
+            low_m, high_m = BOOT_M + LINE_M, ship.rail_m - RAIL_M
+            if count < 1 or not low_m <= up_m - reach_m < up_m + reach_m <= high_m:
+                raise ValueError(f"ports open in the black paint, got {ship.ports}")
+        for at_m, up_m in hung_m:
+            aft_m, fore_m = ends_m(ship, up_m)
+            if not aft_m < at_m < fore_m:
+                raise ValueError(f"must stand on the hull, got {at_m}")
         return ship
 
 

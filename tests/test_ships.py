@@ -7,13 +7,16 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
-from seascape.physics.buildings import Faces, Part, Rgb
+from seascape.physics.buildings import WHITE, Faces, Part, Rgb
 from seascape.physics.ships import (
     BLACK,
     BUFF,
+    ENSIGN,
     FADED,
     GREY,
+    NAVY,
     RED,
+    RUST,
     TARRED,
     UNDER_M,
     UNDER_TRUCK_M,
@@ -47,6 +50,8 @@ SHIP = Ship(
     funnels=(Funnel(at_m=-10.0, wide_m=3.0, up_m=14.0),),
     ports=Ports(aft_m=-30.0, fore_m=20.0, count=6, up_m=5.0),
     davits_m=(-35.0,),
+    cowls_m=(0.0,),
+    steps_m=25.0,
 )
 
 
@@ -90,10 +95,12 @@ def test_only_the_stern_has_windows() -> None:
 
 
 def _solids(faces: Faces) -> list[list[np.ndarray]]:
-    """The faces joined by their corners, body by body."""
+    """The faces joined by their corners, body by body, but for the flat ensign."""
     owner: dict[tuple[float, ...], int] = {}
     bodies: dict[int, list[np.ndarray]] = {}
-    for i, face in enumerate(_polygons(faces)):
+    drawn = zip(_polygons(faces), faces.colours, strict=True)
+    flown = {ENSIGN, NAVY}
+    for i, face in enumerate(face for face, rgb in drawn if rgb not in flown):
         corners = [tuple(np.round(corner, 6)) for corner in face]
         met = {owner[corner] for corner in corners if corner in owner}
         bodies[i] = [face]
@@ -124,10 +131,8 @@ def _closed(solid: list[np.ndarray]) -> bool:
 
 def test_every_part_of_a_ship_faces_outward() -> None:
     solids = _solids(grown(SHIP))
-    hull = max(solids, key=len)
-    spars_and_ropes = [solid for solid in solids if _closed(solid)]
-    assert len(spars_and_ropes) > 30
-    assert min(_volume_m3(solid) for solid in (hull, *spars_and_ropes)) > 0.0
+    assert sum(_closed(solid) for solid in solids) > 30
+    assert min(_volume_m3(solid) for solid in solids) > 0.0
 
 
 def test_the_stern_s_windows_look_out() -> None:
@@ -171,13 +176,35 @@ def test_bow_and_stern_overhang_the_water() -> None:
     assert np.ptp(under, axis=0)[1] < 0.95 * SHIP.long_m
 
 
-def test_gun_ports_open_down_both_sides() -> None:
+def test_gun_ports_and_steps_stand_down_both_sides() -> None:
     frames = _reach(GREY)
     for side in (-1.0, 1.0):
         along_m = np.sort(frames[side * frames[:, 0] > 0.0][:, 1])
         ports = np.split(along_m, np.flatnonzero(np.diff(along_m) > 2.0) + 1)
         middles_m = [(port[0] + port[-1]) / 2 for port in ports]
-        np.testing.assert_allclose(middles_m, np.arange(-30.0, 21.0, 10.0), atol=0.01)
+        np.testing.assert_allclose(middles_m, [-30, -20, -10, 0, 10, 20, 25], atol=0.01)
+
+
+def test_a_davit_hangs_out_over_each_side() -> None:
+    black = _reach(BLACK)
+    aloft = black[(black[:, 2] > 12.0) & (black[:, 1] < -30.0)]
+    assert aloft[:, 0].min() < -8.0
+    assert aloft[:, 0].max() > 8.0
+
+
+def test_a_figurehead_leans_out_past_the_bow() -> None:
+    assert _reach(WHITE)[:, 1].max() > SHIP.long_m / 2 + 1.0
+
+
+def test_an_ensign_flies_past_the_stern() -> None:
+    assert _reach(ENSIGN)[:, 1].min() < -SHIP.long_m / 2 - 3.0
+
+
+def test_sagging_chains_run_from_the_gallery_under_water() -> None:
+    chains = _reach(RUST)
+    top, foot = chains[np.argmax(chains[:, 2])], chains[np.argmin(chains[:, 2])]
+    assert top[2] == pytest.approx(0.44 * SHIP.rail_m, abs=0.4)
+    assert -UNDER_M < foot[2] < -0.5
 
 
 def test_a_gaff_points_up_and_aft() -> None:
@@ -191,7 +218,7 @@ def test_no_plank_covers_the_stern_s_windows() -> None:
     """From outside, each pane is the first thing met on the way in to it."""
     faces = grown(SHIP)
     drawn = list(zip(_polygons(faces), faces.parts, faces.colours, strict=True))
-    walls = [f for f, part, rgb in drawn if rgb == BLACK and part is Part.IRON]
+    walls = [f for f, part, rgb in drawn if rgb in (BLACK, WHITE) and part is Part.IRON]
     for pane in (face for face, part, _ in drawn if part is Part.WALL):
         a, b, c = pane[:3]
         out = np.cross(b - a, c - a)
