@@ -199,7 +199,9 @@ def test_a_house_looks_as_the_map_says(roof: Roof, steep: bool, crowned: bool) -
         assert all(tiled)
         ends = [f for f in _of(faces, Part.ROOF) if len(f) == 3]
         assert bool(ends) == (roof == "hipped")
-        assert bool(_of(faces, Part.DECK)) == crowned
+        decks = [like(rgb, tile) for p, rgb in painted if p is Part.DECK]
+        assert bool(decks) == crowned
+        assert all(decks) == (roof != "mansard")
 
 
 @pytest.mark.parametrize(

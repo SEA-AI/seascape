@@ -499,6 +499,7 @@ class _Design:
     iron: bool
     boathouse: bool
     roof: Roof | None
+    tile_said: bool
 
     @property
     def hall(self) -> bool:
@@ -788,6 +789,7 @@ def _design(
         iron=iron,
         boathouse=boathouse,
         roof=look.roof,
+        tile_said=look.tile is not None,
     )
 
 
@@ -1002,6 +1004,8 @@ def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
 def _flat(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A deck behind a cornice, at times under a penthouse, and what stands on it."""
     top_m, felt = design.top_m, shade(FELT, rng.uniform(0.6, 1.5))
+    if design.tile_said:
+        felt = design.tile
     _cornice(faces, design, design.outline, top_m, rng)
     deck = design.outline
     faces.add([(*p, top_m) for p in deck], Part.DECK, felt)
