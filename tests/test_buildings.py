@@ -58,6 +58,11 @@ def _of(faces: Faces, part: Part) -> list[np.ndarray]:
     return [f for f, p in zip(split, faces.parts, strict=True) if p is part]
 
 
+def _to_corner_m(face: np.ndarray) -> float:
+    """How near a corner of `HOUSE` the face comes, seen from above."""
+    return float(np.linalg.norm(face[:, None, :2] - HOUSE, axis=-1).min())
+
+
 SHAPES = [
     pytest.param(HOUSE, "house", 6.0, id="house"),
     pytest.param(L_SHAPE, "block", 9.0, id="L"),
@@ -227,6 +232,51 @@ def test_a_breton_house_has_a_chimney_on_each_gable() -> None:
         # By hand: 0.6 m in from each end of a house 12 m long.
         twins += middles == pytest.approx([0.6, 11.4])
     assert twins > 10
+
+
+def test_an_english_house_has_bay_windows_on_its_long_sides_only() -> None:
+    bayed = 0
+    for seed in SEEDS:
+        walls = _of(_grown(HOUSE, "house", 9.0, seed, "british"), Part.WALL)
+        # Judgement: a bay stands out further than a loft window's 4 cm, but less than
+        # a metre.
+        out_m = [
+            np.max([-w[:, :2], w[:, :2] - HOUSE.max(0)], axis=(0, 1)) for w in walls
+        ]
+        assert max(x for x, _ in out_m) < 0.1
+        bays = [w for w, (_, y) in zip(walls, out_m, strict=True) if y > 0.1]
+        bayed += bool(bays)
+        for bay in bays:
+            assert bay[:, 2].min() == FOOT_M
+            assert FLOOR_M + 5.0 < bay[:, 2].max() < FLOOR_M + 9.1
+    # By hand: five in ten, give or take two sigma of 20 draws.
+    assert 5 <= bayed <= 15
+
+
+@pytest.mark.parametrize("style", ["nordic", "norwegian"])
+def test_a_wooden_house_has_white_boards_at_its_corners(style: Style) -> None:
+    for seed in SEEDS:
+        faces = _grown(HOUSE, "house", 6.0, seed, style)
+        tall = [t for t in _of(faces, Part.TRIM) if t[:, 2].min() == FOOT_M]
+        # By hand: two on each of four corners, with none over 20 cm wide.
+        assert len(tall) == 8
+        for board in tall:
+            assert np.ptp(board[:, :2], axis=0).max() < 0.2
+            assert _to_corner_m(board) < 0.1
+
+
+@pytest.mark.parametrize(("style", "steep"), [("nordic", True), ("british", False)])
+def test_a_small_shed_in_the_north_is_a_steep_boathouse(
+    style: Style, steep: bool
+) -> None:
+    rises = []
+    for seed in SEEDS:
+        roofs = _of(_grown(HOUSE / 2, "shed", 4.0, seed, style), Part.ROOF)
+        for roof in roofs:
+            across = np.ptp(roof[:, 1])
+            rises.append(np.ptp(roof[:, 2]) / across)
+    # By hand: tan of the pitch, from 31 degrees up on a house and to 20 on a hall.
+    assert (min(rises) > 0.55) if steep else (max(rises) < 0.4)
 
 
 def test_only_a_shed_has_no_windows() -> None:
@@ -629,3 +679,17 @@ def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> N
     brick, paint = np.split(blue[2:-2, 2:-2] > 0.11, 2, axis=1)
     assert brick.mean() < 0.005
     assert paint[:12].mean() > max(0.02, 2 * paint[20:36].mean())
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_each_tile_draws_its_own_moss(tmp_path: Path) -> None:
+    """A worn roof whose tiles are 2.4 px wide."""
+    faces = Faces(worn=1.0)
+    faces.add([(0, 0, 0), (40, 0, 0), (40, 6, 6), (0, 6, 6)], Part.ROOF, PALE)
+    _, green, blue = np.moveaxis(_front(faces, None, (40.0, 6.0), tmp_path, 4), -1, 0)
+    mossy = (green / blue)[2:20]
+    mossy = mossy - mossy.mean(axis=1, keepdims=True)
+    alike = (mossy[:, 2:] * mossy[:, :-2]).mean() / (mossy * mossy).mean()
+    # Judgement: a tile draws its own moss, where a smooth patch is alike a tile on.
+    assert alike < 0.75

@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 type Kind = Literal["house", "block", "shed", "church", "tower", "pier"]
-type Style = Literal["nordic", "british", "breton", "portuguese"]
+type Style = Literal["nordic", "norwegian", "british", "breton", "portuguese"]
 type Roof = Literal["flat", "gabled", "hipped", "mansard"]
 type Rgb = tuple[float, float, float]
 
@@ -39,6 +39,13 @@ SLAB_M, RAIL_M = 0.2, 1.0
 BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
 # Judgement: the most storeys under an old town's iron balconies.
 IRON_LEVELS = 6
+# Judgement: the most storeys of a front with bay windows, how far those stand out, and
+# how far apart they are in bays.
+BAY_LEVELS, BAY_OUT_M, BAY_EVERY = 4, 0.8, 2
+# Judgement: a corner board's width, and how far it stands off its wall.
+BOARD_M, BOARD_OUT_M = 0.18, 0.04
+# Judgement: the biggest boathouse; what is bigger is a hall in sheets.
+BOATHOUSE_M2 = 200.0
 
 
 class Footprint(NamedTuple):
@@ -156,8 +163,10 @@ class Manner(NamedTuple):
     `pitched` to `dormers` are chances, and so is `iron`: of a shallow balcony with an
     iron rail at every tall window, in place of deep ones. A church's `spire` rises
     `spire_rise` times its tower's side. `surround` is the stone round the windows of
-    most houses. With `gable_chimneys` a house has one on each gable, of its walls'
-    colour.
+    most houses, and `boards` cover a wooden one's corners. With `gable_chimneys` a
+    house has one on each gable, of its walls' colour. `bays` is the chance of canted
+    bay windows up a front, in `STUCCO`. `sheds` are the walls of its small ones, wooden
+    boathouses as steep as its houses, where the rest are halls in `CLADDING`.
     """
 
     walls: tuple[Rgb, ...]
@@ -173,15 +182,23 @@ class Manner(NamedTuple):
     iron: float = 0.0
     surround: Rgb | None = None
     gable_chimneys: bool = False
+    boards: Rgb | None = None
+    bays: float = 0.0
+    sheds: tuple[Rgb, ...] = ()
 
 
 # Judgement: grey stone, weathered copper, pale stone, and iron painted dark green.
 STONE: Rgb = (0.3, 0.29, 0.27)
 COPPER: Rgb = (0.06, 0.12, 0.1)
 LIMESTONE: Rgb = (0.5, 0.47, 0.41)
+STUCCO: Rgb = (0.6, 0.58, 0.52)
+WHITE: Rgb = (0.66, 0.65, 0.62)
 IRON: Rgb = (0.02, 0.03, 0.025)
-# Judgement: brick and slate, painted timber, white render under slate, and white,
-# ochre and tiled fronts under clay tile.
+# Judgement: Falun red, the paint of Swedish wooden houses.
+FALUN: Rgb = (0.24, 0.05, 0.035)
+# Judgement: brick, stucco and slate; painted timber; the same in Bergen's white, ochre
+# and red under clay tile; white render under slate; and white, ochre and tiled fronts
+# under clay tile.
 MANNERS: dict[Style, Manner] = {
     "british": Manner(
         walls=(
@@ -191,6 +208,7 @@ MANNERS: dict[Style, Manner] = {
             (0.28, 0.2, 0.14),
             (0.42, 0.39, 0.34),
             (0.5, 0.48, 0.44),
+            STUCCO,
             (0.3, 0.28, 0.25),
         ),
         roofs=((0.09, 0.085, 0.09), (0.12, 0.07, 0.05), (0.2, 0.085, 0.055)),
@@ -202,6 +220,7 @@ MANNERS: dict[Style, Manner] = {
         chimney_every_m=6.0,
         spire=COPPER,
         spire_rise=2.4,
+        bays=0.5,
     ),
     "nordic": Manner(
         walls=(
@@ -211,13 +230,13 @@ MANNERS: dict[Style, Manner] = {
             (0.52, 0.47, 0.38),
             (0.5, 0.42, 0.27),
             (0.3, 0.1, 0.07),
-            (0.24, 0.05, 0.035),
+            *(FALUN,) * 3,
             (0.3, 0.31, 0.32),
             (0.36, 0.4, 0.4),
             (0.16, 0.15, 0.14),
         ),
-        roofs=((0.06, 0.06, 0.065), (0.09, 0.085, 0.08), (0.17, 0.07, 0.045)),
-        pitched=0.9,
+        roofs=((0.26, 0.1, 0.06), (0.22, 0.085, 0.055), (0.06, 0.06, 0.065)),
+        pitched=0.95,
         hipped=0.2,
         balconies=0.4,
         dormers=0.5,
@@ -225,6 +244,31 @@ MANNERS: dict[Style, Manner] = {
         chimney_every_m=12.0,
         spire=COPPER,
         spire_rise=2.4,
+        surround=WHITE,
+        boards=WHITE,
+        sheds=(*(FALUN,) * 5, (0.5, 0.42, 0.27), WHITE),
+    ),
+    "norwegian": Manner(
+        walls=(
+            *(WHITE,) * 5,
+            (0.52, 0.47, 0.38),
+            (0.5, 0.36, 0.14),
+            (0.44, 0.27, 0.1),
+            (0.3, 0.09, 0.06),
+            (0.36, 0.4, 0.4),
+        ),
+        roofs=((0.26, 0.1, 0.06), (0.22, 0.085, 0.055), (0.06, 0.06, 0.065)),
+        pitched=0.95,
+        hipped=0.1,
+        balconies=0.4,
+        dormers=0.6,
+        pitch_rad=(0.7, 0.9),
+        chimney_every_m=9.0,
+        spire=COPPER,
+        spire_rise=2.4,
+        surround=WHITE,
+        boards=WHITE,
+        sheds=(*(FALUN,) * 2, (0.5, 0.36, 0.14), *(WHITE,) * 2),
     ),
     "breton": Manner(
         walls=(
@@ -281,6 +325,7 @@ CLADDING: tuple[Rgb, ...] = (
     (0.48, 0.48, 0.46),
 )
 FELT: Rgb = (0.17, 0.165, 0.16)
+LEAD: Rgb = (0.14, 0.145, 0.15)
 BRICK: Rgb = (0.2, 0.09, 0.065)
 PLASTER: Rgb = (0.55, 0.54, 0.51)
 PLANK: Rgb = (0.17, 0.16, 0.14)
@@ -322,6 +367,7 @@ class _Design:
     tile: Rgb
     facade: Facade
     iron: bool
+    boathouse: bool
 
     @property
     def storey_m(self) -> float:
@@ -464,10 +510,27 @@ def grow(
         _walls(faces, design, outline, design.floor_m, design.top_m)
         if roof == "flat" or not _mansard(faces, design, rng):
             _flat(faces, design, rng)
-    many = design.kind == "block" and design.levels >= 3
+    if design.kind in ("house", "block") or design.boathouse:
+        _hang(faces, design, rng)
+
+
+def _hang(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """What its region puts on a house's walls: boards, bays and balconies."""
+    manner = design.manner
+    if manner.boards:
+        _boards(faces, design, manner.boards)
+    if design.boathouse:
+        return
+    lived_in = 2 <= design.levels <= BAY_LEVELS and not design.facade.shops
+    fronted = manner.bays > 0.0 and lived_in
+    if fronted and rng.random() < manner.bays:
+        _bay_windows(faces, design)
+        return
     if design.iron:
         _iron_balconies(faces, design, rng)
-    elif many and rng.random() < design.manner.balconies:
+        return
+    many = design.kind == "block" and design.levels >= 3
+    if many and rng.random() < manner.balconies:
         _balconies(faces, design, rng)
 
 
@@ -496,6 +559,7 @@ def _design(
     rng: np.random.Generator,
 ) -> _Design:
     shed = footprint.kind == "shed"
+    boathouse = shed and bool(manner.sheds) and area_m2(outline) < BOATHOUSE_M2
     levels = _levels(footprint.height_m)
     width = rng.uniform(0.3, 0.5)
     # Judgement: three in ten bigger blocks have glass most of the way along.
@@ -508,7 +572,11 @@ def _design(
         seed=rng.random(),
     )
     church = footprint.kind == "church"
+    walls = manner.walls
+    if shed:
+        walls = manner.sheds if boathouse else CLADDING
     if church:
+        walls = (PLASTER,)
         levels = 1
         # Judgement: tall and narrow.
         facade = Facade(width=0.25, height=0.7, seed=facade.seed)
@@ -527,19 +595,21 @@ def _design(
         bay_m=rng.uniform(2.4, 3.6),  # Judgement: a room's width.
         kind=footprint.kind,
         manner=manner,
-        wall=_pick(rng, CLADDING if shed else (PLASTER,) if church else manner.walls),
+        wall=_pick(rng, walls),
         trim=_pick(rng, (PLASTER,)),
         tile=_pick(rng, manner.roofs),
         facade=BLANK if shed else facade,
         iron=iron,
+        boathouse=boathouse,
     )
 
 
 def _roof(design: _Design, rng: np.random.Generator) -> Roof:
     """What its region builds, where the outline can carry it."""
     manner, box = design.manner, design.box
-    # Judgement: sheds are low and wide, and most have a slight gable.
-    chance = 0.75 if design.kind == "shed" else manner.pitched
+    hall = design.kind == "shed" and not design.boathouse
+    # Judgement: halls are low and wide, and most have a slight gable.
+    chance = 0.75 if hall else manner.pitched
     if design.levels > PITCHED_LEVELS:
         chance = 0.0
     hipped = design.kind != "shed" and rng.random() < manner.hipped
@@ -597,7 +667,8 @@ def _pitched(
     box, manner, top_m = design.box, design.manner, design.top_m
     shed = design.kind == "shed"
     half = box.short_m / 2
-    pitch = rng.uniform(0.15, 0.35) if shed else rng.uniform(*manner.pitch_rad)
+    hall = shed and not design.boathouse
+    pitch = rng.uniform(0.15, 0.35) if hall else rng.uniform(*manner.pitch_rad)
     slope = min(math.tan(pitch), rng.uniform(*RISE_M) / half)
     out = min(EAVES_M, 0.06 * box.short_m)
     ridge_m, eaves_m = top_m + half * slope, top_m - out * slope
@@ -801,6 +872,49 @@ def _clutter(
         )
         if within(deck, box.plan()).all():
             faces.box(box.plan(), top_m, top_m + rng.uniform(*tall), (grey, grey, grey))
+
+
+def _boards(faces: Faces, design: _Design, rgb: Rgb) -> None:
+    """Boards up both sides of every corner of a wooden house."""
+    for a, b in zip(design.outline, np.roll(design.outline, -1, 0), strict=True):
+        long_m = math.dist(a, b)
+        if long_m <= WINDOWED_M:
+            continue
+        along = (b - a) / long_m
+        off = np.array([along[1], -along[0]]) * BOARD_OUT_M
+        for start, stop in ((a, a + along * BOARD_M), (b - along * BOARD_M, b)):
+            low, high = design.foot_m, design.top_m
+            p, q = start + off, stop + off
+            faces.add([(*p, low), (*q, low), (*q, high), (*p, high)], Part.TRIM, rgb)
+
+
+def _bay_windows(faces: Faces, design: _Design) -> None:
+    """Canted bays up the long sides, from the ground up, as on Southsea's terraces."""
+    levels = min(design.levels, 3)
+    # Judgement: under the deepest eaves.
+    top_m = min(design.floor_m + levels * design.storey_m, design.top_m - 0.7)
+    pane = Facade(width=0.78, height=0.62, seed=design.facade.seed)
+    for a, b in zip(design.outline, np.roll(design.outline, -1, 0), strict=True):
+        long_m = math.dist(a, b)
+        n = max(1, round(long_m / design.bay_m))
+        # Judgement: a front as long as a house is deep, not its side.
+        if long_m < 0.8 * design.box.long_m or n < 2:
+            continue
+        along = (b - a) / long_m
+        out = np.array([along[1], -along[0]]) * BAY_OUT_M
+        half = 0.42 * long_m / n * along
+        for k in range(0, n, BAY_EVERY):
+            at = a + along * (k + 0.5) * long_m / n
+            face = 0.55 * half
+            plan = np.array([at - half, at - face + out, at + face + out, at + half])
+            for i, (p, q) in enumerate(pairwise(plan)):
+                low_m = design.foot_m
+                v = (low_m - design.floor_m) / design.storey_m
+                corners = [(*p, low_m), (*q, low_m), (*q, top_m), (*p, top_m)]
+                u = 64.0 * (k + 1) + 2 * i
+                bays = [(u, v), (u + 1, v), (u + 1, levels), (u, levels)]
+                faces.add(corners, Part.WALL, STUCCO, bays, pane)
+            faces.add([(*p, top_m) for p in plan], Part.DECK, LEAD)
 
 
 def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:

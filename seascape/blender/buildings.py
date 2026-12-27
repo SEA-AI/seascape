@@ -41,6 +41,7 @@ from seascape.physics.buildings import (
 WALLS: dict[Style, thermal.Zone] = {
     "british": thermal.BRICK,
     "nordic": thermal.TIMBER,
+    "norwegian": thermal.TIMBER,
     "breton": thermal.BRICK,
     "portuguese": thermal.BRICK,
 }
@@ -233,7 +234,7 @@ def _aged(
         return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
     under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
     foot = Num(tree, clamped(tree, 1.0 - window.above * 0.8))
-    wet = foot * 0.45 + window.drip * 0.35 + runs * under_eaves * 0.2 + blotches * 0.25
+    wet = foot * 0.45 + blotches * 0.25
     peeled = _over(tree, _noise(tree, at, 1.8), 1.0 - worn * wet)
     if wall is thermal.BRICK:
         peeled = peeled * _rendered(tree, rgb)

@@ -51,7 +51,7 @@ sha256 = "54f01a1399e56f902070c33d767d9895b1145f4db17a76237c27c37495dffb57"
 
 [bergen]
 description = "Bergen, Norway: a city between a fjord and wooded mountains."
-style = "nordic"
+style = "norwegian"
 woods = "nordic"
 shore = "rock"
 # Mean high water springs over mean sea level
