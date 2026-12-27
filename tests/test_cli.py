@@ -113,9 +113,11 @@ def test_survey_prints_the_coast_s_entry(
     run: Run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr("seascape.assets.survey.survey", lambda *asked: f"{asked}\n")
-    look = ("--style", "nordic", "--woods", "broadleaf")
+    look = ("--style", "nordic", "--woods", "broadleaf", "--shore", "rock")
     printed = run("assets", "survey", tmp_path, "58.5", "11.5", *look)
-    assert printed.stdout == f"{(tmp_path, 58.5, 11.5, 'nordic', 'broadleaf')}\n"
+    assert (
+        printed.stdout == f"{(tmp_path, 58.5, 11.5, 'nordic', 'broadleaf', 'rock')}\n"
+    )
 
 
 def test_show_gives_one_asset(run: Run) -> None:
