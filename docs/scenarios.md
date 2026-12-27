@@ -130,7 +130,15 @@ range_m = 800.0
 
 World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml). They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
 
-The charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.
+These charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.
+
+`seascape assets survey` maps another coast from its latitude and longitude. It needs the `survey` extra:
+
+```bash
+uv run --extra survey seascape assets survey ~/coasts/smogen 58.3535 11.2235 --style nordic
+```
+
+It writes the coast's two files into the folder and prints an entry to paste into `coasts.toml`, which adds `smogen` to the charts. The entry points at the files on this computer; to share the coast, upload both and change its URLs, then refresh the schema with `uv run seascape schema > schema/scenario.json`.
 
 ## Skies
 
