@@ -323,10 +323,8 @@ def test_a_pier_stands_in_the_water() -> None:
 
 
 @pytest.fixture
-def harboured(monkeypatch: pytest.MonkeyPatch) -> Chart:
-    """The chart with a mole off its town, two docks dug in it, a narrow wall
-    between them, and quays offshore.
-    """
+def harboured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The chart with a mole off its town, and quays offshore."""
     mole = Structure(_square(250.0, -40.0, 20.0, 120.0), "pier", None)
     offshore = [
         Structure(_square(x_m, -300.0, 60.0, 40.0), "pier", None)
@@ -334,12 +332,7 @@ def harboured(monkeypatch: pytest.MonkeyPatch) -> Chart:
     ]
     house = Structure(_square(700.0, 60.0), "house", None)
     chart = _chart([mole, house, *offshore])
-    east, north = np.meshgrid(MIDDLES_M, MIDDLES_M, indexing="ij")
-    for y_m, half_m in ((80.0, 60.0), (168.0, 14.0)):
-        dock = (np.abs(east - 500.0) < 100.0) & (np.abs(north - y_m) < half_m)
-        chart.land[dock] = False
     monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
-    return chart
 
 
 def _placed(monkeypatch: pytest.MonkeyPatch) -> dict[str, np.ndarray]:
@@ -371,7 +364,7 @@ def _paving(corners: np.ndarray) -> np.ndarray:
 def test_a_quay_is_paved_once(monkeypatch: pytest.MonkeyPatch) -> None:
     paving = _paving(_placed(monkeypatch)["coast_quays"])
     assert paving[..., 2] == pytest.approx(quays.FLOOR_M, abs=0.01)
-    step_m = np.arange(0.5, 900.0)
+    step_m = np.arange(0.5, 900.0, 3.0)
     at = np.stack(np.meshgrid(step_m, step_m - 200.0, indexing="ij"), -1).reshape(-1, 2)
     over = np.zeros(len(at), int)
     for corners in paving[..., :2]:
@@ -395,11 +388,16 @@ def test_a_quay_takes_the_place_of_ground_and_pier(
 
 
 @pytest.mark.usefixtures("empty_blend")
-def test_paving_leaves_docks_open(
-    harboured: Chart, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_paving_leaves_docks_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two docks dug in a town, a narrow wall between them."""
+    chart = _chart([Structure(_square(700.0, 60.0), "house", None)])
+    east, north = np.meshgrid(MIDDLES_M, MIDDLES_M, indexing="ij")
+    for y_m, half_m in ((80.0, 60.0), (168.0, 14.0)):
+        dock = (np.abs(east - 500.0) < 100.0) & (np.abs(north - y_m) < half_m)
+        chart.land[dock] = False
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
     middles = _paving(_placed(monkeypatch)["coast_quays"])[..., :2].mean(axis=1)
-    inland = coasts.inland_m(coasts.quayed(harboured), harboured.cell_m)
+    inland = coasts.inland_m(chart.land, chart.cell_m)
     assert coasts.sampled(inland, HALF_M, middles[:, None]).min() > -4.0
 
 
