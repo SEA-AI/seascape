@@ -1032,21 +1032,18 @@ def test_goods_keep_clear_of_a_hoist_s_overhang(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Its machinery hangs out past its wheels."""
-    _mapped(monkeypatch, _chart(), {"hoist": _crane("hoist", 300.0, 0.0)})
-    given = []
-    dressed = quays.dressed
-    monkeypatch.setattr(
-        "seascape.physics.quays.dressed",
-        lambda *args: given.append(args[-1]) or dressed(*args),
-    )
-    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
-    own = np.array([v.co for v in bpy.data.objects["hoist"].data.vertices])
-    low = own[own[:, 2] < own[:, 2].min() + 5.0, :2]
-    [[plan]] = given
-    p_chart_hoist = np.array([0.0, 300.0])
-    for end in (np.min, np.max):
-        at_m = p_chart_hoist + end(low, axis=0)
-        assert end(plan, axis=0) == pytest.approx(at_m, abs=0.01)
+    pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
+    house = Structure(_square(600.0, 100.0, 40.0, 40.0), "block", 30.0)
+    hoist = _crane("hoist", -183.0, 0.0).model_copy(update={"east_m": 400.0})
+    _mapped(monkeypatch, _chart([pier, house]), {"hoist": hoist})
+    stood = _placed(monkeypatch)["coast_quays"]
+    stands = bpy.data.objects["hoist"]
+    own = np.array([v.co for v in stands.data.vertices])
+    low = own[own[:, 2] < own[:, 2].min() + 5.0, :2] + [400.0, -183.0]
+    # Judgement: a car's or a container's foot is not told from paint on the ground.
+    goods = stood[stood[:, 2] > stands.matrix_world.translation.z + 0.5, :2]
+    under = ((goods > low.min(axis=0)) & (goods < low.max(axis=0))).all(axis=1)
+    assert not under.any()
 
 
 def test_a_landmark_s_plot_lies_under_where_it_stands() -> None:
