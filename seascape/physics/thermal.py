@@ -342,7 +342,8 @@ TILE = Zone(0.88, PAINT_ABSORPTANCE, 0.75, "none", 0.0)
 # How much more of the sun than of its light a red surface reflects, for each step its
 # red lies over its green: iron oxides are bright in the near infrared. The same new
 # tile reflects 0.47 of the sun; Judgement: it is painted (0.34, 0.16, 0.1) here, 0.19
-# of the light. That gives common red brick an absorptance of 0.67, tabulated as 0.68
+# of the light. The brick of British walls, (0.23, 0.095, 0.065), then absorbs 0.67;
+# common red brick is tabulated at 0.68
 # (https://www.engineeringtoolbox.com/solar-radiation-absorbed-materials-d_1568.html).
 RED_GAIN = (0.47 - 0.19) / (0.34 - 0.16)
 # Judgement: the share of the sun it absorbs that leaves moss as vapour, `SOIL`'s mean

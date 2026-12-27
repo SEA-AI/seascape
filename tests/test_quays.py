@@ -179,7 +179,7 @@ def _bodies(faces: Faces) -> list[np.ndarray]:
     caps = [
         face[:, :2].astype(np.float32)
         for face, part in zip(_corners(faces), faces.parts, strict=True)
-        if part is Part.ROOF and quays.FLOOR_M + 0.8 < face[0, 2] < 5.0
+        if part is Part.DECK and quays.FLOOR_M + 0.8 < face[0, 2] < 5.0
     ]
     # By hand: a car's roof is smaller, its body and a container larger.
     return [cap for cap in caps if cv2.contourArea(cap) > 5.0]
