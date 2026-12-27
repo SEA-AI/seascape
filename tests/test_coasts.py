@@ -22,10 +22,11 @@ from seascape.blender.heat import Heat, surroundings
 from seascape.blender.meshes import box_corners, load_mesh
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
-from seascape.physics import coasts, earth, quays, thermal, trees
+from seascape.physics import coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.lighthouses import Stage, Tower
+from seascape.physics.ships import Funnel, Mast, Ports, Yard
 from tests.scenarios import target, variant
 
 HALF_M = 1000.0
@@ -898,16 +899,100 @@ def test_a_lighthouse_replaces_the_building_mapped_there(
     assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
 
 
-def test_a_round_lighthouse_has_no_flat_sides(monkeypatch: pytest.MonkeyPatch) -> None:
-    _mapped(monkeypatch, _chart(), {"light": BEAM})
+def _moored() -> library.MooredShip:
+    [ship] = [
+        mark
+        for mark in library.library()["portsmouth"].landmarks.values()
+        if isinstance(mark, library.MooredShip)
+    ]
+    return ship.model_copy(
+        update={"east_m": 0.0, "north_m": -500.0, "facing_deg": 90.0}
+    )
+
+
+def test_a_ship_floats_where_it_is_mapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    mapped = Structure(_square(0.0, -500.0, 100.0, 12.0), "block", None)
+    beside = Structure(_square(0.0, 100.0), "house", None)
+    _mapped(monkeypatch, _chart([mapped, beside]), {"ship": _moored()})
     bpy.ops.wm.read_factory_settings(use_empty=True)
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
-    mesh = bpy.data.objects["light"].data
+    ship = box_corners([bpy.data.objects["ship"]])
+    earth_drop_m = 0.1
+    foot_m = min(corner.z for corner in ship)
+    assert foot_m == pytest.approx(-ships.UNDER_M, abs=earth_drop_m)
+    town = box_corners([bpy.data.objects["coast_town"]])
+    assert np.ptp(town, axis=0)[:2].max() < 60.0
+
+
+def test_warrior_s_masts_are_as_tall_as_published() -> None:
+    ship = _moored().ship
+    foot_m = 0.3048
+    tallest_m = max(mast.truck_m for mast in ship.masts) - ship.rail_m
+    assert tallest_m == pytest.approx(180.0 * foot_m, abs=1.0)
+
+
+MAST = Mast(0.0, 1.0, 28.0, 32.0, 45.0, 60.0, ())
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"beam_m": 0.0}, "sizes must be > 0"),
+        ({"sprit_m": 0.0}, "sizes must be > 0"),
+        ({"rail_m": 2.0}, "top the paint"),
+        ({"rake_deg": 90.0}, "lean aft"),
+        ({"sprit_up_m": 5.0}, "rise over the rail"),
+        ({"funnels": [Funnel(0.0, 2.0, 5.0)]}, "rise over the rail"),
+        ({"funnels": [Funnel(0.0, 0.0, 15.0)]}, "must stand on the hull"),
+        ({"masts": []}, "needs a mast"),
+        ({"masts": [MAST, MAST._replace(top_m=20.0)]}, "no two masts"),
+        ({"masts": [MAST._replace(cap_m=20.0)]}, "heights must rise"),
+        ({"masts": [MAST._replace(at_m=70.0)]}, "must stand on the hull"),
+        ({"masts": [MAST._replace(gaff_m=-9.0)]}, "gaff must clear"),
+        ({"masts": [MAST._replace(top_m=11.0, gaff_m=9.0)]}, "gaff must clear"),
+        ({"long_m": 14.0}, "outrun its gallery"),
+        ({"ports": Ports(-40.0, 30.0, 0, 5.6)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 30.0, 9, 2.8)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 30.0, 9, 9.0)}, "in the black paint"),
+        ({"ports": Ports(-40.0, 63.0, 9, 5.6)}, "must stand on the hull"),
+        ({"davits_m": [63.0]}, "must stand on the hull"),
+        ({"cowls_m": [70.0]}, "must stand on the hull"),
+        ({"steps_m": 60.0}, "must stand on the hull"),
+        ({"masts": [MAST._replace(yards=(Yard(25.0, 0.0),))]}, "must cross its mast"),
+        ({"masts": [MAST._replace(yards=(Yard(90.0, 9.0),))]}, "must cross its mast"),
+    ],
+)
+def test_a_ship_that_cannot_float_is_refused(
+    changed: dict[str, Any], said: str
+) -> None:
+    ship = _moored().ship._asdict() | changed
+    body = _moored().model_dump() | {"ship": ship}
+    with pytest.raises(ValueError, match=said):
+        library.MooredShip.model_validate(body)
+
+
+def test_a_ship_needs_no_funnel() -> None:
+    ship = _moored().ship._replace(funnels=())
+    body = _moored().model_dump() | {"ship": ship._asdict()}
+    assert library.MooredShip.model_validate(body).ship.funnels == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "lean_deg"), [("light", 7.5), ("ship", 15.0)], ids=["lighthouse", "spars"]
+)
+def test_what_is_round_has_no_flat_sides(
+    monkeypatch: pytest.MonkeyPatch, body: str, lean_deg: float
+) -> None:
+    """By hand: a corner of n sides leans 180 / n degrees from the side beside it."""
+    round_ones = {"light": BEAM, "ship": _moored()}
+    _mapped(monkeypatch, _chart(), {body: round_ones[body]})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    mesh = bpy.data.objects[body].data
     shaded = np.array([n.vector for n in mesh.corner_normals])
     flat = np.array([p.normal for p in mesh.polygons for _ in p.loop_indices])
-    # By hand: a corner of 24 sides leans half of 15 degrees from the side beside it.
     leans = np.degrees(np.arccos(np.clip((shaded * flat).sum(1), -1.0, 1.0)))
-    assert np.isclose(leans, 7.5, atol=0.5).any()
+    assert np.isclose(leans, lean_deg, atol=0.5).any()
 
 
 def test_a_lighthouse_with_eight_sides_keeps_them_flat(
