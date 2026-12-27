@@ -42,6 +42,7 @@ from seascape.outputs.calibration import FILENAME as CALIBRATION
 from seascape.outputs.calibration import Calibration, Frame
 from seascape.outputs.previs import VIEWS, View
 from seascape.physics.buildings import Style
+from seascape.physics.terrain import Shore
 from seascape.physics.trees import WoodsName
 
 _BANDS = click.Choice(BANDS)
@@ -836,8 +837,19 @@ def show(name: str) -> None:
     required=True,
     help="What grows on it.",
 )
+@click.option(
+    "--shore",
+    type=click.Choice(get_args(Shore.__value__)),
+    required=True,
+    help="What its beaches are.",
+)
 def survey(
-    folder: Path, lat_deg: float, lon_deg: float, style: Style, woods: WoodsName
+    folder: Path,
+    lat_deg: float,
+    lon_deg: float,
+    style: Style,
+    woods: WoodsName,
+    shore: Shore,
 ) -> None:
     """Map the real coast about a latitude and longitude into FOLDER.
 
@@ -851,7 +863,7 @@ def survey(
             "mapping a coast needs the survey extra: uv sync --extra survey"
         ) from error
 
-    click.echo(surveyor.survey(folder, lat_deg, lon_deg, style, woods), nl=False)
+    click.echo(surveyor.survey(folder, lat_deg, lon_deg, style, woods, shore), nl=False)
 
 
 @assets_.command()

@@ -198,6 +198,8 @@ def test_the_ground_behind_rock_follows_the_air_alone() -> None:
     [
         pytest.param(thermal.ROCK, 2.79, 2630.0 * 775.0, id="granite"),
         pytest.param(thermal.SOIL, 0.52, 2050.0 * 1840.0, id="soil"),
+        pytest.param(thermal.SHINGLE, 0.7, 1680.0 * 830.0, id="gravel"),
+        pytest.param(thermal.PAVING, 1.4, 2320.0 * 880.0, id="concrete"),
         pytest.param(thermal.BRICK, 0.7, 1600.0 * 840.0, id="brick"),
         pytest.param(thermal.TIMBER, 0.12, 510.0 * 1350.0, id="pine"),
     ],
@@ -871,6 +873,8 @@ BARE = {land.FOREST: 0.0, land.HEIGHT: 1.5}
 WOODED = BARE | {land.FOREST: 1.0}
 SPLASHED = BARE | {land.HEIGHT: 0.0}
 INLAND = BARE | {land.HEIGHT: 9.0}
+BEACH = INLAND | {land.BEACH: 1.0}
+TOWN = INLAND | {land.YARD: 1.0}
 
 
 def _seen(
@@ -945,6 +949,32 @@ def test_the_forest_s_floor_is_greener_than_the_rock(tmp_path: Path) -> None:
 
 
 @pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_shingle_shore_is_tan_then_green_then_paved(tmp_path: Path) -> None:
+    ground = land.painted("shingle").ground
+    beach, grass, town = (
+        _seen(ground, tmp_path / "a.exr", ground=g) for g in (BEACH, INLAND, TOWN)
+    )
+    pixels = blend.read(tmp_path / "a.exr")
+    # Judgement: some gardens, and more street.
+    assert 0.05 < np.mean(pixels[..., 1] > 1.5 * pixels[..., 2]) < 0.5
+    assert beach[0] > beach[1] > 1.2 * beach[2]
+    assert grass[1] > 1.5 * grass[2]
+    assert np.ptp(town) < 0.15 * town.max()
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_the_tides_leave_a_dark_line_on_shingle(tmp_path: Path) -> None:
+    ground = land.painted("shingle").ground
+    line, above = (
+        _seen(ground, tmp_path / "a.exr", ground=BEACH | {land.HEIGHT: up_m})
+        for up_m in (land.STRAND_M, 9.0)
+    )
+    assert line[1] < 0.9 * above[1]
+
+
+@pytest.mark.render
 @pytest.mark.usefixtures("empty_blend", "level_rock")
 def test_turf_fills_some_of_the_rock_clear_of_the_waves(tmp_path: Path) -> None:
     ground = land.painted().ground
@@ -981,9 +1011,13 @@ def test_ledges_are_level_but_for_the_drops_between(
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_rock_the_sea_splashes_is_dark(tmp_path: Path) -> None:
-    ground = land.painted().ground
-    wet, dry = (_seen(ground, tmp_path / "a.exr", ground=g) for g in (SPLASHED, BARE))
+@pytest.mark.parametrize("shore", ["rock", "shingle"])
+def test_a_shore_the_sea_splashes_is_dark(tmp_path: Path, shore: terrain.Shore) -> None:
+    ground = land.painted(shore).ground
+    wet, dry = (
+        _seen(ground, tmp_path / "a.exr", ground=g | {land.BEACH: 1.0})
+        for g in (SPLASHED, INLAND if shore == "shingle" else BARE)
+    )
     # Judgement: more than the belt's share where its edge strays.
     assert 0.2 < wet[1] / dry[1] < 0.6
 
@@ -1068,20 +1102,28 @@ def test_ground_a_forest_hides_from_the_night_sky_stays_warmer(tmp_path: Path) -
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend", "level_rock")
 @pytest.mark.parametrize(
-    ("ground", "zone", "lee"),
+    ("shore", "ground", "zone", "lee"),
     [
-        pytest.param(WOODED, thermal.SOIL, True, id="floor"),
-        pytest.param(BARE, thermal.ROCK, False, id="rock"),
+        pytest.param("rock", WOODED, thermal.SOIL, True, id="floor"),
+        pytest.param("rock", BARE, thermal.ROCK, False, id="rock"),
+        pytest.param("shingle", BEACH, thermal.SHINGLE, False, id="shingle"),
+        pytest.param("shingle", TOWN, thermal.PAVING, True, id="paving"),
     ],
 )
 def test_ground_warms_as_what_it_is_in_the_wind_it_meets(
-    tmp_path: Path, ground: Mapping[str, float], zone: thermal.Zone, lee: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    shore: terrain.Shore,
+    ground: Mapping[str, float],
+    zone: thermal.Zone,
+    lee: bool,
 ) -> None:
     """Under a sky about as bright, so little hangs on how much of it each mirrors."""
+    monkeypatch.setattr(land, "VERGES", -1.0)
     windy = heat.surroundings(
         variant(sky={"sun_elevation_deg": 50.0}, sea={"wind_speed_mps": 8.0})
     )
-    look = land.radiating(15.0, windy).ground
+    look = land.radiating(15.0, windy, shore).ground
     warm = lwir.band_radiance(290.0)
     seen_k = _kelvin(_seen(look, tmp_path / "a.exr", ground=ground, sky=warm))
     env = (heat.sheltered(windy) if lee else windy).env

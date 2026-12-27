@@ -451,8 +451,8 @@ class Coast(Model):
         default=0.1,
         ge=0.0,
         le=1.0,
-        description="Share of the places for a boulder on its bare ground that hold "
-        "one: a harbour's few to a skerry's many.",
+        description="Share of the places for a boulder on its open ground, clear of "
+        "any beach, that hold one: none in a harbour to a skerry's many.",
     )
 
     @field_validator("chart")

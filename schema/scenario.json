@@ -721,7 +721,7 @@
         },
         "boulders": {
           "title": "Boulders",
-          "description": "Share of the places for a boulder on its bare ground that hold one: a harbour's few to a skerry's many.",
+          "description": "Share of the places for a boulder on its open ground, clear of any beach, that hold one: none in a harbour to a skerry's many.",
           "default": 0.1,
           "anyOf": [
             {
