@@ -546,6 +546,15 @@ def test_every_photo_a_sky_preset_draws_is_in_the_library() -> None:
     assert set(preset["hdri"]["choice"]) <= set(skies.library())
 
 
+@pytest.mark.parametrize("place", ["portsmouth", "scandinavian_shore"])
+def test_most_skies_over_a_coast_are_photographed(place: str) -> None:
+    here = f'place = {{ preset = "{place}" }}'
+    skies_drawn = [load(PLACES, [here, f"seed={seed}"]).sky for seed in range(200)]
+    drawn = [sky.hdri is not None for sky in skies_drawn]
+    # By hand: nine in ten, give or take three sigma of 200 draws.
+    assert statistics.mean(drawn) == pytest.approx(0.9, abs=0.064)
+
+
 def test_an_agc_preset_takes_overrides() -> None:
     scenario = load(
         BASELINE, ['rigs.bow.cameras.ir.agc = { preset = "night", max_gain = 2.0 }']
