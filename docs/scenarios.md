@@ -128,6 +128,8 @@ chart = "portsmouth"
 range_m = 800.0
 ```
 
+The places with a coast draw a photographed sky nine times in ten, and otherwise a computed cloudless one with the sun anywhere. A scenario of your own takes the same skies with `sky.preset = "coastal_photo"` or `"coastal_clear"`. Over a place, `sky.hdri` fixes the photo in either case, and a `[[sky.choice]]` replaces the place's sky whole.
+
 World +Y stays the ownship's bow at the start, so the sun, the wind and the objects keep their bearings from it, whichever way the shore lies. The charts are in [`seascape/assets/coasts.toml`](../seascape/assets/coasts.toml), each with its `shore`: `rock`, or `shingle` under grass, with paving in its towns. They come from OpenStreetMap, Copernicus and ESA WorldCover, whose credits `seascape assets show portsmouth` prints. Keep them with a chart and with what you make from it. Most buildings have no mapped height; theirs is drawn for their kind.
 
 These charts are in a private Hugging Face dataset, so the first use of one needs a login with access to it: `uvx hf auth login`, or `HF_TOKEN`.

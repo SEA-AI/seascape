@@ -535,9 +535,15 @@ def test_every_shipped_preset_parses() -> None:
         "objects",
         "agc",
         "place",
+        "sky",
     }
     for preset in presets:
         tomllib.load(preset.open("rb"))
+
+
+def test_every_photo_a_sky_preset_draws_is_in_the_library() -> None:
+    preset = tomllib.loads((PRESETS / "sky" / "coastal_photo.toml").read_text())
+    assert set(preset["hdri"]["choice"]) <= set(skies.library())
 
 
 def test_an_agc_preset_takes_overrides() -> None:
