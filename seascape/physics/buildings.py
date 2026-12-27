@@ -927,7 +927,8 @@ def _boat(
     """A boat at its berth, plain enough to stand by the hundred: a hull, a cabin, and
     on a sailing boat a mast and the sail stowed along its boom.
 
-    `outline` starts at the stern, its middle corner the bow; see `coasts.moored`.
+    `outline` is (5, 2) floats in world metres, from the stern, its middle corner the
+    bow; see `coasts.moored`.
     """
     stern, bow = outline[[0, -1]].mean(0), outline[len(outline) // 2]
     long_m = float(np.hypot(*(bow - stern)))

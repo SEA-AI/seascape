@@ -309,7 +309,8 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
     middles_m = np.linspace(corner_m, -corner_m, n)
     cells = ((middles_m + chart.half_m) / chart.cell_m).astype(int)
     covered = built_on(piers, n, corner_m, cell_m) > 0
-    taken = chart.land[np.ix_(cells, cells)] | covered
+    land = chart.land[np.ix_(cells, cells)]
+    taken = land | covered
     boats: list[Structure] = []
     for pier, own in zip(piers, rng.spawn(len(piers)), strict=True):
         box = boxed(pier.outline_m)
@@ -330,7 +331,9 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
                 # Judgement: 1.5 cells clear its stern of its own pontoon's.
                 past_m = 1.5 * cell_m
                 ahead = _hull(stern + past_m * side, side, long_m - past_m)
-                if own.random() > EMPTY and _free(taken, ahead, corner_m, cell_m):
+                afloat = _free(land, boat.outline_m, corner_m, cell_m)
+                clear = _free(taken, ahead, corner_m, cell_m)
+                if own.random() > EMPTY and afloat and clear:
                     berthed.append(boat)
         taken |= built_on(berthed, n, corner_m, cell_m) > 0
         boats += berthed

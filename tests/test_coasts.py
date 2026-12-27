@@ -96,6 +96,12 @@ def test_boats_berth_clear_of_land_piers_and_each_other() -> None:
     assert np.abs(ends[:, 0] - 11.0).max() < 11.0 + 1.2 + 0.7 + 12.5
 
 
+def test_no_boat_berths_with_only_its_stern_on_land() -> None:
+    # By hand: the pontoon's edge is 1 m up the shore, a stern 0.3 m.
+    pontoon = Structure(_square(0.0, 2.2, 110.0, 2.4), "pier", None)
+    assert not coasts.moored(_chart([pontoon]), np.random.default_rng(0))
+
+
 @pytest.mark.parametrize("x_m", [4.0 - HALF_M, HALF_M - 4.0])
 def test_no_boat_berths_past_the_chart_s_edge(x_m: float) -> None:
     pontoon = Structure(_square(x_m, -200.0, 2.4, 110.0), "pier", None)
