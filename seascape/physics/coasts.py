@@ -17,7 +17,8 @@ from seascape.physics.buildings import Footprint, Kind, area_m2
 CELL_M = 8.0
 # ESA WorldCover's classes: Product User Manual v2.0, 2022, table 3,
 # https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf.
-TREES, GRASS, BUILT, WATER, NONE = 10, 30, 50, 80, 0
+TREES, GRASS, CROPS, BUILT, WATER, NONE = 10, 30, 40, 50, 80, 0
+FIELDS = (GRASS, CROPS)
 # Judgement: how steeply a shore rises from the sea and falls under it, the height that
 # takes it to, how far inland the satellite's height takes over, in the open and in a
 # town, and a town's quay over the sea.
@@ -123,6 +124,17 @@ class Ground(NamedTuple):
         return _sampled(self.up_m, half_m, p_chart[:, None])[:, 0]
 
 
+class Hills(NamedTuple):
+    """The ground around a chart's square, on an even grid of points."""
+
+    x_m: np.ndarray
+    """(N,), and the same along +Y."""
+    up_m: np.ndarray
+    """(N, N), over the sea; the seabed at sea and inside the square."""
+    wooded: np.ndarray
+    fields: np.ndarray
+
+
 class Spot(NamedTuple):
     """The chart's pose in world."""
 
@@ -190,6 +202,20 @@ def ground(chart: Chart, rng: np.random.Generator) -> Ground:
     wooded = (cover == TREES) & (up_m > terrain.SPRAY_M) & ~built
     built |= town & (cover != TREES) & (cover != GRASS)
     return Ground(x_m, up_m, wooded, built)
+
+
+def hills(chart: Chart) -> Hills:
+    """The satellite's ground from the square's edge out."""
+    far = chart.far
+    x_m = far.middles_m
+    from_middle_m = np.maximum(*np.abs(np.meshgrid(x_m, x_m, indexing="ij")))
+    # A cell further in, or its slope up from the seabed shows as a strip of water:
+    # test_no_water_parts_the_square_from_the_land_around_it.
+    dry = ~far.sea & (from_middle_m > chart.half_m - far.cell_m)
+    up_m = np.where(dry, np.maximum(far.ground_m, SHORE_M), -terrain.SEABED_M)
+    return Hills(
+        x_m, up_m, dry & (far.cover == TREES), dry & np.isin(far.cover, FIELDS)
+    )
 
 
 def _walls_m(structure: Structure) -> tuple[float, float]:

@@ -37,6 +37,8 @@ YARD_M = 9.0
 # and last year's grass and moss.
 ROCK_RGB = ((0.08, 0.083, 0.08, 1.0), (0.24, 0.24, 0.232, 1.0))
 FLOOR_RGB = ((0.04, 0.045, 0.018, 1.0), (0.15, 0.15, 0.055, 1.0))
+# Judgement: grass and crops in summer.
+FIELD_RGB = ((0.05, 0.075, 0.02, 1.0), (0.15, 0.145, 0.055, 1.0))
 # Judgement: boulders, m across, and the closest two.
 BOULDER_M = (0.3, 3.5)
 BOULDER_SPACING_M = 2.5

@@ -12,6 +12,7 @@ from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.trees import WoodsName
 
 LIBRARY = resources.files("seascape.assets") / "coasts.toml"
 # The words each source asks for: https://www.openstreetmap.org/copyright, article 6 of
@@ -29,10 +30,11 @@ TERRAIN_CREDIT = (
 
 
 class Coast(FrozenModel):
-    """A coast's two files, and what its houses look like."""
+    """A coast's two files, and what its houses and woods look like."""
 
     description: str = Field(min_length=1)
     style: Style
+    woods: WoodsName
     map: File
     terrain: File
 

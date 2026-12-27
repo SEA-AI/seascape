@@ -1586,6 +1586,30 @@
             }
           ]
         },
+        "woods": {
+          "description": "Its trees: pine, spruce and birch, or oak, ash and hawthorn.",
+          "default": "nordic",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WoodsName"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "tree_cover": {
           "title": "Tree Cover",
           "description": "Share under forest of its ground clear of the sea's spray, before its houses' clearings.",
@@ -5626,6 +5650,13 @@
       },
       "title": "WarmLayer",
       "type": "object"
+    },
+    "WoodsName": {
+      "enum": [
+        "nordic",
+        "broadleaf"
+      ],
+      "type": "string"
     },
     "Uniform": {
       "additionalProperties": false,
