@@ -176,6 +176,7 @@ STONE = {"building": "yes", "building:material": "stone"}
             "block",
         ),
         (_way(*DISC, **STONE), "fort"),
+        (_way(*DISC, **STONE, historic="castle", castle_type="palace"), "block"),
         (_way(*_box(-50.0, 0.0, 15.0), **STONE), "block"),
         (_way(*DISC, building="yes"), "block"),
         (_way(*DISC, **STONE | {"building": "chapel"}), "church"),

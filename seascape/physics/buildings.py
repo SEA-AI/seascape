@@ -1286,17 +1286,23 @@ def _fort(
     turns = before[:, 0] * along[:, 1] - before[:, 1] * along[:, 0]
     # test_the_ends_of_a_length_of_town_wall_stay_open_to_the_next
     square = np.minimum(turns, np.roll(turns, -1)) > 0.99
-    fronts = ~(square & (np.abs(long_m - RAMPART_M) < 0.1))
+    wide = np.abs(long_m - RAMPART_M) < 0.1
+    fronts = ~(square & wide) | wide.all()
     _masonry(faces, outline, foot_m, top_m, rgb)
     out = np.stack([along[:, 1], -along[:, 0]], axis=1)
     by_m = CORDON_OUT_M * fronts
     sides = np.stack([np.roll(out, 1, 0), out], axis=1)
     moved = np.stack([np.roll(by_m, 1), by_m], axis=1)[..., None]
-    cordon = outline + np.linalg.solve(sides, moved)[..., 0]
+    # `test_a_fort_stands_where_two_of_its_sides_are_in_line`: `solve` would raise.
+    cordon = outline + (np.linalg.pinv(sides) @ moved)[..., 0]
     low_m = top_m - CORDON_UNDER_M
     _masonry(faces, cordon, low_m - CORDON_M, low_m, rgb, under=True)
+    acute_cos = np.maximum(-(before * along).sum(axis=1), 0.0)
     for k in np.flatnonzero(fronts):
-        clear_m = PARAPET_M[0] if turns[k] > SHARP_SIN and fronts[k - 1] else 0.0
+        sharp = turns[k] > SHARP_SIN or (turns[k] > 0.0 and acute_cos[k] > 0.0)
+        # `test_no_two_merlons_of_a_fort_share_room`: past the parapet round the corner.
+        reach_m = PARAPET_M[0] * (1.0 + acute_cos[k]) / max(turns[k], 1e-3)
+        clear_m = reach_m if sharp and fronts[k - 1] else 0.0
         clear_m = min(clear_m, 0.3 * long_m[k])
         _merlons(faces, (outline[k], along[k]), (clear_m, long_m[k]), top_m, rgb)
     if manner.turrets:

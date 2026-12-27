@@ -319,7 +319,8 @@ def _stone(tags: dict[str, str], shape: Polygon) -> bool:
     """
     turns = 4 * math.pi * shape.area / shape.length**2
     tower = tags.get("building:material") == "stone" and turns > ROUND
-    guessed = tags["building"] == "yes" and (tower or tags.get("barrier") == "wall")
+    vague = tags["building"] == "yes" and "castle_type" not in tags
+    guessed = vague and (tower or tags.get("barrier") == "wall")
     return _fortified(tags) or guessed
 
 

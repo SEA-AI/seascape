@@ -217,11 +217,30 @@ def test_a_fort_s_stones_are_boxes_open_only_where_they_stand_on_something() -> 
     assert open_m == {FOOT_M, FLOOR_M + 6.0}
 
 
-def test_no_two_merlons_of_a_fort_share_room() -> None:
-    faces = _of(_grown(HOUSE, "fort", 6.0, 0), Part.MASONRY)
+@pytest.mark.parametrize(
+    "outline",
+    [
+        pytest.param(HOUSE, id="square"),
+        pytest.param([[0, 0], [24, 0], [0, 24]], id="acute"),
+        pytest.param([[0, 0], [24, 0], [0, 10]], id="sharp"),
+    ],
+)
+def test_no_two_merlons_of_a_fort_share_room(outline: np.ndarray) -> None:
+    faces = _of(_grown(np.array(outline, float), "fort", 6.0, 0), Part.MASONRY)
     tops = [f[:, :2] for f in faces if (f[:, 2] == PARAPET_TOP_M).all()]
-    points = np.random.default_rng(0).uniform(0.0, 12.0, (4000, 2))
+    points = np.random.default_rng(0).uniform(0.0, 24.0, (20000, 2))
     assert np.sum([within(top, points) for top in tops], axis=0).max() == 1
+
+
+def test_a_keep_as_wide_as_a_town_wall_has_a_parapet_all_round() -> None:
+    keep = RAMPART_M * np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
+    assert not any(_openings(keep, edge).all() for edge in range(4))
+
+
+def test_a_fort_stands_where_two_of_its_sides_are_in_line() -> None:
+    outline = np.array([[0, 0], [5, 0], [10, 0], [10, 10]], float)
+    corners = np.array(_grown(outline, "fort", 6.0, 0).corners, float)
+    assert corners[:, 1].min() == pytest.approx(-CORDON_OUT_M)
 
 
 def test_a_cordon_runs_on_from_one_length_of_wall_to_the_next() -> None:
@@ -979,6 +998,29 @@ def test_the_tide_leaves_a_wall_dark_and_as_cold_as_the_water(tmp_path: Path) ->
     # Judgement: 0.1 K, as the render's grain moves a median by less.
     assert low == pytest.approx(float(lwir.brightness_temperature(wet)), abs=0.1)
     assert high > low + 3.0
+
+
+@pytest.mark.render
+def test_masonry_shows_its_blocks_and_warms_as_rock(tmp_path: Path) -> None:
+    """Beside a wall of its town's bricks in the same paint, both in the sun."""
+    spread, kelvin = {}, {}
+    for part in (Part.MASONRY, Part.TRIM):
+        for band in ("eo", "ir"):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            sky = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
+            around = heat.surroundings(variant(sky=sky))
+            faces = Faces()
+            corners = [(0, 0, 0), (8, 0, 0), (8, 0, 8), (0, 0, 8)]
+            faces.add(corners, part, (0.35, 0.35, 0.35))
+            warm = around if band == "ir" else None
+            seen = _front(faces, warm, (8.0, 8.0), tmp_path, samples=128)[..., 0]
+            if band == "eo":
+                spread[part] = seen.std() / seen.mean()
+            else:
+                kelvin[part] = float(lwir.brightness_temperature(np.median(seen)))
+    # Judgement: 1.3 times and 0.1 K, as the render's grain gives less.
+    assert spread[Part.MASONRY] > 1.3 * spread[Part.TRIM]
+    assert kelvin[Part.MASONRY] < kelvin[Part.TRIM] - 0.1
 
 
 @pytest.mark.usefixtures("empty_blend")
