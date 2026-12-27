@@ -327,7 +327,7 @@ def test_a_surveyed_coast_loads(
     monkeypatch.setattr(survey, "ask", lambda *_: [SHORE, *items])
     monkeypatch.setattr(survey, "terrain", lambda *_: relief)
     entry = tomllib.loads(
-        survey.survey(tmp_path / "smogen", LAT_DEG, LON_DEG, "nordic")
+        survey.survey(tmp_path / "smogen", LAT_DEG, LON_DEG, "nordic", "broadleaf")
     )
     library = {name: coasts.Coast(**body) for name, body in entry.items()}
     monkeypatch.setattr(coasts, "library", lambda: library)

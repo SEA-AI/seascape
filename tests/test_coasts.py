@@ -436,13 +436,14 @@ def test_the_hills_wear_their_cover(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")
+@pytest.mark.parametrize(("limit", "most"), [("FAR_MAX", 2000), ("FAR_TRIED", 2500)])
 def test_the_hills_hold_no_more_trees_than_memory_does(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, limit: str, most: int
 ) -> None:
-    monkeypatch.setattr(trees, "FAR_MAX", 2000)
+    monkeypatch.setattr(trees, limit, most)
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
-    # Judgement: a wood fills well over a fifth of its places.
-    assert 400 < len(_planted("trees_coast_hills")) < 2000
+    # Judgement: a wood fills more of its places.
+    assert 400 < len(_planted("trees_coast_hills")) < most
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")

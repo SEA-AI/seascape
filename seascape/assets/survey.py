@@ -36,6 +36,7 @@ from seascape import atomic
 from seascape.assets import digest
 from seascape.physics.buildings import STOREY_M, Kind, Style
 from seascape.physics.coasts import BUILT, NONE, TREES
+from seascape.physics.trees import WoodsName
 
 # Open to any project, without a rate limit:
 # https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances.
@@ -447,7 +448,9 @@ def terrain(lat_deg: float, lon_deg: float) -> dict[str, Any]:
     return out
 
 
-def survey(folder: Path, lat_deg: float, lon_deg: float, style: Style) -> str:
+def survey(
+    folder: Path, lat_deg: float, lon_deg: float, style: Style, woods: WoodsName
+) -> str:
     """Writes a coast's two files into `folder` and gives its entry for `coasts.toml`,
     named for the folder.
     """
@@ -459,6 +462,7 @@ def survey(folder: Path, lat_deg: float, lon_deg: float, style: Style) -> str:
     entry: dict[str, Any] = {
         "description": f"The coast at {lat_deg}, {lon_deg}.",
         "style": style,
+        "woods": woods,
     }
     for name, arrays in parts.items():
         path = folder.resolve() / f"{name}.npz"

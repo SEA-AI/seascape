@@ -27,6 +27,8 @@ BUSHES_MAX = 1e6
 # Judgement: places for trees around a real coast's chart. Fewer leave gaps in its
 # woods, more take more memory.
 FAR_MAX = 2e6
+# Judgement: places Blender tries there, sea and thin fields included; 1 GB of memory.
+FAR_TRIED = 2e7
 # Judgement: hedgerow and garden trees' share of the places a wood would fill.
 FIELD_TREES = 0.06
 

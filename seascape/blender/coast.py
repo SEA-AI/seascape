@@ -120,7 +120,13 @@ def add_coast(
     _skin(hills[0], far.fields, _far("far_fields", terrain.FIELD_RGB, soil, heat))
     _skin(hills[0], far.wooded, _far("far_canopy", woods.canopy_rgb, canopy, heat))
     places = np.where(far.wooded, 1.0, trees.FIELD_TREES)[far.up_m > 0.0].sum()
-    closest_m = trees.spacing_m(places * hills[1].cell_m ** 2, trees.FAR_MAX)
+    closest_m = max(
+        trees.spacing_m(tried * hills[1].cell_m ** 2, most)
+        for tried, most in (
+            (places, trees.FAR_MAX),
+            (far.up_m.size, trees.FAR_TRIED),
+        )
+    )
     layer = treetops(
         "coast_hills", grown[0], look, tall_m, closest_m, trees.FIELD_TREES
     )
