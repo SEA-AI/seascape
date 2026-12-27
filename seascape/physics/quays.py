@@ -467,7 +467,7 @@ def _stacks(
                 rgb = CONTAINERS[int(rng.integers(len(CONTAINERS)))]
                 low = FLOOR_M + 2.6 * level
                 plan = row.plan(at, set_m, 6.1, 2.44)
-                faces.box(plan, low, low + 2.55, rgb, cap=Part.ROOF)
+                faces.box(plan, low, low + 2.55, rgb, cap=Part.DECK)
         elif kind > 0.8 and lot.claim(row.plan(at, set_m, 3.0, 2.0)):
             size = rng.uniform((1.0, 1.0, 0.8), (3.0, 2.0, 2.0))
             plan = row.plan(at, set_m, size[0], size[1])
@@ -496,7 +496,7 @@ def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     set_m = 5.0 + rng.uniform(0.0, 0.5)
     van = rng.random() < 0.15
     top_m = FLOOR_M + (2.1 if van else 0.85)
-    faces.box(row.plan(at, set_m, 1.75, 4.3), FLOOR_M + 0.3, top_m, rgb, cap=Part.ROOF)
+    faces.box(row.plan(at, set_m, 1.75, 4.3), FLOOR_M + 0.3, top_m, rgb, cap=Part.DECK)
     faces.box(row.plan(at, set_m + 0.2, 1.7, 3.9), FLOOR_M, FLOOR_M + 0.3, IRON)
     if van:
         return
@@ -504,4 +504,4 @@ def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
         row.plan(at, set_m + 1.1, 1.5, 2.2), FLOOR_M + 0.85, FLOOR_M + 1.35, GLASS
     )
     roof = row.plan(at, set_m + 1.2, 1.45, 1.9)
-    faces.box(roof, FLOOR_M + 1.35, FLOOR_M + 1.43, rgb, cap=Part.ROOF)
+    faces.box(roof, FLOOR_M + 1.35, FLOOR_M + 1.43, rgb, cap=Part.DECK)

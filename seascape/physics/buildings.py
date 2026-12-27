@@ -69,7 +69,7 @@ class Footprint(NamedTuple):
 class Part(IntEnum):
     """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, a
     `RAIL` is open between its bars, and only a `ROOF` has tiles: a `DECK` is roofing
-    in sheets, or paving.
+    in sheets, or paving. `IRON` is painted plate.
     """
 
     WALL = 0
@@ -78,6 +78,7 @@ class Part(IntEnum):
     DECK = 3
     QUAY = 4
     RAIL = 5
+    IRON = 6
 
 
 class Facade(NamedTuple):
@@ -1087,17 +1088,22 @@ def _iron_balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> 
 
 
 def _open_balcony(faces: Faces, plan: np.ndarray, floor_m: float, slab: Rgb) -> None:
-    """A stone slab under rails whose `bays` are metres along and up."""
+    """A stone slab under rails."""
     under_m = floor_m - 0.5 * SLAB_M
     faces.add([(*p, floor_m) for p in plan], Part.TRIM, slab)
     faces.add([(*p, under_m) for p in plan[::-1]], Part.TRIM, slab)
     for a, b in pairwise(plan):
         edge = [(*a, under_m), (*b, under_m), (*b, floor_m), (*a, floor_m)]
         faces.add(edge, Part.TRIM, slab)
-        wide, low, high = math.dist(a, b), floor_m, floor_m + RAIL_M
-        corners = [(*a, low), (*b, low), (*b, high), (*a, high)]
-        metres = [(0.0, 0.0), (wide, 0.0), (wide, RAIL_M), (0.0, RAIL_M)]
-        faces.add(corners, Part.RAIL, IRON, metres)
+        railing(faces, a, b, floor_m)
+
+
+def railing(faces: Faces, a: np.ndarray, b: np.ndarray, floor_m: float) -> None:
+    """An iron rail from `a` to `b`, its `bays` in metres along and up."""
+    wide, low, high = math.dist(a, b), floor_m, floor_m + RAIL_M
+    corners = [(*a, low), (*b, low), (*b, high), (*a, high)]
+    metres = [(0.0, 0.0), (wide, 0.0), (wide, RAIL_M), (0.0, RAIL_M)]
+    faces.add(corners, Part.RAIL, IRON, metres)
 
 
 def _balcony(

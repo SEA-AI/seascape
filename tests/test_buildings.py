@@ -795,6 +795,48 @@ def test_moss_grows_on_tiles_and_thickest_by_the_gutter(tmp_path: Path) -> None:
     assert not sheet.any()
 
 
+def _sunlit() -> heat.Heat:
+    """With the sun behind `_front`'s camera."""
+    return heat.surroundings(
+        variant(sky={"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0})
+    )
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_red_roof_runs_cooler_than_a_grey_one_as_dark(tmp_path: Path) -> None:
+    warm = _sunlit()
+    faces = Faces()
+    # By hand: the grey has the red's luminance.
+    for x, rgb in ((0, (0.34, 0.16, 0.1)), (8, (0.194, 0.194, 0.194))):
+        slope = [(x, 0, 0), (x + 8, 0, 0), (x + 8, 6, 6), (x, 6, 6)]
+        faces.add(slope, Part.ROOF, rgb)
+    seen = _front(faces, warm, (16.0, 6.0), tmp_path)[8:-8, :, 0]
+    red, grey = (
+        float(lwir.brightness_temperature(np.median(half[:, 16:-16])))
+        for half in np.split(seen, 2, axis=1)
+    )
+    # Judgement: a third less sun absorbed, in a scenario's wind.
+    assert grey - red > 3.0
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_moss_is_cooler_than_the_slates_it_grows_on(tmp_path: Path) -> None:
+    seen = []
+    for warm in (None, _sunlit()):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        faces = Faces(worn=1.0)
+        slope = [(0, 0, 0), (40, 0, 0), (40, 6, 6), (0, 6, 6)]
+        faces.add(slope, Part.ROOF, (0.08, 0.08, 0.08))
+        seen.append(_front(faces, warm, (40.0, 6.0), tmp_path)[2:20])
+    colour, glow = seen
+    green = colour[..., 1] / colour[..., 2]
+    kelvin = lwir.brightness_temperature(glow[..., 0])
+    # Judgement: moss this much greener than slate covers most of a pixel.
+    assert np.median(kelvin[green < 1.1]) - np.median(kelvin[green > 1.4]) > 3.0
+
+
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
 def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> None:

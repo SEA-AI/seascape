@@ -50,6 +50,7 @@ WALLS: dict[Style, thermal.Zone] = {
 SKINS: dict[Part, thermal.Zone] = {
     Part.QUAY: thermal.ROCK,
     Part.RAIL: thermal.ZONES["paint_hull"],
+    Part.IRON: thermal.ZONES["paint_hull"],
 }
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
@@ -191,13 +192,16 @@ def _skin(
     if window and surround:
         rgb = _mixed(tree, window.surround, rgb, surround)
     damp = None
+    moss = None
     colour = _aged(tree, part, wall, rgb, window)
+    if part is Part.ROOF:
+        colour, moss = _mossy(tree, colour)
     if part is Part.QUAY:
         colour, damp = _tidal(tree, colour)
     if heat is None:
         skin = _painted(tree, colour, window)
     else:
-        skin = _radiating(tree, part, wall, colour, window, heat)
+        skin = _radiating(tree, part, wall, colour, window, moss, heat)
         if damp is not None:
             skin = mix_shader(tree, damp.socket, skin, water(tree, heat))
     if part is Part.RAIL:
@@ -236,8 +240,7 @@ def _aged(
     colour = vector(tree, "SCALE", rgb, tone)
     blotches = _noise(tree, at, 0.45)
     if part in (Part.ROOF, Part.DECK):
-        colour = _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
-        return _mossy(tree, at, worn, colour) if part is Part.ROOF else colour
+        return _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
     x, y, z = separate(tree, at)
     runs = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.08).socket), 0.6)
     if window is None:
@@ -266,17 +269,16 @@ def _rendered(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> Num:
 
 
 def _mossy(
-    tree: bpy.types.NodeTree,
-    at: bpy.types.NodeSocket,
-    worn: Num,
-    colour: bpy.types.NodeSocket,
-) -> bpy.types.NodeSocket:
+    tree: bpy.types.NodeTree, colour: bpy.types.NodeSocket
+) -> tuple[bpy.types.NodeSocket, Num]:
     """A pitched roof's `colour`, each tile a little its own, with moss tile by tile,
-    thickest down by the gutter, where a roof stays wet longest.
+    thickest down by the gutter, where a roof stays wet longest; and how much moss.
 
     Judgement: a tile's size, and how much moss grows, are by hand.
     """
-    normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    worn = Num(tree, attribute(tree, WEAR).outputs["Factor"])
+    here = tree.nodes.new("ShaderNodeNewGeometry")
+    at, normal = here.outputs["Position"], here.outputs["Normal"]
     level = vector(tree, "CROSS_PRODUCT", normal, (0.0, 0.0, 1.0))
     steep = Num(tree, vector(tree, "LENGTH", level))
     ridge = vector(tree, "NORMALIZE", level)
@@ -292,8 +294,8 @@ def _mossy(
     low = (below_m / 5.0).op("MINIMUM", 1.0)
     patch = _noise(tree, at, 0.5) * _noise(tree, at, 0.14)
     share = patch * worn * (low * 1.7 + 0.1)
-    mossed = _over(tree, share, grows) * pitched
-    return _mixed(tree, mossed * 0.75, colour, MOSS)
+    mossed = _over(tree, share, grows) * pitched * 0.75
+    return _mixed(tree, mossed, colour, MOSS), mossed
 
 
 def _tidal(
@@ -460,19 +462,28 @@ def _radiating(
     wall: thermal.Zone,
     colour: bpy.types.NodeSocket,
     window: _Window | None,
+    moss: Num | None,
     heat: Heat,
 ) -> bpy.types.NodeSocket:
-    """The skin in LWIR. A face absorbs what it doesn't reflect in EO, so a pale wall
-    runs cooler than a dark one.
+    """The skin in LWIR. A face absorbs the sun it doesn't reflect, so a pale wall runs
+    cooler than a dark one, and a red one than a grey as dark. Moss spends some of that
+    on vapour.
 
-    Judgement: the visible reflectance stands for the whole sun's.
+    Judgement: but for red, the visible reflectance stands for the whole sun's.
     """
     sheet = part in (Part.ROOF, Part.DECK)
-    zone = thermal.ZONES["deck"] if sheet else wall
+    zone = wall
+    if sheet:
+        zone = thermal.TILE if part is Part.ROOF else thermal.ZONES["deck"]
     low, high = thermal.PAINT_ABSORPTANCE
     zone = replace(zone, absorptance_range=(low, high))
     pale = Num(tree, node(tree, "ShaderNodeRGBToBW", {"Color": colour}).outputs["Val"])
-    share = clamped(tree, (1.0 - pale - low) / (high - low))
+    red, green, _ = (Num(tree, s) for s in separate(tree, colour))
+    pale = pale + (red - green).op("MAXIMUM", 0.0) * thermal.RED_GAIN
+    taken = 1.0 - pale
+    if moss is not None:
+        taken = taken * (1.0 - moss * thermal.MOSS_VAPOUR)
+    share = clamped(tree, (taken - low) / (high - low))
     normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
     lit = 1.0 if sheet else _lit(tree, heat)
     glow = ranged(tree, zone, heat, f"building_{part.name}", normal, lit, share)
