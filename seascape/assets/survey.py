@@ -458,7 +458,7 @@ def survey(
     shore: Shore,
 ) -> str:
     """Writes a coast's two files into `folder` and gives its entry for `coasts.toml`,
-    named for the folder.
+    named for the folder. Its tide is for a person to fill in.
     """
     parts = {
         "map": drawn(ask(lat_deg, lon_deg), lat_deg, lon_deg),
@@ -470,6 +470,7 @@ def survey(
         "style": style,
         "woods": woods,
         "shore": shore,
+        "high_water_m": 0.0,
     }
     for name, arrays in parts.items():
         path = folder.resolve() / f"{name}.npz"
