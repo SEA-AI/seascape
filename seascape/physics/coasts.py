@@ -11,7 +11,15 @@ import cv2
 import numpy as np
 
 from seascape.physics import earth, terrain
-from seascape.physics.buildings import Footprint, Kind, area_m2, boxed
+from seascape.physics.buildings import (
+    CHAPEL_M,
+    BellTower,
+    Footprint,
+    Kind,
+    area_m2,
+    boxed,
+    within,
+)
 
 # Judgement: a town's quay and streets show at this, as a boulder's width does.
 CELL_M = 8.0
@@ -67,12 +75,13 @@ SPOTS = 4096
 
 class Structure(NamedTuple):
     """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
-    height, None where nobody mapped it.
+    height, None where nobody mapped it. `towers` are a church's own.
     """
 
     outline_m: np.ndarray
     kind: Kind
     height_m: float | None
+    towers: tuple[BellTower, ...] = ()
 
     @property
     def area_m2(self) -> float:
@@ -190,10 +199,17 @@ def inland_m(land: np.ndarray, cell_m: float) -> np.ndarray:
 def built_on(
     structures: Sequence[Structure], n: int, corner_m: float, cell_m: float
 ) -> np.ndarray:
-    """The cells they stand on, of an (n, n) grid whose first's middle is `corner_m`."""
+    """The cells they and their towers stand on, of an (n, n) grid whose first's middle
+    is `corner_m`.
+    """
     plots = np.zeros((n, n), np.uint8)
-    for structure in structures:
-        corners = (structure.outline_m[:, ::-1] - corner_m) / cell_m
+    outlines = [
+        outline_m
+        for structure in structures
+        for outline_m in (structure.outline_m, *(t.outline_m for t in structure.towers))
+    ]
+    for outline_m in outlines:
+        corners = (outline_m[:, ::-1] - corner_m) / cell_m
         cv2.fillPoly(plots, [np.round(corners * 16).astype(np.int32)], 1, shift=4)
     return plots
 
@@ -265,6 +281,12 @@ def _walls_m(structure: Structure) -> tuple[float, float]:
         return structure.height_m, structure.height_m
     if structure.kind == "shed" and structure.area_m2 < SMALL_SHED_M2:
         return SMALL_SHED_M, SMALL_SHED_M
+    if structure.kind == "church":
+        wide_m = boxed(structure.outline_m).short_m
+        if wide_m < CHAPEL_M and not structure.towers:
+            # Judgement: half as high as wide, and over a door.
+            low_m = max(0.55 * wide_m, 2.6)
+            return low_m, low_m
     return WALLS_M[structure.kind]
 
 
@@ -357,6 +379,27 @@ def cleared(
     ]
 
 
+def steepled(structures: Sequence[Structure]) -> list[Structure]:
+    """`structures` with each tower that stands in a church made that church's own. One
+    of half its church's plan or more is the church mapped twice, and goes.
+    """
+    churches = [i for i, s in enumerate(structures) if s.kind == "church"]
+    own: dict[int, list[BellTower]] = {i: [] for i in churches}
+    rest = dict(enumerate(structures))
+    for i, tower in enumerate(structures):
+        if tower.kind != "tower":
+            continue
+        middle = boxed(tower.outline_m).middle[None]
+        for k in churches:
+            if within(structures[k].outline_m, middle)[0]:
+                del rest[i]
+                # Judgement: no bell tower takes half its church's plan.
+                if tower.area_m2 < 0.5 * structures[k].area_m2:
+                    own[k].append(BellTower(tower.outline_m, tower.height_m))
+                break
+    return [s._replace(towers=tuple(own.get(i, ()))) for i, s in rest.items()]
+
+
 def founded(
     structure: Structure,
     land: Ground,
@@ -378,7 +421,14 @@ def founded(
         floor_m = max(float(np.median(under_m)), DECK_M)
         foot_m = min(float(under_m.min()), floor_m) - FOOTING_M
     sea_m = float(earth.sea_z_m(*outline.mean(axis=0), radius_m))
-    return Footprint(outline, sea_m + floor_m, sea_m + foot_m, height_m, structure.kind)
+    return Footprint(
+        outline,
+        sea_m + floor_m,
+        sea_m + foot_m,
+        height_m,
+        structure.kind,
+        tuple(t._replace(outline_m=spot.world(t.outline_m)) for t in structure.towers),
+    )
 
 
 def spaced(line_m: np.ndarray, apart_m: float) -> np.ndarray:

@@ -12,9 +12,13 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    LOUVRE,
     MANNERS,
+    PROUD_M,
     SPIRE_M,
+    STONE,
     STUCCO,
+    BellTower,
     Facade,
     Faces,
     Footprint,
@@ -22,10 +26,13 @@ from seascape.physics.buildings import (
     Part,
     Style,
     beside,
+    block,
     grow,
     inset,
+    ring,
     within,
 )
+from seascape.physics.lighthouses import Stage, Tower, grown
 from tests.probes import probe
 from tests.scenarios import variant
 
@@ -61,8 +68,12 @@ def _sorted(rows: np.ndarray) -> np.ndarray:
 
 def _of(faces: Faces, part: Part) -> list[np.ndarray]:
     """The corners of each of `part`'s faces, (N, 3) each."""
-    split = np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1])
-    return [f for f, p in zip(split, faces.parts, strict=True) if p is part]
+    return [f for f, p in zip(_split(faces), faces.parts, strict=True) if p is part]
+
+
+def _split(faces: Faces) -> list[np.ndarray]:
+    """The corners of each face, (N, 3) each."""
+    return np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1])
 
 
 def _to_corner_m(face: np.ndarray) -> float:
@@ -173,23 +184,194 @@ def test_a_motor_boat_is_lower_than_its_hull_is_long() -> None:
     assert BOAT_TOPS_M[BOAT_TOPS_M < 10.0].max() < 3.0
 
 
-def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
-    def top_m(outline: np.ndarray, height_m: float) -> float:
-        return max(c[2] for c in _grown(outline, "church", height_m, 0).corners)
+def _steeple_m(outline: np.ndarray, height_m: float, style: Style, seed: int) -> float:
+    """How high a church stands over its walls."""
+    grown = _grown(outline, "church", height_m, seed, style)
+    return max(c[2] for c in grown.corners) - FLOOR_M - height_m
 
-    # By hand: the spire of an 18 m wide nave, 3.9 of a tower 8 m wide over its walls.
-    assert top_m(SHED, 9.0) == pytest.approx(FLOOR_M + 9.0 + 3.9 * 8.0)
-    assert top_m(SHED, 20.0) == pytest.approx(FLOOR_M + 20.0 + 3.9 * 8.0)
-    assert top_m(HOUSE / 3.0, 4.0) < FLOOR_M + 10.0
+
+@pytest.mark.parametrize("height_m", [9.0, 20.0])
+@pytest.mark.parametrize(
+    ("style", "over_walls"),
+    [
+        ("british", {2.5, 4.0}),
+        ("nordic", {3.8}),
+        ("norwegian", {4.0, 4.4}),
+        ("breton", {4.5}),
+    ],
+)
+def test_a_steeple_rises_as_its_region_builds(
+    style: Style, over_walls: set[float], height_m: float
+) -> None:
+    # By hand: an 18 m wide nave has a tower 8 m wide, whose walls stand 16 m over its.
+    tops_m = {round(_steeple_m(SHED, height_m, style, seed), 6) for seed in SEEDS}
+    assert tops_m == {round(8.0 * over, 6) for over in over_walls}
+
+
+def _bell_openings(faces: Faces) -> np.ndarray:
+    """(N, 3), the tip of each."""
+    colours = zip(_split(faces), faces.colours, strict=True)
+    dark = [face for face, rgb in colours if rgb == LOUVRE]
+    return np.array([face[face[:, 2].argmax()] for face in dark])
+
+
+def test_bells_sound_from_every_side_of_a_tower() -> None:
+    tips = _bell_openings(_grown(SHED, "church", 9.0, 0, "nordic"))
+    assert len(tips) == 4
+    # By hand: the tower is 8 m wide, and the openings show outside its walls.
+    assert (np.ptp(tips, axis=0)[:2] > 8.0).all()
+
+
+def test_a_portuguese_church_has_a_tower_at_both_corners_of_its_front() -> None:
+    tips = _bell_openings(_grown(SHED, "church", 9.0, 0, "portuguese"))
+    middle = SHED.mean(0)
+    sides = np.sign(tips[:, :2] - middle).astype(int).tolist()
+    front = sides[0][0]
+    assert sorted(sides) == [[front, -1]] * 4 + [[front, 1]] * 4
 
 
 @pytest.mark.parametrize(
-    ("style", "over_tower"), [("nordic", 2.4), ("breton", 3.0), ("portuguese", 0.5)]
+    ("style", "part", "corners"),
+    [("breton", Part.TRIM, 8), ("nordic", Part.DECK, 4), ("portuguese", Part.TRIM, 4)],
 )
-def test_a_spire_rises_as_its_region_builds(style: Style, over_tower: float) -> None:
-    top_m = np.array(_grown(SHED, "church", 9.0, 0, style).corners)[:, 2].max()
-    # By hand: a tower 8 m wide stands 12 m over the walls, the spire on it.
-    assert top_m == pytest.approx(FLOOR_M + 9.0 + 12.0 + over_tower * 8.0)
+def test_a_steeple_ends_in_its_region_s_cap(
+    style: Style, part: Part, corners: int
+) -> None:
+    """Stone on eight sides, sheet metal on four, or a stone dome."""
+    faces = _grown(SHED, "church", 9.0, 0, style)
+    tops = [face[:, 2].min() for face in _split(faces)]
+    tip = int(np.argmax(tops))
+    assert (faces.parts[tip], faces.sizes[tip]) == (part, corners)
+
+
+def _high_m(faces: Faces) -> np.ndarray:
+    """The distinct heights of its corners."""
+    return np.unique(np.round([c[2] for c in faces.corners], 6))
+
+
+def test_a_dome_bulges_where_a_spire_does_not() -> None:
+    dome, spire = (
+        _high_m(_grown(SHED, "church", 9.0, 0, style))
+        for style in ("portuguese", "nordic")
+    )
+    # By hand: 0.35 of the way up a cap 0.35 as high as its 4.5 m wide tower.
+    bulge_m = FLOOR_M + 9.0 + 4.5 * (1.4 + 0.35 * 0.35)
+    assert np.isclose(dome, bulge_m).any()
+    faces = _grown(SHED, "church", 9.0, 0, "portuguese")
+    at = np.array([c for c in faces.corners if math.isclose(c[2], bulge_m)])
+    # By hand: a straight taper would be under 0.7 of the tower's width there.
+    assert np.linalg.norm(np.ptp(at[:, :2], axis=0)) > 0.8 * 4.5 * math.sqrt(2)
+    assert len(spire[spire > FLOOR_M + 9.0 + 16.0]) == 1
+
+
+def test_pinnacles_stand_at_a_tower_s_corners() -> None:
+    faces = _grown(SHED, "church", 9.0, 0, "breton")
+    # By hand: 0.7 of an 8 m wide tower over its walls.
+    tip_m = FLOOR_M + 9.0 + 8.0 * (2.0 + 0.7)
+    tips = np.array([c for c in faces.corners if math.isclose(c[2], tip_m)])
+    assert (np.ptp(tips, axis=0)[:2] > 6.0).all()
+
+
+def test_only_a_portuguese_tower_has_bare_cornerstones() -> None:
+    def footed(style: Style) -> int:
+        faces = _grown(SHED, "church", 9.0, 0, style)
+        drawn = zip(_split(faces), faces.parts, faces.colours, strict=True)
+        return len(
+            {c for f, p, c in drawn if p is Part.TRIM and f[:, 2].min() == FOOT_M}
+        )
+
+    assert (footed("portuguese"), footed("nordic")) == (2, 1)
+
+
+def test_a_region_paints_its_churches() -> None:
+    """Granite in Brittany; whitewash, brick or stone in Sweden."""
+
+    def tints(style: Style) -> float:
+        walls = [
+            rgb
+            for seed in SEEDS
+            for faces in [_grown(SHED, "church", 9.0, seed, style)]
+            for rgb, part in zip(faces.colours, faces.parts, strict=True)
+            if part is Part.WALL and rgb != LOUVRE
+        ]
+        return max(rgb[0] / rgb[2] for rgb in walls)
+
+    assert tints("nordic") > 2.0 * tints("breton")
+
+
+@pytest.mark.parametrize(
+    ("wide_m", "drawn_m"), [(7.0, 7.0), (12.0, 8.0), (3.9, 4.5)], ids=str
+)
+def test_a_mapped_tower_keeps_its_place_and_width(
+    wide_m: float, drawn_m: float
+) -> None:
+    """Up to the widest, or its region's width where the map has only a point."""
+    outline = np.array([(0, 0), (1, 0), (1, 1), (0, 1)]) * wide_m + (25.0, 3.0)
+    tips = _bell_openings(_churched(BellTower(outline, None)))
+    assert len(tips) == 4
+    np.testing.assert_allclose(tips[:, :2].mean(0), outline.mean(0), atol=1e-4)
+    assert np.ptp(tips[:, 0]) == pytest.approx(drawn_m + 2 * PROUD_M, abs=1e-4)
+
+
+@pytest.mark.parametrize("height_m", [27.0, 11.0])
+@pytest.mark.parametrize("plain", [False, True])
+def test_a_mapped_tower_is_as_high_as_mapped(plain: bool, height_m: float) -> None:
+    outline = np.array([(25, 3), (30, 3), (30, 8), (25, 8)], float)
+    around = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    tower = [
+        face
+        for face in _split(_churched(BellTower(outline, height_m), plain=plain))
+        if within(outline + around, face[:, :2]).all()
+    ]
+    assert np.concatenate(tower)[:, 2].max() == pytest.approx(FLOOR_M + height_m)
+
+
+def _churched(tower: BellTower, *, plain: bool = False) -> Faces:
+    footprint = Footprint(SHED, FLOOR_M, FOOT_M, 9.0, "church", (tower,))
+    faces = Faces()
+    if plain:
+        block(faces, footprint)
+    else:
+        grow(faces, footprint, "portuguese", np.random.default_rng(0))
+    return faces
+
+
+def test_a_chapel_has_a_turret_on_its_gable() -> None:
+    chapel = np.array([(0, 0), (13, 0), (13, 8), (0, 8)], float)
+    faces = _grown(chapel, "church", 4.0, 0)
+    [ridge_m] = {face[:, 2].max() for face in _of(faces, Part.ROOF)}
+    tips = _bell_openings(faces)
+    assert len(tips) == 4
+    assert tips[:, 2].min() > ridge_m
+    assert np.minimum(tips[:, 0], 13.0 - tips[:, 0]).max() < 2.0
+    assert _high_m(faces).max() < ridge_m + 6.0
+
+
+def test_a_round_tower_shades_as_a_curve_and_an_octagon_does_not() -> None:
+    def bends(sides: int) -> bool:
+        faces = Faces()
+        faces.band((ring(sides, 6.0), 0.0), (ring(sides, 6.0), 9.0), Part.TRIM, STONE)
+        mesh = buildings.raised("tower", faces, "british", None, rounded=True).data
+        flat = np.array([p.normal for p in mesh.polygons for _ in p.loop_indices])
+        shaded = np.array([n.vector for n in mesh.corner_normals])
+        return not np.allclose(flat, shaded, atol=1e-3)
+
+    assert bends(24)
+    assert not bends(8)
+
+
+def test_rounding_a_lighthouse_keeps_the_place_of_every_window() -> None:
+    stage = Stage(to_m=9.0, foot_m=5.0, head_m=4.0, paint="white", gallery_m=6.0)
+    light = grown(Tower(24, (stage,), 2.0, 11.0, 12.0, "red"))
+
+    def windows(*, rounded: bool) -> np.ndarray:
+        made = buildings.raised("light", light, "british", None, rounded=rounded)
+        mesh = made.data
+        marks = np.array([m.vector for m in mesh.attributes[buildings.BAYS].data])
+        at = np.array([mesh.vertices[c.vertex_index].co for c in mesh.loops])
+        return np.c_[at, marks]
+
+    np.testing.assert_allclose(windows(rounded=True), windows(rounded=False), atol=2e-3)
 
 
 @pytest.mark.parametrize("style", MANNERS)
@@ -574,6 +756,23 @@ def test_a_town_keeps_its_houses_when_only_some_are_in_view() -> None:
     abeam = len(culled.vertices) - len(ahead(culled))
     # By hand: four walls and a top.
     assert abeam == 5 * 4
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_church_is_drawn_whole_where_only_its_tall_tower_shows() -> None:
+    """Beside the frame of a camera that looks up, which widens with height."""
+    at = np.array([-105.0, 100.0])
+    belfry = BellTower(np.array([[2, 5], [10, 5], [10, 13], [2, 13]]) + at, 120.0)
+    church = Footprint(SHED + at, 0.0, -2.0, 9.0, "church", (belfry,))
+    scenario = variant(rig={"pitch_deg": 45.0})
+    views = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)
+    whole, culled = (
+        buildings.add_buildings(
+            "town", [church], "nordic", None, np.random.default_rng(3), seen
+        ).data
+        for seen in (None, views)
+    )
+    assert len(culled.vertices) == len(whole.vertices)
 
 
 PALE, DARK = (0.7, 0.7, 0.7), (0.1, 0.1, 0.1)

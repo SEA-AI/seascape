@@ -37,8 +37,16 @@ SLAB_M, RAIL_M = 0.2, 1.0
 # Judgement: an iron rail's bars, their scrolls as a little more width, and its foot and
 # handrail.
 BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
-# Judgement: a church tower's widest, and its walls' height over the nave's in widths.
-TOWER_M, BELFRY = 8.0, 1.5
+# Judgement: a church tower's widest.
+TOWER_M = 8.0
+# Judgement: a church narrower than this is a chapel.
+CHAPEL_M = 9.0
+# Judgement: a mapped tower narrower than this is a point on the map, not a plan.
+POINT_M = 4.0
+# Judgement: a tower's bare cornerstones' width, in its sides.
+CORNERSTONE = 0.18
+# Judgement: a dome and the knob on it, as (share of its width, of its height).
+DOME = ((1.0, 0.0), (0.88, 0.35), (0.6, 0.65), (0.25, 0.82), (0.08, 0.86), (0.08, 1.0))
 # Judgement: the most storeys under an old town's iron balconies.
 IRON_LEVELS = 6
 # Judgement: the most storeys of a front with bay windows, how far those stand out, and
@@ -46,10 +54,20 @@ IRON_LEVELS = 6
 BAY_LEVELS, BAY_OUT_M, BAY_EVERY = 4, 0.8, 2
 # Judgement: the most storeys of a wooden house.
 WOODEN_LEVELS = 4
-# Judgement: a corner board's width, and how far it stands off its wall.
-BOARD_M, BOARD_OUT_M = 0.18, 0.04
+# Judgement: a corner board's width, and how far what is on a wall stands off it, which
+# keeps the two from sharing a plane.
+BOARD_M, PROUD_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
 BOATHOUSE_M2 = 200.0
+
+
+class BellTower(NamedTuple):
+    """A church's tower on a map: its outline (N, 2), and its height, spire included,
+    None where nobody mapped it.
+    """
+
+    outline_m: np.ndarray
+    height_m: float | None
 
 
 class Footprint(NamedTuple):
@@ -57,6 +75,7 @@ class Footprint(NamedTuple):
 
     `outline_m` is its corners (N, 2) in world, anticlockwise from above. Its walls rise
     `height_m` from `ground_m`, its floor's height in world, and run down to `foot_m`.
+    `towers` are a church's own, where a map has them.
     """
 
     outline_m: np.ndarray
@@ -64,6 +83,7 @@ class Footprint(NamedTuple):
     foot_m: float
     height_m: float
     kind: Kind
+    towers: tuple[BellTower, ...] = ()
 
 
 class Part(IntEnum):
@@ -162,13 +182,31 @@ class Faces:
         self.add([(*p, z1) for p in plan], cap, top or rgb)
 
 
+class Steeple(NamedTuple):
+    """A church's tower, its heights in widths of its side. Its walls end `belfry` over
+    the nave's, under a `cap` that rises by `rise`, of masonry or in `sheet` metal or
+    slate: a spire on `sides` sides, or a dome. `pinnacles` are its corners' spikes, and
+    `stones` its bare cornerstones. A `pair` flanks the church's front.
+    """
+
+    cap: Rgb
+    rise: float
+    belfry: float = 2.0
+    sides: Literal[4, 8] = 4
+    sheet: bool = True
+    domed: bool = False
+    pinnacles: float = 0.0
+    stones: Rgb | None = None
+    pair: bool = False
+
+
 class Manner(NamedTuple):
     """How a region builds.
 
     `pitched` to `dormers` are chances, and so is `iron`: of a shallow balcony with an
-    iron rail at every tall window, in place of deep ones. A church's `spire` rises
-    `spire_rise` times its tower's side. `surround` is the frame round the windows of
-    most houses, and `boards` cover a wooden one's corners. With `gable_chimneys` a
+    iron rail at every tall window, in place of deep ones. Its churches have walls in
+    `churches` and a tower of its `steeples`. `surround` is the frame round the windows
+    of most houses, and `boards` cover a wooden one's corners. With `gable_chimneys` a
     house has one on each gable, of its walls' colour. `bays` is the chance of canted
     bay windows up a front, in `STUCCO`. `sheds` are the walls of its small ones, wooden
     boathouses as steep as its houses, where the rest are halls in `CLADDING`.
@@ -182,8 +220,8 @@ class Manner(NamedTuple):
     dormers: float
     pitch_rad: tuple[float, float]
     chimney_every_m: float
-    spire: Rgb
-    spire_rise: float
+    churches: tuple[Rgb, ...]
+    steeples: tuple[Steeple, ...]
     iron: float = 0.0
     surround: Rgb | None = None
     gable_chimneys: bool = False
@@ -192,13 +230,23 @@ class Manner(NamedTuple):
     sheds: tuple[Rgb, ...] = ()
 
 
-# Judgement: grey stone, weathered copper, pale stone, and iron painted dark green.
+# Judgement: grey stone, and copper gone green.
 STONE: Rgb = (0.3, 0.29, 0.27)
 COPPER: Rgb = (0.06, 0.12, 0.1)
+# Judgement: knapped flint between stone, copper before it turns green, pale stones and
+# renders, and iron painted dark green.
+FLINT: Rgb = (0.24, 0.23, 0.21)
+BROWNED: Rgb = (0.11, 0.065, 0.05)
+SANDSTONE: Rgb = (0.4, 0.36, 0.28)
 LIMESTONE: Rgb = (0.5, 0.47, 0.41)
 STUCCO: Rgb = (0.6, 0.58, 0.52)
 WHITE: Rgb = (0.66, 0.65, 0.62)
 IRON: Rgb = (0.02, 0.03, 0.025)
+# Judgement: slats in the shade, drawn as a dark window: as a wall they would soak up
+# the sun and glow in LWIR. The seed frames them dark, without stone.
+LOUVRE: Rgb = (0.03, 0.03, 0.03)
+OPENING = Facade(width=0.96, height=0.96, seed=0.9)
+LEAD: Rgb = (0.14, 0.145, 0.15)
 # Judgement: Falun red, the paint of Swedish wooden houses.
 FALUN: Rgb = (0.24, 0.05, 0.035)
 # Judgement: brick, stucco and slate; painted timber; the same in Bergen's white, ochre
@@ -223,8 +271,11 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.4,
         pitch_rad=(0.6, 0.8),
         chimney_every_m=6.0,
-        spire=COPPER,
-        spire_rise=2.4,
+        churches=(FLINT, FLINT, STONE, (0.23, 0.095, 0.065)),
+        steeples=(
+            *(Steeple(LEAD, 0.15, pinnacles=0.5),) * 2,
+            Steeple(STONE, 2.0, sides=8, sheet=False),
+        ),
         bays=0.5,
     ),
     "nordic": Manner(
@@ -247,8 +298,8 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.5,
         pitch_rad=(0.55, 0.85),
         chimney_every_m=12.0,
-        spire=COPPER,
-        spire_rise=2.4,
+        churches=(WHITE, WHITE, (0.4, 0.26, 0.13), STONE),
+        steeples=(Steeple(BROWNED, 1.8), Steeple(COPPER, 1.8)),
         surround=WHITE,
         boards=WHITE,
         sheds=(*(FALUN,) * 5, (0.5, 0.42, 0.27), WHITE),
@@ -269,8 +320,8 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.6,
         pitch_rad=(0.7, 0.9),
         chimney_every_m=9.0,
-        spire=COPPER,
-        spire_rise=2.4,
+        churches=(WHITE, WHITE, (0.3, 0.09, 0.06), STONE),
+        steeples=(Steeple(COPPER, 2.4), Steeple(COPPER, 2.0, sides=8)),
         surround=WHITE,
         boards=WHITE,
         sheds=(*(FALUN,) * 2, (0.5, 0.36, 0.14), *(WHITE,) * 2),
@@ -290,8 +341,8 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.6,
         pitch_rad=(0.75, 0.9),
         chimney_every_m=9.0,
-        spire=STONE,
-        spire_rise=3.0,
+        churches=(STONE,),
+        steeples=(Steeple(STONE, 2.5, sides=8, sheet=False, pinnacles=0.7),),
         surround=STONE,
         gable_chimneys=True,
     ),
@@ -315,15 +366,32 @@ MANNERS: dict[Style, Manner] = {
         dormers=0.2,
         pitch_rad=(0.3, 0.42),
         chimney_every_m=12.0,
-        spire=(0.34, 0.16, 0.1),
-        spire_rise=0.5,
+        churches=(WHITE,),
+        steeples=(
+            Steeple(
+                LIMESTONE,
+                0.35,
+                belfry=1.4,
+                sheet=False,
+                domed=True,
+                pinnacles=0.3,
+                stones=SANDSTONE,
+                pair=True,
+            ),
+        ),
         iron=0.7,
         surround=LIMESTONE,
     ),
 }
 # The most a spire of any region stands over its church's walls: the tallest thing on
 # any of them, which test_nothing_stands_higher_over_its_walls_than_spires_may pins.
-SPIRE_M = TOWER_M * (BELFRY + max(manner.spire_rise for manner in MANNERS.values()))
+SPIRE_M = TOWER_M * (
+    max(
+        steeple.belfry + max(steeple.rise, steeple.pinnacles)
+        for manner in MANNERS.values()
+        for steeple in manner.steeples
+    )
+)
 # Judgement: sheet cladding, bitumen and gravel, brick, render, planks.
 CLADDING: tuple[Rgb, ...] = (
     (0.35, 0.36, 0.36),
@@ -333,7 +401,6 @@ CLADDING: tuple[Rgb, ...] = (
     (0.48, 0.48, 0.46),
 )
 FELT: Rgb = (0.17, 0.165, 0.16)
-LEAD: Rgb = (0.14, 0.145, 0.15)
 BRICK: Rgb = (0.2, 0.09, 0.065)
 PLASTER: Rgb = (0.55, 0.54, 0.51)
 PLANK: Rgb = (0.17, 0.16, 0.14)
@@ -525,6 +592,10 @@ def block(faces: Faces, footprint: Footprint) -> None:
     faces.worn = 0.0
     top = footprint.ground_m + footprint.height_m
     faces.box(footprint.outline_m, footprint.foot_m, top, STONE)
+    for tower in footprint.towers:
+        # Judgement: a tower is twice as tall as its church's walls.
+        high_m = tower.height_m or 2.0 * footprint.height_m
+        faces.box(tower.outline_m, footprint.foot_m, footprint.ground_m + high_m, STONE)
 
 
 def grow(
@@ -558,7 +629,7 @@ def grow(
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
-        _church(faces, design, rng)
+        _church(faces, design, footprint.towers, rng)
         return
     roof = _roof(design, rng)
     if roof in ("gabled", "hipped"):
@@ -635,7 +706,7 @@ def _design(
     if shed:
         walls = manner.sheds if boathouse else CLADDING
     if church:
-        walls = (PLASTER,)
+        walls = manner.churches
         levels = 1
         # Judgement: tall and narrow.
         facade = Facade(width=0.25, height=0.7, seed=facade.seed)
@@ -772,8 +843,7 @@ def _gable(faces: Faces, design: _Design, wall: np.ndarray, ridge_m: float) -> N
     if design.kind in ("shed", "church") or n < 1:
         return
     along = (b - a) / wide
-    # Judgement: 4 cm off the wall keeps the two from sharing a plane.
-    at = middle + np.array([along[1], -along[0]]) * 0.04
+    at = middle + np.array([along[1], -along[0]]) * PROUD_M
     left, right = at - along * 1.15 * n, at + along * 1.15 * n
     low, high = top_m + 0.1, top_m + 1.9
     corners = [(*left, low), (*right, low), (*right, high), (*left, high)]
@@ -933,22 +1003,32 @@ def _clutter(
 
 def _boards(faces: Faces, design: _Design, rgb: Rgb) -> None:
     """Boards up both sides of every sharp corner of a wooden house, to its eaves."""
-    low_m, high_m = design.foot_m, design.top_m - EAVES_DEEP_M
-    edges = np.roll(design.outline, -1, 0) - design.outline
+    eaves_m = design.top_m - EAVES_DEEP_M
+    _corners(faces, design.outline, design.foot_m, eaves_m, BOARD_M, rgb)
+
+
+def _corners(
+    faces: Faces,
+    outline: np.ndarray,
+    low_m: float,
+    high_m: float,
+    wide_m: float,
+    rgb: Rgb,
+) -> None:
+    """A strip `wide_m` wide up both sides of every sharp corner."""
+    edges = np.roll(outline, -1, 0) - outline
     long_m = np.hypot(*edges.T)
     along = edges / long_m[:, None]
     before, wide = np.roll(along, 1, 0), long_m > WINDOWED_M
     # Judgement: from 30 degrees, a turn that is no part of a round wall.
     sharp = np.abs(before[:, 0] * along[:, 1] - before[:, 1] * along[:, 0]) > 0.5
     held = sharp & wide & np.roll(wide, 1)
-    for at, back, ahead in zip(
-        design.outline[held], before[held], along[held], strict=True
-    ):
+    for at, back, ahead in zip(outline[held], before[held], along[held], strict=True):
         for start, stop, way in (
-            (at - back * BOARD_M, at, back),
-            (at, at + ahead * BOARD_M, ahead),
+            (at - back * wide_m, at, back),
+            (at, at + ahead * wide_m, ahead),
         ):
-            off = np.array([way[1], -way[0]]) * BOARD_OUT_M
+            off = np.array([way[1], -way[0]]) * PROUD_M
             p, q = start + off, stop + off
             corners = [(*p, low_m), (*q, low_m), (*q, high_m), (*p, high_m)]
             faces.add(corners, Part.TRIM, rgb)
@@ -1159,44 +1239,160 @@ def _boat(
     faces.box(spar(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
 
 
-def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
-    """A steep nave with a spire inside one end; on a cross or another plan that no one
-    ridge spans, a mansard with the spire over its middle where the plan has room.
+def _church(
+    faces: Faces,
+    design: _Design,
+    mapped: Sequence[BellTower],
+    rng: np.random.Generator,
+) -> None:
+    """A steep nave, or a mansard on a cross or another plan that no one ridge spans.
+
+    Its towers stand where they are `mapped`. Otherwise one stands inside an end of the
+    nave, a pair at that end's corners, and one over the middle of another plan where
+    there is room. An oblong chapel has a bell turret on its gable.
     """
-    box, top_m, manner = design.box, design.top_m, design.manner
-    # Judgement: a tower's width of its nave's, 0.45.
-    side = min(0.45 * box.short_m, TOWER_M)
-    belfry_m = top_m + BELFRY * side
-    at = box.middle
+    box, steeples = design.box, design.manner.steeples
+    steeple = steeples[int(rng.integers(len(steeples)))]
+    foot_m, top_m = design.foot_m, design.top_m
+    chapel = box.short_m < CHAPEL_M and not mapped
+    # Judgement: a tower's width of its nave's.
+    side_m = min((0.25 if steeple.pair else 0.45) * box.short_m, TOWER_M)
     if design.oblong:
-        # Judgement: 30 cm proud of the end wall.
-        at = box.middle - box.along * ((box.long_m - side) / 2 + 0.3)
         design = replace(design, outline=box.plan())
-        _nave(faces, design)
+        ridge_m = _nave(faces, design)
+        # Judgement: 30 cm proud of the walls.
+        end = box.middle - box.along * ((box.long_m - side_m) / 2 + 0.3)
+        aside = box.across * ((box.short_m - side_m) / 2 + 0.3)
+        stands = [end - aside, end + aside] if steeple.pair else [end]
+        if chapel:
+            # Judgement: a turret's width of the chapel's.
+            side_m = 0.16 * box.short_m
+            stands = [box.middle - box.along * (box.long_m - side_m) / 2]
+            foot_m, top_m = top_m, ridge_m - 0.5 * side_m
     else:
-        _walls(faces, design, design.outline, design.floor_m, top_m)
+        _walls(faces, design, design.outline, design.floor_m, design.top_m)
         if not _mansard(faces, design, rng):
             _flat(faces, design, rng)
-    tower = box._replace(middle=at, long_m=side, short_m=side).plan()
-    if not keeps_to(design.outline, tower):
-        return
-    faces.band((tower, design.foot_m), (tower, belfry_m), Part.TRIM, design.wall)
-    tip = at + 0.05 * (tower - at)
-    faces.band(
-        (tower, belfry_m),
-        (tip, belfry_m + manner.spire_rise * side),
-        Part.DECK,
-        manner.spire,
+        room = keeps_to(design.outline, _square(box, box.middle, side_m))
+        stands = [box.middle] if room and not chapel else []
+    head_m = top_m + steeple.belfry * side_m
+    if not mapped:
+        for at in stands:
+            _tower(faces, design, steeple, _square(box, at, side_m), foot_m, head_m)
+    for outline, height_m in mapped:
+        known = boxed(outline)
+        wide_m = min(known.short_m, TOWER_M) if known.short_m > POINT_M else side_m
+        head_m, cap = top_m + steeple.belfry * wide_m, steeple
+        if height_m is not None:
+            # Judgement: a tower stands a metre over its church's walls at least.
+            over_m = max(design.floor_m + height_m - top_m, 1.0)
+            tip_m = max(steeple.rise, steeple.pinnacles) * wide_m
+            low = min(over_m / tip_m, 1.0)
+            cap = steeple._replace(
+                rise=low * steeple.rise, pinnacles=low * steeple.pinnacles
+            )
+            head_m = top_m + over_m - low * tip_m
+        plan = _square(box, known.middle, wide_m)
+        _tower(faces, design, cap, plan, foot_m, head_m)
+
+
+def _square(box: Box, at: np.ndarray, side_m: float) -> np.ndarray:
+    return box._replace(middle=at, long_m=side_m, short_m=side_m).plan()
+
+
+def _tower(
+    faces: Faces,
+    design: _Design,
+    steeple: Steeple,
+    plan: np.ndarray,
+    foot_m: float,
+    head_m: float,
+) -> None:
+    """Its walls on `plan`, a square, up to `head_m`, and its cap on them."""
+    box, part = design.box, Part.DECK if steeple.sheet else Part.TRIM
+    at, side_m = plan.mean(0), math.dist(plan[0], plan[1])
+    faces.box(plan, foot_m, head_m, design.wall)
+    if steeple.stones:
+        wide_m = CORNERSTONE * side_m
+        _corners(faces, plan, foot_m, head_m, wide_m, steeple.stones)
+    _louvres(faces, plan, head_m)
+    # Judgement: a pinnacle's width of its tower's side.
+    slim_m = 0.16 * side_m
+    if steeple.pinnacles > 0.0:
+        for corner in _square(box, at, side_m - slim_m):
+            foot = _square(box, corner, slim_m)
+            tip_m = head_m + steeple.pinnacles * side_m
+            faces.band(
+                (foot, head_m),
+                (corner + 0.1 * (foot - corner), tip_m),
+                Part.TRIM,
+                design.wall,
+            )
+    eaves = plan
+    if steeple.sides == 8:
+        eaves = at + ring(8, side_m) @ np.array([box.along, box.across])
+    shape = DOME if steeple.domed else ((1.0, 0.0), (0.03, 1.0))
+    capped(
+        faces, eaves, (head_m, head_m + steeple.rise * side_m), shape, part, steeple.cap
     )
 
 
-def _nave(faces: Faces, design: _Design) -> None:
+def ring(sides: int, width_m: float) -> np.ndarray:
+    """(sides, 2), anticlockwise about the origin, its first side toward +Y."""
+    turn = math.pi / 2 + math.pi / sides * (2 * np.arange(sides) - 1)
+    out_m = width_m / 2 / math.cos(math.pi / sides)
+    return out_m * np.c_[np.cos(turn), np.sin(turn)]
+
+
+def capped(
+    faces: Faces,
+    eaves: np.ndarray,
+    span_m: tuple[float, float],
+    shape: Sequence[tuple[float, float]],
+    part: Part,
+    rgb: Rgb,
+) -> None:
+    """A roof on `eaves`, (N, 2), between the two heights of `span_m`, through `shape`'s
+    (share of its width, of its height).
+    """
+    (low_m, high_m), middle = span_m, eaves.mean(0)
+    rings = [
+        (middle + wide * (eaves - middle), low_m + up * (high_m - low_m))
+        for wide, up in shape
+    ]
+    for low, high in pairwise(rings):
+        faces.band(low, high, part, rgb)
+    faces.add([(*p, high_m) for p in rings[-1][0]], part, rgb)
+
+
+def _louvres(faces: Faces, plan: np.ndarray, head_m: float) -> None:
+    """The openings its bells sound through, one high on each side."""
+    for a, b in zip(plan, np.roll(plan, -1, 0), strict=True):
+        side_m = math.dist(a, b)
+        along = (b - a) / side_m
+        middle = (a + b) / 2 + PROUD_M * np.array([along[1], -along[0]])
+        # Judgement: their half width, foot, springing and tip, in sides.
+        half, low, spring, tip = np.array([0.17, 0.85, 0.35, 0.15]) * side_m
+        corners = [
+            (*(middle - half * along), head_m - low),
+            (*(middle + half * along), head_m - low),
+            (*(middle + half * along), head_m - spring),
+            (*middle, head_m - tip),
+            (*(middle - half * along), head_m - spring),
+        ]
+        arch = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.7), (0.5, 1.0), (0.0, 0.7)]
+        faces.add(corners, Part.WALL, LOUVRE, arch, OPENING)
+
+
+def _nave(faces: Faces, design: _Design) -> float:
+    """Its walls, roof and gables; returns its ridge's height in world."""
     box, top_m, ring = design.box, design.top_m, design.outline
     _walls(faces, design, ring, design.floor_m, top_m)
-    ridge_m = top_m + 0.55 * box.short_m
+    ridge_m = top_m + math.tan(design.manner.pitch_rad[1]) * box.short_m / 2
     ends = [box.middle + s * box.along * box.long_m / 2 for s in (-1, 1)]
     for a, b, start, stop in ((0, 1, *ends), (2, 3, *ends[::-1])):
         corners = [(*ring[a], top_m), (*ring[b], top_m), (*stop, ridge_m)]
         faces.add([*corners, (*start, ridge_m)], Part.ROOF, design.tile)
     for a, b in ((1, 2), (3, 0)):
         _gable(faces, design, ring[[a, b]], ridge_m)
+    return ridge_m

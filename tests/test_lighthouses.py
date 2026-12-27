@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 
-from seascape.physics.buildings import Faces, Part, Rgb
-from seascape.physics.lighthouses import PAINTS, SLAB_M, Stage, Tower, grown, ring
+from seascape.physics.buildings import Faces, Part, Rgb, ring
+from seascape.physics.lighthouses import PAINTS, SLAB_M, Stage, Tower, grown
 
 TOWER = Tower(
     sides=8,

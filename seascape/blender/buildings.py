@@ -1,9 +1,11 @@
 """A town's buildings as one mesh, and what their walls, windows and roofs look like."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import NamedTuple
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -52,6 +54,8 @@ SKINS: dict[Part, thermal.Zone] = {
     Part.RAIL: thermal.ZONES["paint_hull"],
     Part.IRON: thermal.ZONES["paint_hull"],
 }
+# Judgement: between a round tower's 15 degrees a side and a ledge's 90.
+ROUND_RAD = math.radians(40.0)
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
 # damp walls and on old roofs.
@@ -131,9 +135,14 @@ def raised(
     style: Style,
     heat: Heat | None,
     wall: thermal.Zone | None = None,
+    rounded: bool = False,
 ) -> bpy.types.Object:
-    """`faces` as one object, in the band's materials."""
+    """`faces` as one object, in the band's materials; where `rounded`, sides that turn
+    under `ROUND_RAD` shade as one curve.
+    """
     mesh = _mesh(name, faces)
+    if rounded:
+        _round(mesh)
     for part in Part:
         skin = SKINS.get(part, wall or WALLS[style])
         mesh.materials.append(_skin(part, skin, MANNERS[style].surround, heat))
@@ -145,14 +154,18 @@ def raised(
 def _seen(footprints: Sequence[Footprint], views: Sequence[View]) -> np.ndarray:
     """Which stand between the sides of any view's frame, (N,)."""
     low = np.array([(*f.outline_m.min(0), f.foot_m) for f in footprints])
-    high = np.array(
-        [(*f.outline_m.max(0), f.ground_m + f.height_m) for f in footprints]
-    )
+    high = np.array([(*f.outline_m.max(0), _top_m(f)) for f in footprints])
     # Judgement: no balcony or eaves stand 8 m out.
     low -= np.array([8.0, 8.0, 0.0])
-    high += np.array([8.0, 8.0, SPIRE_M])
+    high += np.array([8.0, 8.0, 0.0])
     seen = [boxes_framed(view, low, high) for view in views]
     return np.any(seen, axis=0)
+
+
+def _top_m(footprint: Footprint) -> float:
+    """The most any part of it stands up to in world."""
+    towers_m = [tower.height_m or 0.0 for tower in footprint.towers]
+    return footprint.ground_m + max([footprint.height_m + SPIRE_M, *towers_m])
 
 
 def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
@@ -175,10 +188,20 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     for key, values in ((SHOPS, looks[:, 2]), (WEAR, np.array(faces.wear, "f4"))):
         made = mesh.attributes.new(key, "FLOAT", "FACE")
         made.data.foreach_set("value", values)
-    made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "POINT")
+    made = mesh.attributes.new(BAYS, "FLOAT_VECTOR", "CORNER")
     made.data.foreach_set("vector", bays.ravel())
     mesh.update(calc_edges=True)
     return mesh
+
+
+def _round(mesh: bpy.types.Mesh) -> None:
+    drawn = bmesh.new()
+    drawn.from_mesh(mesh)
+    bmesh.ops.remove_doubles(drawn, verts=drawn.verts, dist=1e-3)
+    drawn.to_mesh(mesh)
+    drawn.free()
+    mesh.shade_smooth()
+    mesh.set_sharp_from_angle(angle=ROUND_RAD)
 
 
 def _skin(
