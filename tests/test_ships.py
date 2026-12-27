@@ -1,0 +1,163 @@
+"""The shape of a square-rigged ship."""
+
+import math
+from collections import Counter
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
+from seascape.physics.buildings import Faces, Part, Rgb
+from seascape.physics.ships import (
+    BUFF,
+    RED,
+    TARRED,
+    UNDER_M,
+    UNDER_TRUCK_M,
+    Funnel,
+    Mast,
+    Ship,
+    Yard,
+    grown,
+)
+
+SHIP = Ship(
+    long_m=100.0,
+    beam_m=16.0,
+    rail_m=8.0,
+    rake_deg=5.0,
+    sprit_m=20.0,
+    sprit_up_m=18.0,
+    masts=(
+        Mast(
+            at_m=10.0,
+            wide_m=1.0,
+            top_m=28.0,
+            cap_m=32.0,
+            trees_m=45.0,
+            truck_m=60.0,
+            yards=(Yard(up_m=25.0, long_m=30.0),),
+        ),
+    ),
+    funnels=(Funnel(at_m=-10.0, wide_m=3.0, up_m=14.0),),
+)
+
+
+def _polygons(faces: Faces) -> list[np.ndarray]:
+    return np.split(np.array(faces.corners), np.cumsum(faces.sizes)[:-1])
+
+
+def test_a_ship_is_as_long_wide_and_tall_as_asked() -> None:
+    corners = np.array(grown(SHIP).corners)
+    rail = corners[np.isclose(corners[:, 2], SHIP.rail_m)]
+    assert np.ptp(rail, axis=0)[:2] == pytest.approx([16.0, 100.0])
+    raked_rim_m = 0.05
+    assert corners[:, 2].max() == pytest.approx(60.0, abs=raked_rim_m)
+    assert corners[:, 1].max() == pytest.approx(70.0, abs=0.3)
+
+
+def test_a_yard_crosses_its_mast_both_ways() -> None:
+    corners = np.array(grown(SHIP).corners)
+    aloft = corners[np.abs(corners[:, 2] - 25.0) < 0.5]
+    assert aloft[:, 0].min() == pytest.approx(-15.0)
+    assert aloft[:, 0].max() == pytest.approx(15.0)
+
+
+def test_masts_lean_aft() -> None:
+    corners = np.array(grown(SHIP).corners)
+    head = corners[corners[:, 2] > 59.9]
+    aft_m = (60.0 - SHIP.rail_m) * math.tan(math.radians(SHIP.rake_deg))
+    stepped_ahead_m = 1.6
+    assert head[:, 1].mean() == pytest.approx(10.0 - aft_m, abs=stepped_ahead_m)
+
+
+def test_only_the_stern_has_windows() -> None:
+    faces = grown(SHIP)
+    glazed = [
+        face
+        for face, part in zip(_polygons(faces), faces.parts, strict=True)
+        if part is Part.WALL
+    ]
+    assert glazed
+    assert max(face[:, 1].max() for face in glazed) < -30.0
+
+
+def _solids(faces: Faces) -> list[list[np.ndarray]]:
+    """The faces joined by their corners, body by body."""
+    owner: dict[tuple[float, ...], int] = {}
+    bodies: dict[int, list[np.ndarray]] = {}
+    for i, face in enumerate(_polygons(faces)):
+        corners = [tuple(np.round(corner, 6)) for corner in face]
+        met = {owner[corner] for corner in corners if corner in owner}
+        bodies[i] = [face]
+        for other in met:
+            bodies[i] += bodies.pop(other)
+        owner = {c: i if of in met else of for c, of in owner.items()}
+        owner |= dict.fromkeys(corners, i)
+    return list(bodies.values())
+
+
+def _volume_m3(solid: list[np.ndarray]) -> float:
+    middle = np.concatenate(solid).mean(0)
+    return sum(
+        np.dot(a - middle, np.cross(b - middle, c - middle)) / 6.0
+        for a, *rest in solid
+        for b, c in pairwise(rest)
+    )
+
+
+def _closed(solid: list[np.ndarray]) -> bool:
+    edges = Counter(
+        frozenset((tuple(np.round(a, 6)), tuple(np.round(b, 6))))
+        for face in solid
+        for a, b in zip(face, np.roll(face, -1, 0), strict=True)
+    )
+    return set(edges.values()) == {2}
+
+
+def test_every_part_of_a_ship_faces_outward() -> None:
+    solids = _solids(grown(SHIP))
+    hull = max(solids, key=len)
+    spars_and_ropes = [solid for solid in solids if _closed(solid)]
+    assert len(spars_and_ropes) > 30
+    assert min(_volume_m3(solid) for solid in (hull, *spars_and_ropes)) > 0.0
+
+
+def test_the_stern_s_windows_look_out() -> None:
+    faces = grown(SHIP)
+    drawn = zip(_polygons(faces), faces.parts, strict=True)
+    for a, b, c, _ in (face for face, part in drawn if part is Part.WALL):
+        inside = np.array([0.0, -20.0, a[2]])
+        assert np.cross(b - a, c - a) @ (a - inside) > 0.0
+
+
+def _reach(rgb: Rgb) -> np.ndarray:
+    """(N, 3) the corners of what is painted `rgb`."""
+    faces = grown(SHIP)
+    drawn = zip(_polygons(faces), faces.colours, strict=True)
+    return np.concatenate([face for face, of in drawn if of == rgb])
+
+
+def test_a_funnel_stands_where_asked() -> None:
+    buff = _reach(BUFF)
+    funnel = buff[np.isclose(buff[:, 2], 14.0)]
+    assert np.ptp(funnel, axis=0)[:2] == pytest.approx([3.0, 3.0], abs=0.02)
+    assert funnel[:, 1].mean() == pytest.approx(-10.0)
+
+
+def test_a_bowsprit_reaches_past_the_hull() -> None:
+    tip = _reach(BUFF)[np.argmax(_reach(BUFF)[:, 1])]
+    assert tip[1:] == pytest.approx([70.0, 18.0], abs=0.4)
+
+
+def test_ropes_run_from_both_rails_to_the_masts() -> None:
+    ropes = _reach(TARRED)
+    assert ropes[:, 2].min() == pytest.approx(SHIP.rail_m, abs=0.1)
+    assert ropes[:, 2].max() == pytest.approx(60.0 - UNDER_TRUCK_M, abs=0.1)
+    assert (ropes[:, 0].min(), ropes[:, 0].max()) == pytest.approx((-8.0, 8.0), abs=0.1)
+
+
+def test_bow_and_stern_overhang_the_water() -> None:
+    red = _reach(RED)
+    under = red[np.isclose(red[:, 2], -UNDER_M)]
+    assert np.ptp(under, axis=0)[1] < 0.95 * SHIP.long_m

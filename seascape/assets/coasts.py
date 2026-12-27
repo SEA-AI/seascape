@@ -16,6 +16,7 @@ from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
+from seascape.physics.ships import BOOT_M, RAIL_M, Ship
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -36,7 +37,7 @@ TERRAIN_CREDIT = (
 
 
 class _Standing(FrozenModel):
-    """A building a place is known by, and where it stands.
+    """What a place is known by, and where it stands.
 
     Attributes:
         east_m: From the chart's middle, as `north_m`.
@@ -47,6 +48,11 @@ class _Standing(FrozenModel):
     east_m: float
     north_m: float
     facing_deg: float = Field(ge=0.0, lt=360.0)
+
+    @property
+    def credit(self) -> str:
+        """What it is: a body grown here owes nobody a credit."""
+        return self.description
 
 
 class Modelled(_Standing, File):
@@ -74,11 +80,6 @@ class Lighthouse(_Standing):
     kind: Literal["lighthouse"]
     tower: Tower
 
-    @property
-    def credit(self) -> str:
-        """What it is: a tower grown here owes nobody a credit."""
-        return self.description
-
     @field_validator("tower")
     @classmethod
     def _buildable(cls, tower: Tower) -> Tower:
@@ -103,7 +104,46 @@ class Lighthouse(_Standing):
         return tower
 
 
-type Landmark = Annotated[Modelled | Lighthouse, Field(discriminator="kind")]
+class MooredShip(_Standing):
+    """A square-rigged ship that never sails, its front the bow."""
+
+    kind: Literal["ship"]
+    ship: Ship
+
+    @field_validator("ship")
+    @classmethod
+    def _buildable(cls, ship: Ship) -> Ship:
+        if min(ship.long_m, ship.beam_m, ship.sprit_m) <= 0.0:
+            raise ValueError(f"a hull's sizes must be > 0, got {ship}")
+        if ship.rail_m <= BOOT_M + RAIL_M:
+            raise ValueError(f"a rail must top the paint under it, got {ship.rail_m}")
+        if not 0.0 <= ship.rake_deg < 45.0:
+            raise ValueError(f"masts lean aft by 0 to 45 deg, got {ship.rake_deg}")
+        if min(ship.sprit_up_m, *(f.up_m for f in ship.funnels)) <= ship.rail_m:
+            raise ValueError(f"bowsprit and funnels must rise over the rail: {ship}")
+        return ship
+
+    @field_validator("ship")
+    @classmethod
+    def _rigged(cls, ship: Ship) -> Ship:
+        if not ship.masts:
+            raise ValueError("a square-rigged ship needs a mast")
+        for mast in ship.masts:
+            ups_m = [ship.rail_m, mast.top_m, mast.cap_m, mast.trees_m, mast.truck_m]
+            if any(high <= low for low, high in pairwise(ups_m)):
+                raise ValueError(f"a mast's heights must rise, got {ups_m}")
+            for yard in mast.yards:
+                if yard.long_m <= 0.0 or not ship.rail_m < yard.up_m < mast.truck_m:
+                    raise ValueError(f"a yard must cross its mast, got {yard}")
+        for standing in (*ship.masts, *ship.funnels):
+            if abs(standing.at_m) >= ship.long_m / 2 or standing.wide_m <= 0.0:
+                raise ValueError(f"must stand on the hull, got {standing}")
+        return ship
+
+
+type Landmark = Annotated[
+    Modelled | Lighthouse | MooredShip, Field(discriminator="kind")
+]
 
 
 class PalmRow(FrozenModel):
