@@ -83,12 +83,23 @@ class BellTower(NamedTuple):
     height_m: float | None
 
 
+class Look(NamedTuple):
+    """What a map says of a building's walls and roof, None where it says nothing."""
+
+    wall: Rgb | None = None
+    tile: Rgb | None = None
+    roof: Roof | None = None
+
+
+UNSAID = Look()
+
+
 class Footprint(NamedTuple):
     """Where a structure stands, and how tall.
 
     `outline_m` is its corners (N, 2) in world, anticlockwise from above. Its walls rise
     `height_m` from `ground_m`, its floor's height in world, and run down to `foot_m`.
-    `towers` are a church's own, where a map has them.
+    `towers` are a church's own, and `look` how a building does, where a map has them.
     """
 
     outline_m: np.ndarray
@@ -97,6 +108,7 @@ class Footprint(NamedTuple):
     height_m: float
     kind: Kind
     towers: tuple[BellTower, ...] = ()
+    look: Look = UNSAID
 
 
 class Part(IntEnum):
@@ -268,6 +280,11 @@ GLAZED = OPENING._replace(width=0.9, height=0.9)
 LEAD: Rgb = (0.14, 0.145, 0.15)
 # Judgement: Falun red, the paint of Swedish wooden houses.
 FALUN: Rgb = (0.24, 0.05, 0.035)
+# Judgement: other paints of timber houses, and a slate roof.
+CREAM: Rgb = (0.52, 0.47, 0.38)
+OCHRE: Rgb = (0.5, 0.42, 0.27)
+GREY: Rgb = (0.3, 0.31, 0.32)
+SLATE: Rgb = (0.07, 0.075, 0.085)
 # Judgement: brick, stucco and slate; painted timber; the same in Bergen's white, ochre
 # and red under clay tile; white render under slate; and white, ochre and tiled fronts
 # under clay tile.
@@ -302,11 +319,11 @@ MANNERS: dict[Style, Manner] = {
             (0.58, 0.56, 0.52),
             (0.56, 0.55, 0.52),
             (0.6, 0.59, 0.56),
-            (0.52, 0.47, 0.38),
-            (0.5, 0.42, 0.27),
+            CREAM,
+            OCHRE,
             (0.3, 0.1, 0.07),
             *(FALUN,) * 3,
-            (0.3, 0.31, 0.32),
+            GREY,
             (0.36, 0.4, 0.4),
             (0.16, 0.15, 0.14),
         ),
@@ -321,12 +338,12 @@ MANNERS: dict[Style, Manner] = {
         steeples=(Steeple(BROWNED, 1.8), Steeple(COPPER, 1.8)),
         surround=WHITE,
         boards=WHITE,
-        sheds=(*(FALUN,) * 5, (0.5, 0.42, 0.27), WHITE),
+        sheds=(*(FALUN,) * 5, OCHRE, WHITE),
     ),
     "norwegian": Manner(
         walls=(
             *(WHITE,) * 5,
-            (0.52, 0.47, 0.38),
+            CREAM,
             (0.5, 0.36, 0.14),
             (0.44, 0.27, 0.1),
             (0.3, 0.09, 0.06),
@@ -353,7 +370,7 @@ MANNERS: dict[Style, Manner] = {
             (0.6, 0.56, 0.48),
             (0.3, 0.28, 0.25),
         ),
-        roofs=((0.07, 0.075, 0.085), (0.09, 0.09, 0.1)),
+        roofs=(SLATE, (0.09, 0.09, 0.1)),
         pitched=0.95,
         hipped=0.1,
         balconies=0.15,
@@ -481,6 +498,8 @@ class _Design:
     facade: Facade
     iron: bool
     boathouse: bool
+    roof: Roof | None
+    tile_said: bool
 
     @property
     def hall(self) -> bool:
@@ -725,6 +744,7 @@ def _design(
     manner: Manner,
     rng: np.random.Generator,
 ) -> _Design:
+    look = footprint.look
     shed = footprint.kind == "shed"
     boathouse = shed and bool(manner.sheds) and area_m2(outline) < BOATHOUSE_M2
     levels = _levels(footprint.height_m)
@@ -762,29 +782,36 @@ def _design(
         bay_m=rng.uniform(2.4, 3.6),  # Judgement: a room's width.
         kind=footprint.kind,
         manner=manner,
-        wall=_pick(rng, walls),
+        wall=_pick(rng, (look.wall,) if look.wall else walls),
         trim=_pick(rng, (PLASTER,)),
-        tile=_pick(rng, manner.roofs),
+        tile=_pick(rng, (look.tile,) if look.tile else manner.roofs),
         facade=BLANK if shed else facade,
         iron=iron,
         boathouse=boathouse,
+        roof=look.roof,
+        tile_said=look.tile is not None,
     )
 
 
 def _roof(design: _Design, rng: np.random.Generator) -> Roof:
-    """What its region builds, where the outline can carry it."""
+    """What the map says, or its region builds, where the outline can carry it."""
     manner, box = design.manner, design.box
     # Judgement: halls are low and wide, and most have a slight gable.
     chance = 0.75 if design.hall else manner.pitched
     if design.levels > PITCHED_LEVELS:
         chance = 0.0
     hipped = design.kind != "shed" and rng.random() < manner.hipped
-    if rng.random() >= chance:
+    flat = rng.random() >= chance
+    if design.roof:
+        flat, hipped = design.roof == "flat", design.roof == "hipped"
+    if flat:
         return "flat"
+    if design.roof == "mansard":
+        return "mansard"
     # Judgement: no ridge spans more than a barn's depth.
     deepest_m = 24.0 if design.kind == "shed" else 15.0
     if not (design.oblong and box.short_m < deepest_m):
-        return "flat" if design.kind == "shed" else "mansard"
+        return "flat" if design.kind == "shed" and not design.roof else "mansard"
     return "hipped" if hipped else "gabled"
 
 
@@ -962,6 +989,8 @@ def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
     faces.band((eaves, under_m), (eaves, eaves_m), Part.TRIM, design.trim)
     faces.band((outline, under_m), (eaves, under_m), Part.TRIM, design.trim)
     faces.add([(*p, crown_m) for p in crown], Part.DECK, _pick(rng, (FELT,)))
+    if design.kind == "shed":
+        return True
     if run_m * slope > 1.8 and rng.random() < design.manner.dormers:
         for row in zip(eaves, np.roll(eaves, -1, 0), strict=True):
             _dormers(faces, design, row, eaves_m, slope, run_m, rng)
@@ -975,6 +1004,8 @@ def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
 def _flat(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A deck behind a cornice, at times under a penthouse, and what stands on it."""
     top_m, felt = design.top_m, shade(FELT, rng.uniform(0.6, 1.5))
+    if design.tile_said:
+        felt = design.tile
     _cornice(faces, design, design.outline, top_m, rng)
     deck = design.outline
     faces.add([(*p, top_m) for p in deck], Part.DECK, felt)

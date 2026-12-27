@@ -1,6 +1,7 @@
 """Real coasts, from open map data."""
 
 import math
+import re
 import tomllib
 from functools import cache
 from importlib import resources
@@ -14,8 +15,23 @@ from pydantic import Field, field_validator
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics import keeps
-from seascape.physics.buildings import Style
+from seascape.physics.buildings import (
+    BRICK,
+    CREAM,
+    FALUN,
+    GREY,
+    OCHRE,
+    PLASTER,
+    SLATE,
+    STONE,
+    WHITE,
+    Look,
+    Rgb,
+    Roof,
+    Style,
+)
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
+from seascape.physics.colour import srgb_hex_decode
 from seascape.physics.cranes import CraneName
 from seascape.physics.keeps import Keep
 from seascape.physics.lighthouses import Tower
@@ -308,6 +324,65 @@ class Coast(FrozenModel):
         )
 
 
+# Judgement: how house paint of that name looks, which CSS's own colours are not:
+# https://wiki.openstreetmap.org/wiki/Key:building:colour.
+PAINTS: dict[str, Rgb] = {
+    "white": WHITE,
+    "red": FALUN,
+    "yellow": OCHRE,
+    "orange": (0.4, 0.19, 0.1),
+    "brown": (0.16, 0.09, 0.055),
+    "beige": CREAM,
+    "green": (0.16, 0.22, 0.15),
+    "blue": (0.16, 0.24, 0.34),
+    "lightgray": (0.5, 0.5, 0.49),
+    "gray": GREY,
+    "black": (0.05, 0.05, 0.055),
+}
+# Judgement: whitewash is no brighter.
+BRIGHTEST = 0.7
+MATERIALS: dict[str, Rgb] = {
+    "brick": BRICK,
+    "bricks": BRICK,
+    "stone": STONE,
+    "plaster": PLASTER,
+    "slate": SLATE,
+}
+# https://wiki.openstreetmap.org/wiki/Key:roof:shape. The rest have no like here.
+ROOFS: dict[str, Roof] = {
+    "flat": "flat",
+    "gabled": "gabled",
+    "saltbox": "gabled",
+    "hipped": "hipped",
+    "half-hipped": "hipped",
+    "pyramidal": "hipped",
+    "mansard": "mansard",
+    "gambrel": "mansard",
+}
+
+
+def paint(colour: str, material: str) -> Rgb | None:
+    """What a wall or a roof tagged so looks like, None where the tags do not say: wood
+    is painted, tiles are red to black, and copper goes from brown to green.
+    """
+    colour = colour.lower().replace("grey", "gray")
+    if re.fullmatch("#[0-9a-f]{6}", colour):
+        r, g, b = srgb_hex_decode(colour)
+        by = BRIGHTEST / max(r, g, b, BRIGHTEST)
+        return r * by, g * by, b * by
+    return PAINTS.get(colour) or MATERIALS.get(material)
+
+
+def _looks(drawn: dict[str, np.ndarray]) -> list[Look]:
+    """Each structure's, of the map's tags."""
+    tags = ("colour", "material", "roof_colour", "roof_material", "roof_shape")
+    rows = zip(*(drawn[tag].tolist() for tag in tags), strict=True)
+    return [
+        Look(paint(colour, wall), paint(roof_colour, tile), ROOFS.get(shape))
+        for colour, wall, roof_colour, tile, shape in rows
+    ]
+
+
 @cache
 def library() -> dict[str, Coast]:
     """Every coast in the library, by name."""
@@ -349,11 +424,14 @@ def load(name: str) -> Chart:
         ),
         structures=steepled(
             [
-                Structure(rings[ring], kind, height_m if height_m > 0.0 else None)
-                for ring, kind, height_m in zip(
+                Structure(
+                    rings[ring], kind, height_m if height_m > 0.0 else None, look=look
+                )
+                for ring, kind, height_m, look in zip(
                     outer,
                     drawn["kind"].tolist(),
                     drawn["height_m"].tolist(),
+                    _looks(drawn),
                     strict=True,
                 )
             ]
