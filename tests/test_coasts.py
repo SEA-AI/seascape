@@ -288,11 +288,14 @@ def _mapped(
     monkeypatch: pytest.MonkeyPatch,
     chart: Chart,
     landmarks: Mapping[str, library.Landmark] = MappingProxyType({}),
+    palms: Sequence[library.PalmRow] = (),
 ) -> None:
-    """Give every coast this chart and these landmarks, in place of its downloads."""
+    """Give every coast this chart and what stands on it, not its downloads."""
     monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
     described = {
-        name: found.model_copy(update={"landmarks": dict(landmarks)})
+        name: found.model_copy(
+            update={"landmarks": dict(landmarks), "palms": list(palms)}
+        )
         for name, found in library.library().items()
     }
     monkeypatch.setattr("seascape.assets.coasts.library", lambda: described)
@@ -868,3 +871,73 @@ def test_a_landmark_with_a_bare_part_is_named(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr("seascape.blender.coast.load_mesh", bared)
     with pytest.raises(ValueError, match=r"obelisk.*none"):
         coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+
+
+ROWS = [
+    library.PalmRow(kind="fan", line_m=[(-300, 200), (-300, 250)], spacing_m=10.0),
+    library.PalmRow(kind="date", line_m=[(200, 300), (230, 300)], spacing_m=10.0),
+]
+
+
+def _palms(kind: str) -> list[bpy.types.Object]:
+    return [o for o in bpy.data.objects if o.name.startswith(f"palm_{kind}")]
+
+
+def test_palms_stand_in_their_rows_on_the_ground(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _mapped(monkeypatch, _chart(), palms=ROWS)
+    scenario = _ashore()
+    summits_m = coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    draws = substream(scenario.seed, "coast/spot")
+    spot = coasts.spot(_chart(), 300.0, 0.0, [], draws)
+    assert spot is not None
+    bpy.context.view_layer.update()
+    fans, dates = _palms("fan"), _palms("date")
+    assert (len(fans), len(dates)) == (6, 4)
+    feet = np.array([_chart_point(spot, np.array(o.location[:2])) for o in fans])
+    assert feet[:, 0] == pytest.approx(-300.0, abs=3.0)
+    assert np.sort(feet[:, 1]) == pytest.approx(np.arange(200, 251, 10), abs=3.0)
+    for palm in fans + dates:
+        sea_m = earth.sea_z_m(*palm.location[:2], RADIUS_M)
+        assert palm.location.z - sea_m == pytest.approx(30.0, abs=0.01)
+    tops_m = [max(c.z for c in box_corners(row)) for row in (fans, dates)]
+    assert summits_m[-2:] == pytest.approx(tops_m, abs=0.01)
+
+
+def test_palms_leave_the_rest_of_a_coast_as_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def trees_at() -> np.ndarray:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+        return np.array([at.translation for _, at in _planted("trees_coast")])
+
+    _mapped(monkeypatch, _chart())
+    bare = trees_at()
+    _mapped(monkeypatch, _chart(), palms=ROWS)
+    assert np.array_equal(trees_at(), bare)
+
+
+def test_a_palm_s_fronds_radiate_as_leaves_and_its_trunk_as_wood(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _mapped(monkeypatch, _chart(), palms=ROWS[:1])
+    around = surroundings(_ashore())
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
+    palm = _palms("fan")[0].data
+    worn = [palm.materials[f.material_index].name for f in palm.polygons]
+    top_m = np.array([f.center.z for f in palm.polygons])
+    assert worn[top_m.argmin()] == "thermal_wood_composite_dry"
+    assert worn[top_m.argmax()] == "leaf_palm_fan"
+
+
+@pytest.mark.parametrize(("apart_m", "gap_m"), [(5.0, 5.0), (9.0, 10.0), (99.0, 40.0)])
+def test_a_row_is_spaced_evenly_round_its_corners(apart_m: float, gap_m: float) -> None:
+    line_m = np.array([[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]])
+    at_m = coasts.spaced(line_m, apart_m)
+    along_m = at_m.sum(axis=1)
+    assert np.diff(along_m) == pytest.approx(gap_m)
+    assert (at_m[0], at_m[-1]) == (pytest.approx(line_m[0]), pytest.approx(line_m[-1]))

@@ -1,0 +1,84 @@
+"""Rows of palms on a coast."""
+
+from collections.abc import Sequence
+from functools import partial
+
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+from seascape.assets.coasts import PalmRow
+from seascape.blender.heat import Heat, zone_skin
+from seascape.blender.land import CROWN_REACH, crown, material, matte, tree_mesh
+from seascape.blender.land_heat import canopy_skin
+from seascape.physics import coasts, palms, thermal
+
+# Judgement: how many different palms of each kind a coast repeats, turned about.
+VARIANTS = 4
+# Judgement: how far a palm stands off its place in the row, over their spacing.
+STRAY = 0.05
+SIDES = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]])
+
+
+def add_palms(
+    rows: Sequence[PalmRow],
+    land: coasts.Ground,
+    spot: coasts.Spot,
+    radius_m: float,
+    heat: Heat | None,
+    rng: np.random.Generator,
+) -> list[float]:
+    """Plant `rows` on their coast; return how high each reaches."""
+    kinds = {
+        name: _kind(name, heat, rng) for name in dict.fromkeys(r.kind for r in rows)
+    }
+    tops_m = []
+    for row in rows:
+        p_chart = coasts.spaced(np.array(row.line_m), row.spacing_m)
+        p_chart += rng.normal(scale=STRAY * row.spacing_m, size=p_chart.shape)
+        foot_m = palms.PALMS[row.kind].radius_m[0][1] * SIDES
+        row_m = [0.0]
+        for at in p_chart:
+            mesh = kinds[row.kind][rng.integers(VARIANTS)]
+            facing_rad = rng.uniform(0.0, 2.0 * np.pi)
+            T_world_palm = coasts.stood(
+                tuple(at), facing_rad, foot_m, land, spot, radius_m
+            )
+            obj = bpy.data.objects.new(f"palm_{row.kind}", mesh)
+            obj.matrix_world = Matrix(T_world_palm)
+            bpy.context.scene.collection.objects.link(obj)
+            row_m.append(T_world_palm[2, 3] + max(c[2] for c in obj.bound_box))
+        tops_m.append(max(row_m))
+    return tops_m
+
+
+def _kind(
+    name: palms.PalmName, heat: Heat | None, rng: np.random.Generator
+) -> list[bpy.types.Mesh]:
+    """`VARIANTS` palms of one kind, in their materials. In LWIR a trunk is dry wood in
+    the sun, as its one crown shades little of it.
+    """
+    palm = palms.PALMS[name]
+    if heat is None:
+        foliage = partial(matte, ends=palm.leaf_rgb, passed=palm.passed)
+        bark = material(
+            f"bark_palm_{name}",
+            partial(crown, foliage=partial(matte, ends=palm.bark_rgb)),
+        )
+    else:
+        tall_m = float(np.mean(palm.trunk_m))
+        foliage = partial(
+            canopy_skin,
+            zone=thermal.canopy(tall_m),
+            heat=heat,
+            name=f"palm_{name}",
+            shade_m=CROWN_REACH * tall_m,
+        )
+        bark = zone_skin("wood_composite", heat, wet=False)
+    leaf = material(f"leaf_palm_{name}", partial(crown, foliage=foliage))
+    meshes = []
+    for _ in range(VARIANTS):
+        mesh = tree_mesh(f"palm_{name}", palms.grow(palm, rng))
+        mesh.materials[0], mesh.materials[1] = bark, leaf
+        meshes.append(mesh)
+    return meshes

@@ -269,7 +269,7 @@ def painted(shore: terrain.Shore = "rock") -> Look:
             name: material(
                 f"leaf_{name}",
                 partial(
-                    _crown,
+                    crown,
                     foliage=partial(matte, ends=kind.leaf_rgb, passed=kind.passed),
                 ),
             )
@@ -291,7 +291,7 @@ def radiating(tree_height_m: float, heat: Heat, shore: terrain.Shore = "rock") -
     https://github.com/SEA-AI/seascape/issues/657.
     """
     canopy = thermal.canopy(tree_height_m)
-    crown = partial(
+    leaves = partial(
         canopy_skin,
         zone=canopy,
         heat=heat,
@@ -304,7 +304,7 @@ def radiating(tree_height_m: float, heat: Heat, shore: terrain.Shore = "rock") -
     paving = partial(under, zone=thermal.PAVING, heat=sheltered(heat), name="paving")
     turf = partial(under, zone=thermal.SOIL, heat=heat, name="turf")
     floor = partial(under, zone=thermal.SOIL, heat=sheltered(heat), name="floor")
-    leaf = material("leaf", partial(_crown, foliage=crown))
+    leaf = material("leaf", partial(crown, foliage=leaves))
     bark = material("bark", partial(bark_skin, zone=canopy, heat=heat, name="bark"))
     return Look(
         ground=material(
@@ -559,7 +559,7 @@ def lit(tree: bpy.types.NodeTree, surface: Surface) -> bpy.types.NodeSocket:
     return surface(tree, tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"])
 
 
-def _crown(tree: bpy.types.NodeTree, foliage: Surface) -> bpy.types.NodeSocket:
+def crown(tree: bpy.types.NodeTree, foliage: Surface) -> bpy.types.NodeSocket:
     """`foliage` lit the way a spray's needles face, whichever side is in view."""
     geometry = tree.nodes.new("ShaderNodeNewGeometry").outputs
     outward = 1.0 - 2.0 * Num(tree, geometry["Backfacing"])
@@ -752,19 +752,22 @@ def grown_trees(
     grown = []
     for species, count in mix.items():
         for _ in range(count):
-            tree = trees.grow(trees.SPECIES[species], rng)
-            mesh = bpy.data.meshes.new(species)
-            # As lists: from_pydata walks its arguments in Python, slowly over arrays.
-            # https://docs.blender.org/api/current/bpy.types.Mesh.html
-            mesh.from_pydata(
-                tree.points.tolist(), [], tree.faces.tolist(), shade_flat=False
-            )
-            mesh.normals_split_custom_set_from_vertices(tree.normals.tolist())
-            for _slot in ("bark", "leaf"):
-                mesh.materials.append(None)
-            mesh.polygons.foreach_set("material_index", tree.leafy.astype(np.int32))
+            mesh = tree_mesh(species, trees.grow(trees.SPECIES[species], rng))
             grown.append((species, mesh))
     return grown
+
+
+def tree_mesh(name: str, tree: trees.Tree) -> bpy.types.Mesh:
+    """`tree` with a slot for bark, then for leaves."""
+    mesh = bpy.data.meshes.new(name)
+    # As lists: from_pydata walks its arguments in Python, slowly over arrays.
+    # https://docs.blender.org/api/current/bpy.types.Mesh.html
+    mesh.from_pydata(tree.points.tolist(), [], tree.faces.tolist(), shade_flat=False)
+    mesh.normals_split_custom_set_from_vertices(tree.normals.tolist())
+    for _slot in ("bark", "leaf"):
+        mesh.materials.append(None)
+    mesh.polygons.foreach_set("material_index", tree.leafy.astype(np.int32))
+    return mesh
 
 
 def boulder_meshes(rng: np.random.Generator) -> list[bpy.types.Mesh]:

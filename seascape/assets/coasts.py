@@ -12,6 +12,7 @@ from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.palms import PalmName
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -50,9 +51,22 @@ class Landmark(File):
     zones: dict[str, ZoneName] = Field(min_length=1)
 
 
+class PalmRow(FrozenModel):
+    """Palms of one kind along a line, in metres from the chart's middle.
+
+    Attributes:
+        line_m: Its corners, (east, north).
+        spacing_m: Between two palms.
+    """
+
+    kind: PalmName
+    line_m: list[tuple[float, float]] = Field(min_length=2)
+    spacing_m: float = Field(gt=0.0)
+
+
 class Coast(FrozenModel):
-    """A coast's two files, its landmarks, what its houses, woods and shore look like,
-    and how high over its mean sea the tide marks its quays.
+    """A coast's two files, its landmarks and rows of palms, what its houses, woods and
+    shore look like, and how high over its mean sea the tide marks its quays.
     """
 
     description: str = Field(min_length=1)
@@ -63,6 +77,7 @@ class Coast(FrozenModel):
     map: File
     terrain: File
     landmarks: dict[str, Landmark] = Field(default_factory=dict)
+    palms: list[PalmRow] = Field(default_factory=list)
 
     def cached(self, name: str) -> bool:
         """Whether every file has been downloaded; a build checks them."""

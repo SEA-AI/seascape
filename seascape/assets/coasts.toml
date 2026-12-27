@@ -118,3 +118,17 @@ sha256 = "34da31ddcc3a6f06e0aa5d51b8770734f7ec178a8c205aaac076dac644d1d600"
 [cascais.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/38572d351dd6222676c7ca107102476cac59ea45/cascais/terrain.npz"
 sha256 = "a6e88b4bd9fef97df53d99757154b96f6f62ef23a4cb8de055e14f26efe7c4e5"
+
+# The two rows on the avenue by the bay, their lines and kinds from
+# https://www.openstreetmap.org/way/392471760 and
+# https://www.openstreetmap.org/way/392472755. Judgement: 7 m apart, by eye on a
+# photograph of the row under the citadel's wall.
+[[cascais.palms]]
+kind = "fan"
+line_m = [[-457.3, 485.9], [-381.9, 384.0]]
+spacing_m = 7.0
+
+[[cascais.palms]]
+kind = "date"
+line_m = [[-444.1, 544.9], [-450.0, 540.0], [-456.2, 535.1], [-460.7, 525.0], [-461.8, 515.2], [-458.6, 502.8]]
+spacing_m = 7.0
