@@ -448,6 +448,35 @@ def _patches(worn: float) -> Faces:
     return faces
 
 
+def _front(
+    faces: Faces,
+    warm: heat.Heat | None,
+    size_m: tuple[float, float],
+    out: Path,
+    samples: int = 16,
+) -> np.ndarray:
+    """`faces` from the south under an even sky of 1, (H, W, 3), an eighth of a metre a
+    pixel, from the origin up and east, its lowest row first.
+    """
+    buildings.raised("front", faces, "british", warm)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.world = bpy.data.worlds.new("sky")
+    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1.0,) * 4
+    wide_m, tall_m = size_m
+    sc.render.resolution_x, sc.render.resolution_y = (
+        round(8 * wide_m),
+        round(8 * tall_m),
+    )
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    lens = bpy.data.cameras.new("lens")
+    lens.type, lens.ortho_scale = "ORTHO", max(size_m)
+    probe(lens, at=(wide_m / 2, -40.0, tall_m / 2), pitch_deg=90.0, samples=samples)
+    sc.render.filepath = str(out / "a.exr")
+    bpy.ops.render.render(write_still=True)
+    return blend.read(out / "a.exr")[..., :3]
+
+
 @pytest.fixture
 def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
     """How bright each of `PATCHES` is off its middle, under a dim even sky, with the
@@ -457,19 +486,7 @@ def patch(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, float]:
     behind = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
     band, worn = request.param
     warm = heat.surroundings(variant(sky=behind)) if band == "ir" else None
-    buildings.raised("town", _patches(worn), "british", warm)
-    sc = bpy.context.scene
-    sc.render.engine = "CYCLES"
-    sc.world = bpy.data.worlds.new("sky")
-    sc.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1.0,) * 4
-    sc.render.resolution_x, sc.render.resolution_y = 4 * PATCH_PX, PATCH_PX
-    sc.render.image_settings.file_format = "OPEN_EXR"
-    lens = bpy.data.cameras.new("lens")
-    lens.type, lens.ortho_scale = "ORTHO", 16.0
-    probe(lens, at=(8.0, -20.0, 2.0), pitch_deg=90.0, samples=16)
-    sc.render.filepath = str(tmp_path / "a.exr")
-    bpy.ops.render.render(write_still=True)
-    across = blend.read(tmp_path / "a.exr")[..., 0]
+    across = _front(_patches(worn), warm, (16.0, 4.0), tmp_path)[..., 0]
     patches = across.reshape(PATCH_PX, 4, PATCH_PX)[..., 18:26]
     seen = np.median(patches[10:22], axis=(0, 2)).tolist()
     ends = {"low": patches[26:30, 0], "high": patches[2:6, 0]}
@@ -513,20 +530,8 @@ def test_the_tide_leaves_a_wall_dark_and_as_cold_as_the_water(tmp_path: Path) ->
         corners = [(0, 0, 0), (8, 0, 0), (8, 0, 8), (0, 0, 8)]
         bays = [(0.0, -4.0), (8.0, -4.0), (8.0, 4.0), (0.0, 4.0)]
         faces.add(corners, Part.QUAY, (0.35, 0.35, 0.35), bays)
-        buildings.raised("quay", faces, "british", around if band == "ir" else None)
-        sc = bpy.context.scene
-        sc.render.engine = "CYCLES"
-        sc.world = bpy.data.worlds.new("sky")
-        lit = sc.world.node_tree.nodes["Background"].inputs["Color"]
-        lit.default_value = (1.0,) * 4
-        sc.render.resolution_x = sc.render.resolution_y = PATCH_PX
-        sc.render.image_settings.file_format = "OPEN_EXR"
-        lens = bpy.data.cameras.new("lens")
-        lens.type, lens.ortho_scale = "ORTHO", 8.0
-        probe(lens, at=(4.0, -20.0, 4.0), pitch_deg=90.0, samples=16)
-        sc.render.filepath = str(tmp_path / f"{band}.exr")
-        bpy.ops.render.render(write_still=True)
-        rows = np.median(blend.read(tmp_path / f"{band}.exr")[..., 0], axis=1)
+        warm = around if band == "ir" else None
+        rows = np.median(_front(faces, warm, (8.0, 8.0), tmp_path)[..., 0], axis=1)
         seen[band] = rows[2:8].mean(), rows[-8:-2].mean()
     low, high = seen["eo"]
     assert low < high / 3
@@ -620,3 +625,35 @@ def test_a_fisheye_frames_what_stands_beside_it() -> None:
     abeam = np.array([[200.0, 0.0, 0.0]]), np.array([[210.0, 10.0, 9.0]])
     assert not rigs.boxes_framed(view, *abeam).any()
     assert rigs.boxes_framed(fisheye, *abeam).all()
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_moss_grows_on_tiles_and_thickest_by_the_gutter(tmp_path: Path) -> None:
+    """A worn tiled roof, and one of sheets beside it."""
+    faces = Faces(worn=1.0)
+    for x, part in ((0, Part.ROOF), (40, Part.DECK)):
+        slope = [(x, 0, 0), (x + 40, 0, 0), (x + 40, 6, 6), (x, 6, 6)]
+        faces.add(slope, part, PALE)
+    _, green, blue = np.moveaxis(_front(faces, None, (80.0, 6.0), tmp_path, 4), -1, 0)
+    # Judgement: moss is this much greener than soot on a grey roof.
+    tiled, sheet = np.split(green / blue > 1.25, 2, axis=1)
+    assert tiled[:24].mean() > max(0.02, 2 * tiled[24:].mean())
+    assert not sheet.any()
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_paint_peels_most_at_a_wall_s_foot_and_bricks_never(tmp_path: Path) -> None:
+    """Two worn walls two storeys high, one of bricks and one painted pale."""
+    faces = Faces(worn=1.0)
+    for x, red in ((0, 0.3), (40, 0.1)):
+        corners = [(x, 0, 0), (x + 40, 0, 0), (x + 40, 0, 6), (x, 0, 6)]
+        bays = [(0.0, 0.0), (14.0, 0.0), (14.0, 2.0), (0.0, 2.0)]
+        faces.add(corners, Part.WALL, (red, 0.08, 0.07), bays)
+    blue = _front(faces, None, (80.0, 6.0), tmp_path, 4)[..., 2]
+    # Judgement: between what algae leaves and what shows under paint. The sky shows
+    # past the walls' edges.
+    brick, paint = np.split(blue[2:-2, 2:-2] > 0.11, 2, axis=1)
+    assert brick.mean() < 0.005
+    assert paint[:12].mean() > max(0.02, 2 * paint[20:36].mean())

@@ -4047,6 +4047,33 @@
             }
           ]
         },
+        "sediment_g_m3": {
+          "title": "Sediment G M3",
+          "description": "Silt and other matter adrift in the water, g/m^3 or mg/l. Turns it paler and grey-green, as in harbours and estuaries; 0 in the open sea.",
+          "default": 0.0,
+          "anyOf": [
+            {
+              "maximum": 15.7,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Uniform"
+            },
+            {
+              "$ref": "#/$defs/LogUniform"
+            },
+            {
+              "$ref": "#/$defs/Triangular"
+            },
+            {
+              "$ref": "#/$defs/Integer"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            }
+          ]
+        },
         "slick_cover": {
           "title": "Slick Cover",
           "description": "Fraction of the sea under slicks, gathered in windrows. None in calm air, where slick and clean water are one.",

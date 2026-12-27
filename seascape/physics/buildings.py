@@ -58,8 +58,9 @@ class Footprint(NamedTuple):
 
 
 class Part(IntEnum):
-    """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, and a
-    `RAIL` is open between its bars.
+    """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, a
+    `RAIL` is open between its bars, and only a `ROOF` has tiles: a `DECK` is roofing
+    in sheets, or paving.
     """
 
     WALL = 0
@@ -90,7 +91,7 @@ class Faces:
 
     `bays` holds each corner's place on its wall, in windows along and storeys up from
     the floor, or on a `QUAY` metres over high water, and how many metres under the
-    wall's top it is. `wear` holds how shabby each face is, from 0 to 1: `worn` as it
+    face's top it is. `wear` holds how shabby each face is, from 0 to 1: `worn` as it
     was added.
     """
 
@@ -984,7 +985,7 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     faces.band(
         (tower, belfry_m),
         (tip, belfry_m + manner.spire_rise * side),
-        Part.ROOF,
+        Part.DECK,
         manner.spire,
     )
 

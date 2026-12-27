@@ -5,6 +5,8 @@ from typing import Literal
 
 import numpy as np
 
+from seascape.physics.lwir import planck
+
 # https://en.wikipedia.org/wiki/Illuminant_D65: the white of a linear sRGB render.
 D65_K = 6504.0
 
@@ -45,6 +47,47 @@ def planck_xy(t_k: float) -> tuple[float, float]:
     else:
         y = 3.0817580 * x**3 - 5.87338670 * x**2 + 3.75112997 * x - 0.37001483
     return x, y
+
+
+# The Bradford transform: Lam, "Metamerism and colour constancy", University of
+# Bradford, 1985.
+_XYZ_TO_CONES = np.array([
+    [0.8951, 0.2664, -0.1614],
+    [-0.7502, 1.7135, 0.0367],
+    [0.0389, -0.0685, 1.0296],
+])  # fmt: skip
+
+
+def _matching(lam_nm: np.ndarray) -> np.ndarray:
+    """The CIE 1931 2 degree colour-matching functions, (3, N): Wyman, Sloan & Shirley,
+    "Simple Analytic Approximations to the CIE XYZ Color Matching Functions", JCGT 2(2)
+    1, 2013, listing 1.
+    """
+
+    def lobe(peak: float, at_nm: float, below: float, above: float) -> np.ndarray:
+        away = (lam_nm - at_nm) * np.where(lam_nm < at_nm, below, above)
+        return peak * np.exp(-0.5 * away**2)
+
+    x = lobe(1.056, 599.8, 0.0264, 0.0323) + lobe(0.362, 442.0, 0.0624, 0.0374)
+    x += lobe(-0.065, 501.1, 0.0490, 0.0382)
+    y = lobe(0.821, 568.8, 0.0213, 0.0247) + lobe(0.286, 530.9, 0.0613, 0.0322)
+    z = lobe(1.217, 437.0, 0.0845, 0.0278) + lobe(0.681, 459.0, 0.0385, 0.0725)
+    return np.stack([x, y, z])
+
+
+def reflected_rgb(lam_nm: np.ndarray, reflectance: np.ndarray) -> np.ndarray:
+    """A reflectance spectrum's linear sRGB under a Planckian light at `D65_K` adapted
+    to the sRGB white, so a flat one is grey. Negative outside sRGB.
+
+    Args:
+        lam_nm: (N,), evenly spaced over the visible.
+        reflectance: (N,).
+    """
+    seen = _matching(lam_nm) * planck(lam_nm * 1e-9, D65_K)
+    cones = _XYZ_TO_CONES @ (seen / seen[1].sum())
+    white = _XYZ_TO_CONES @ np.linalg.solve(XYZ_TO_SRGB, np.ones(3))
+    adapted = (cones @ reflectance) * white / cones.sum(axis=1)
+    return XYZ_TO_SRGB @ np.linalg.solve(_XYZ_TO_CONES, adapted)
 
 
 def _srgb(t_k: float) -> np.ndarray:
