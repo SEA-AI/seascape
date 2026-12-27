@@ -810,6 +810,10 @@ def show(name: str) -> None:
             "map credit": coasts.MAP_CREDIT,
             "terrain": coast.terrain.url,
             "terrain credit": coasts.TERRAIN_CREDIT,
+            **{
+                which: f"{mark.description} {mark.attribution}, {mark.licence}"
+                for which, mark in coast.landmarks.items()
+            },
             "cached": _cached(coast.cached(name)),
         }
     else:

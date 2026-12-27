@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from seascape import zones
 from seascape.assets import Zones, manifest
 from seascape.blender import faces
-from seascape.blender.meshes import _load, measured
+from seascape.blender.meshes import load_mesh, measured
 from seascape.physics.thermal import ZONE_NAMES
 
 pytestmark = pytest.mark.usefixtures("empty_blend")
@@ -165,7 +165,7 @@ def test_a_cached_import_keeps_the_names_of_its_file(tmp_path) -> None:
 
     def names() -> set[str]:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        objects = _load(path)
+        objects = load_mesh(path)
         return {o.name for o in objects} | {
             m.name for o in objects for m in o.data.materials
         }
@@ -174,7 +174,7 @@ def test_a_cached_import_keeps_the_names_of_its_file(tmp_path) -> None:
     for cache in tmp_path.glob("*.blend"):
         cache.unlink()
     bpy.ops.object.text_add()
-    _load(path)
+    load_mesh(path)
 
     assert any(tmp_path.glob("*.blend"))
     assert names() == own

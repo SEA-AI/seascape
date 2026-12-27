@@ -6,10 +6,13 @@ from functools import partial
 
 import bpy
 import numpy as np
+from mathutils import Matrix
 
+from seascape.angles import yaw
 from seascape.assets import coasts as library
+from seascape.blender.blend import mesh_objects
 from seascape.blender.buildings import add_buildings
-from seascape.blender.heat import Heat, emission, reflecting, sheltered
+from seascape.blender.heat import Heat, emission, reflecting, sheltered, zone_skin
 from seascape.blender.land import (
     BEACH,
     FOREST,
@@ -28,11 +31,12 @@ from seascape.blender.land import (
     treetops,
     wood,
 )
+from seascape.blender.meshes import box_corners, load_mesh, prefix_names
 from seascape.blender.rigs import View
 from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
-from seascape.physics import coasts, terrain, thermal, trees
+from seascape.physics import coasts, earth, terrain, thermal, trees
 
 
 def add_coast(
@@ -140,7 +144,47 @@ def add_coast(
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
         max(corner[2] for corner in built.bound_box),
         float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
+        *(
+            _landmark(coast.chart, which, land, spot, radius_m, heat)
+            for which in described.landmarks
+        ),
     ]
+
+
+def _landmark(
+    chart: str,
+    which: str,
+    land: coasts.Ground,
+    spot: coasts.Spot,
+    radius_m: float,
+    heat: Heat | None,
+) -> float:
+    """Stand the landmark `which` on its ground; return how high it reaches."""
+    mark = library.library()[chart].landmarks[which]
+    objects = load_mesh(library.landmark(chart, which))
+    parts = [obj for obj in objects if obj.parent is None]
+    p_chart = np.array([[mark.east_m, mark.north_m]])
+    ((east_m, north_m),) = spot.world(p_chart)
+    sea_m = float(earth.sea_z_m(east_m, north_m, radius_m))
+    foot_m = max(float(land.at(p_chart)[0]), coasts.DECK_M)
+    R_world_chart = np.eye(3)
+    R_world_chart[:2, :2] = spot.R_world_chart
+    # A glTF's front, +Z, comes in as -Y: test_a_landmark_faces_as_mapped.
+    T_world_landmark = (
+        Matrix.Translation((east_m, north_m, sea_m + foot_m))
+        @ Matrix(R_world_chart).to_4x4()
+        @ Matrix.Rotation(yaw(mark.facing_deg - 180.0), 4, "Z")
+    )
+    for part in parts:
+        part.matrix_world = T_world_landmark @ part.matrix_world
+    if heat is None:
+        prefix_names(which, parts)
+    else:
+        for mesh in mesh_objects(parts):
+            for slot in mesh.material_slots:
+                slot.material = zone_skin(mark.zones[slot.name], heat, wet=False)
+    bpy.context.view_layer.update()
+    return max(corner.z for corner in box_corners(objects)) - sea_m
 
 
 def _skin(obj: bpy.types.Object, covered: np.ndarray, skin: bpy.types.Material) -> None:

@@ -103,7 +103,8 @@ def test_the_listing_names_every_mesh_sky_and_coast(run: Run) -> None:
 
 
 @pytest.mark.parametrize(
-    "source", ["OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover"]
+    "source",
+    ["OpenStreetMap", "Copernicus WorldDEM-30", "ESA WorldCover", "Spinnaker Tower"],
 )
 def test_show_credits_a_coast_s_sources(run: Run, source: str) -> None:
     assert source in run("assets", "show", "portsmouth").stdout

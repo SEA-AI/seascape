@@ -14,6 +14,24 @@ sha256 = "1262428929744bc660c1d0ee83767dc4067a8747774bd19955f8d7f8491cb12a"
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/terrain.npz"
 sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 
+[portsmouth.landmarks.spinnaker_tower]
+description = "The Spinnaker Tower, 170 m tall: two shafts, two bows like a sail."
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/6747b9225b0832d05e9a7b68be12f299d8c6991d/portsmouth/spinnaker_tower.glb"
+sha256 = "fcbcde8bc5cbfc47adbc963f75da6615f0a1f209c64a64749a97d6a816910798"
+# The middle of its spire and between its two bows, measured on OpenStreetMap's plan of
+# it: https://www.openstreetmap.org/relation/11106560.
+east_m = -32.0
+north_m = 286.0
+facing_deg = 199.5
+licence = "proprietary"
+attribution = "SEA.AI, from published sizes and photographs"
+
+[portsmouth.landmarks.spinnaker_tower.zones]
+painted_steel = "paint_superstructure"
+painted_concrete = "paint_superstructure"
+glass = "glass"
+lift_shaft = "paint_superstructure"
+
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
