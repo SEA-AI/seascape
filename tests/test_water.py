@@ -28,12 +28,19 @@ def test_chlorophyll_turns_the_water_from_blue_to_green() -> None:
 
 def test_silt_turns_the_water_paler_and_greener_than_blue() -> None:
     clear, silty, thick = (
-        np.array(water.body_color(0.2, s, SEAWATER_IOR)) for s in (0.0, 10.0, 50.0)
+        np.array(water.body_color(0.2, s, SEAWATER_IOR)) for s in (0.0, 3.0, 15.0)
     )
     assert np.all(silty > clear)
     assert np.all(thick > silty)
     assert clear[1] < clear[2]
     assert thick[1] > thick[2]
+
+
+def test_thick_silt_hides_the_water_s_own_colour() -> None:
+    at_550_nm = np.flatnonzero(water.LAM_NM == 550.0)[0]
+    thick = water.reflectance(0.2, 1e6)[at_550_nm]
+    # f bb / a, with 0.00619 and 0.0275 m^2/g from Wozniak et al. 2011, tables 2 and 4.
+    assert thick == pytest.approx(0.33 * 0.00619 / 0.0275, rel=1e-3)
 
 
 def test_a_flat_spectrum_is_grey() -> None:

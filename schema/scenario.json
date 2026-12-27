@@ -4051,7 +4051,7 @@
           "default": 0.0,
           "anyOf": [
             {
-              "maximum": 50.0,
+              "maximum": 15.7,
               "minimum": 0.0,
               "type": "number"
             },
