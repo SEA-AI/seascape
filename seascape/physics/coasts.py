@@ -442,6 +442,13 @@ def spaced(line_m: np.ndarray, apart_m: float) -> np.ndarray:
     return np.column_stack([np.interp(at_m, along_m, axis) for axis in line_m.T])
 
 
+def plot(
+    p_chart: tuple[float, float], facing_rad: float, base_m: np.ndarray
+) -> np.ndarray:
+    """(4, 2): the smallest rectangle under a body that `stood` stands there."""
+    return boxed(np.array(p_chart) + base_m @ _facing(facing_rad).T).plan()
+
+
 def stood(
     p_chart: tuple[float, float],
     facing_rad: float,

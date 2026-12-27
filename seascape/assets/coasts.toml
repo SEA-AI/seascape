@@ -139,6 +139,36 @@ yards = [
     { up_m = 40.0, long_m = 10.0 },
 ]
 
+# Where https://www.openstreetmap.org/node/4745008399 and
+# https://www.openstreetmap.org/node/4745008400 map travelling cranes, square to the
+# mapped quay. The port works mobile harbour cranes
+# (https://worldcargonews.com/?p=13941).
+[portsmouth.landmarks.quay_crane_south]
+kind = "crane"
+crane = "mobile"
+description = "A mobile harbour crane on the commercial port's quay."
+east_m = 1219.0
+north_m = 1932.0
+facing_deg = 277.0
+
+[portsmouth.landmarks.quay_crane_north]
+kind = "crane"
+crane = "mobile"
+description = "A mobile harbour crane on the commercial port's quay."
+east_m = 1225.0
+north_m = 1963.0
+facing_deg = 277.0
+
+# Along https://www.openstreetmap.org/way/1092097638, a line mapped on the quay's edge.
+# Judgement: 4 m in from it, so all its wheels stand on the quay.
+[portsmouth.landmarks.boat_hoist]
+kind = "crane"
+crane = "hoist"
+description = "A boat hoist in the naval base."
+east_m = 878.0
+north_m = 1459.0
+facing_deg = 0.0
+
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
@@ -308,6 +338,15 @@ sha256 = "b387324ce1f0f9990fcfda1d187031791a5b3b55147d2d36f01b4a4d18d3956b"
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/38572d351dd6222676c7ca107102476cac59ea45/port_la_foret/terrain.npz"
 sha256 = "b9c6035efe062a3f8345802be824812d7d82d46cd25621d603b0b32afed289af"
 
+# https://www.openstreetmap.org/node/2393484774. Judgement: square to the mapped quay.
+[port_la_foret.landmarks.boat_hoist]
+kind = "crane"
+crane = "hoist"
+description = "The boat hoist at the marina's yard."
+east_m = -271.0
+north_m = 769.0
+facing_deg = 262.0
+
 [cascais]
 description = "Cascais, Portugal: a pale town under clay tile, with a marina and Estoril's beaches."
 style = "portuguese"
@@ -383,6 +422,15 @@ lantern_m = 2.4
 glass_m = 26.4
 height_m = 28.0
 roof = "red"
+
+# https://www.openstreetmap.org/node/1802507856. Judgement: square to the mapped quay.
+[cascais.landmarks.boat_hoist]
+kind = "crane"
+crane = "hoist"
+description = "The boat hoist at the marina's yard."
+east_m = -242.0
+north_m = -104.0
+facing_deg = 135.0
 
 # The two rows on the avenue by the bay, their lines and kinds from
 # https://www.openstreetmap.org/way/392471760 and

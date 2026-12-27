@@ -7,7 +7,7 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
-from seascape.physics.buildings import WHITE, Faces, Part, Rgb
+from seascape.physics.buildings import SPAR_SIDES, WHITE, Faces, Part, Rgb
 from seascape.physics.ships import (
     BLACK,
     BUFF,
@@ -18,7 +18,6 @@ from seascape.physics.ships import (
     RED,
     ROPE_SIDES,
     RUST,
-    SPAR_SIDES,
     TARRED,
     UNDER_M,
     UNDER_TRUCK_M,
