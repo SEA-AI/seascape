@@ -1,9 +1,10 @@
 """Real coasts, from open map data."""
 
+import math
 import tomllib
 from functools import cache
 from importlib import resources
-from itertools import pairwise
+from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -12,8 +13,10 @@ from pydantic import Field, field_validator
 
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
+from seascape.physics import keeps
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
+from seascape.physics.keeps import Keep
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
 from seascape.physics.ships import (
@@ -180,8 +183,62 @@ class MooredShip(_Standing):
         return ship
 
 
+class StoneKeep(_Standing):
+    """A medieval hall or tower grown from a few sizes, its front a long side."""
+
+    kind: Literal["keep"]
+    keep: Keep
+
+    @field_validator("keep")
+    @classmethod
+    def _buildable(cls, keep: Keep) -> Keep:
+        room_m = 2 * (keeps.WALL_M + keeps.BLOCK_M)
+        if min(keep.long_m, keep.deep_m) <= room_m or keep.wall_m <= keeps.PARAPET_M:
+            raise ValueError(f"walls must enclose a room, got {keep}")
+        if keep.ridge_m <= keep.wall_m:
+            raise ValueError(f"a roof must top its walls, got {keep}")
+        walk_m = keep.wall_m - keeps.PARAPET_M
+        ledge_m, _ = keeps.LEDGE_M
+        if not all(0.0 < up_m < walk_m - ledge_m for up_m in keep.ledges_m):
+            raise ValueError(f"a ledge must run round the walls, got {keep.ledges_m}")
+        turret = keep.turret
+        if turret and not (
+            abs(turret.right_m) + turret.wide_m / 2 < keep.long_m / 2 - keeps.WALL_M
+            and 0.0 < turret.wide_m < keep.deep_m - 2 * keeps.WALL_M
+            and keep.wall_m < turret.wall_m < turret.tip_m
+        ):
+            raise ValueError(f"a turret must rise from the walk, got {turret}")
+        return keep
+
+    @field_validator("keep")
+    @classmethod
+    def _windows_fit(cls, keep: Keep) -> Keep:
+        for row in keep.rows:
+            top_m = row.sill_m + row.tall_m
+            if min(row.wide_m, row.tall_m) <= 0.0 or not 0.0 < row.sill_m < top_m:
+                raise ValueError(f"a window needs a size and a sill, got {row}")
+            for count, long_m in ((row.front, keep.long_m), (row.side, keep.deep_m)):
+                if count and long_m / count <= row.wide_m + 2 * keeps.FRAME_M:
+                    raise ValueError(f"windows must fit side by side, got {row}")
+            if row.tall_m < keeps.RISES[keep.stepped] * row.wide_m / 2:
+                raise ValueError(f"a window must be taller than its arch, got {row}")
+            under_m = keep.wall_m - keeps.PARAPET_M if row.front else math.inf
+            if row.side:
+                last_m = keep.deep_m * (0.5 - 0.5 / row.side)
+                outer_m = last_m + row.wide_m / 2 + keeps.FRAME_M
+                under_m = min(under_m, keeps.side_top_m(keep, outer_m))
+            if top_m + keeps.FRAME_M > under_m:
+                raise ValueError(f"windows must end under the wall's top, got {row}")
+        for one, other in combinations(keep.rows, 2):
+            low, high = sorted((one, other))
+            shared = (low.front and high.front) or (low.side and high.side)
+            if shared and low.sill_m + low.tall_m + 2 * keeps.FRAME_M > high.sill_m:
+                raise ValueError(f"rows on a wall must not overlap, got {low, high}")
+        return keep
+
+
 type Landmark = Annotated[
-    Modelled | Lighthouse | MooredShip, Field(discriminator="kind")
+    Modelled | Lighthouse | MooredShip | StoneKeep, Field(discriminator="kind")
 ]
 
 
