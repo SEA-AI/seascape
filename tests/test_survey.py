@@ -75,6 +75,13 @@ def test_only_water_wide_enough_for_a_boat_is_drawn(wide_m: float, dry: bool) ->
     assert _at(_drawn(water)["land"], -950.0, 550.0) == dry
 
 
+def test_water_cut_off_by_the_square_s_edge_stays() -> None:
+    corner = _way((-2700.0, 3200.0), (-3200.0, 2700.0), natural="coastline")
+    land = survey.drawn([corner], LAT_DEG, LON_DEG)["land"]
+    assert not _at(land, -2990.0, 2990.0)
+    assert _at(land, 0.0, 0.0)
+
+
 def test_a_square_without_a_shore_is_refused() -> None:
     with pytest.raises(ValueError, match="no coastline"):
         survey.drawn([_way(*_box(0.0, 0.0, 20.0), building="yes")], LAT_DEG, LON_DEG)
@@ -118,13 +125,14 @@ def test_a_height_in_metres_wins_over_the_storeys(height: str, says_m: float) ->
 
 def test_a_pier_s_height_is_not_its_deck_s() -> None:
     pier = _way((-5.0, 0.0), (60.0, 0.0), man_made="pier", height="9")
-    assert np.isnan(_drawn(pier)["height_m"]).all()
+    np.testing.assert_array_equal(_drawn(pier)["height_m"], [np.nan])
 
 
 @pytest.mark.parametrize(
     ("item", "kind"),
     [
         (_way(*_box(-50.0, 0.0, 30.0), building="house"), "house"),
+        (_way(*_box(-50.0, 0.0, 5.0), building="cabin"), "house"),
         (_way(*_box(-50.0, 0.0, 8.0), building="yes"), "house"),
         (_way(*_box(-50.0, 0.0, 30.0), building="warehouse"), "shed"),
         (_way(*_box(-50.0, 0.0, 30.0), building="yes"), "block"),

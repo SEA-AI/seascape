@@ -267,6 +267,9 @@ def _land(plan: _Plan) -> np.ndarray:
         1 - land.astype(np.uint8), connectivity=4
     )
     small = stats[:, cv2.CC_STAT_AREA] * CELL_M**2 < POND_M2
+    # Water at the square's edge may be the sea's:
+    # test_water_cut_off_by_the_square_s_edge_stays.
+    small[np.concatenate([label[[0, -1]].ravel(), label[:, [0, -1]].ravel()])] = False
     return (land == 1) | small[label.astype(np.intp)]
 
 
@@ -284,9 +287,11 @@ def _height_m(tags: dict[str, str]) -> float:
 def _kind(use: str, area_m2: float) -> Kind:
     if use in CHURCHES:
         return "church"
+    if use in HOUSES:
+        return "house"
     if use in SHEDS or area_m2 < SHED_M2:
         return "shed"
-    return "house" if use in HOUSES or area_m2 < HOUSE_M2 else "block"
+    return "house" if area_m2 < HOUSE_M2 else "block"
 
 
 def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, str]]]:
