@@ -253,7 +253,7 @@ def _cached(path: Path) -> Path:
     )
 
 
-def _load(path: Path) -> set[bpy.types.Object]:
+def load_mesh(path: Path) -> set[bpy.types.Object]:
     """Import a mesh file; returns what it added. Caches the parse, unwrapped for wear,
     as a .blend beside the file and appends from it on later calls.
 
@@ -332,7 +332,7 @@ def import_asset(name: str, band: Band, worn: bool = False) -> list[bpy.types.Ob
     An asset arrives in its author's units, off-origin, in many parts.
     """
     path = fetch(name)
-    imported = _load(path)
+    imported = load_mesh(path)
     asset = manifest()[name]
     parts = [o for o in imported if o.parent is None]
 
@@ -488,7 +488,7 @@ def _images(tree: bpy.types.NodeTree) -> set[bpy.types.Image]:
 
 def measure(path: Path) -> tuple[int, tuple[int, ...]]:
     """A mesh file's triangles and the longest side of each image, as imported."""
-    return measured(str(path), [obj for obj in _load(path) if obj.type == "MESH"])
+    return measured(str(path), [obj for obj in load_mesh(path) if obj.type == "MESH"])
 
 
 def measured(name: str, meshes: list[bpy.types.Object]) -> tuple[int, tuple[int, ...]]:

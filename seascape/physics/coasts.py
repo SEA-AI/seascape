@@ -281,6 +281,34 @@ def founded(
     return Footprint(outline, sea_m + floor_m, sea_m + foot_m, height_m, structure.kind)
 
 
+def stood(
+    p_chart: tuple[float, float],
+    facing_rad: float,
+    base_m: np.ndarray,
+    land: Ground,
+    spot: Spot,
+    radius_m: float,
+) -> np.ndarray:
+    """(4, 4) pose in world of a body on the lowest ground under it, or on the sea.
+
+    Args:
+        p_chart: Where its origin goes.
+        facing_rad: Where its +Y goes, clockwise from the chart's north.
+        base_m: (N, 2) in its own frame, the points it stands on.
+        land: The ground.
+        spot: The chart's pose.
+        radius_m: Earth's effective radius.
+    """
+    R_chart_body = _facing(facing_rad)
+    under_m = land.at(np.array(p_chart) + base_m @ R_chart_body.T)
+    east_m, north_m = spot.world(np.array(p_chart))
+    up_m = earth.sea_z_m(east_m, north_m, radius_m) + max(under_m.min(), 0.0)
+    T_world_body = np.eye(4)
+    T_world_body[:2, :2] = spot.R_world_chart @ R_chart_body
+    T_world_body[:3, 3] = east_m, north_m, up_m
+    return T_world_body
+
+
 def _built_up(chart: Chart, cells: np.ndarray) -> np.ndarray:
     """How much is built about each of the land's `cells` (N, 2), as the square root of
     its volume, so one large block does not take every view.

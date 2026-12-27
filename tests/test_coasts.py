@@ -2,19 +2,23 @@
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import bpy
 import numpy as np
 import pytest
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
+from seascape import angles
 from seascape.assets import coasts as library
+from seascape.assets import digest
 from seascape.blender import coast, land, scene, vessels
 from seascape.blender.buildings import BAYS, add_buildings
 from seascape.blender.heat import Heat, surroundings
+from seascape.blender.meshes import box_corners, load_mesh
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, quays, thermal, trees
@@ -243,6 +247,20 @@ def test_walls_stand_as_mapped_or_as_their_kind(
     assert low_m <= height_m <= high_m
 
 
+def _mapped(
+    monkeypatch: pytest.MonkeyPatch,
+    chart: Chart,
+    landmarks: Mapping[str, library.Landmark] = MappingProxyType({}),
+) -> None:
+    """Give every coast this chart and these landmarks, in place of its downloads."""
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    described = {
+        name: found.model_copy(update={"landmarks": dict(landmarks)})
+        for name, found in library.library().items()
+    }
+    monkeypatch.setattr("seascape.assets.coasts.library", lambda: described)
+
+
 @pytest.fixture
 def charted(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every coast's chart, in place of its download."""
@@ -253,7 +271,7 @@ def charted(monkeypatch: pytest.MonkeyPatch) -> None:
             Structure(_square(400.0, 300.0, 25.0, 25.0), "block", 90.0),
         ]
     )
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
 
 
 SHORE = Coast(chart="sandhamn", range_m=300.0)
@@ -292,7 +310,7 @@ def test_a_culled_coast_is_simpler_out_of_view(
 ) -> None:
     """Low ground, which the hills show over."""
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)], up_m=3.0)
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     faces, hill_trees = [], []
     for cull in (False, True):
         scene.build(_ashore(), "eo", cull=cull)
@@ -463,7 +481,7 @@ def test_no_water_parts_the_square_from_the_land_around_it(
 ) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
     chart.far.ground_m[chart.far.ground_m > 0.0] = 0.0
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     scenario = _ashore()
     coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
     draws = substream(scenario.seed, "coast/spot")
@@ -482,7 +500,7 @@ def test_no_water_parts_the_square_from_the_land_around_it(
 def test_low_land_far_off_stays_dry(monkeypatch: pytest.MonkeyPatch) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
     chart.far.ground_m[chart.far.ground_m > 0.0] = -2.0
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
     hills = np.array([v.co for v in bpy.data.objects["coast_hills"].data.vertices])
     up_m = hills[:, 2] - earth.sea_z_m(*hills[:, :2].T, RADIUS_M)
@@ -498,7 +516,7 @@ def test_trees_stand_on_the_hills_thick_in_woods_and_sparse_in_fields(
     chart.far.cover[east] = np.where(
         chart.far.cover[east] == coasts.TREES, coasts.GRASS, coasts.WATER
     )
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     scenario = _ashore()
     coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
     spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
@@ -518,7 +536,7 @@ def test_a_coast_grows_its_own_woods(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     there = SHORE.model_copy(update={"chart": name})
     summits_m = coast.add_coast(_ashore(), there, RADIUS_M, None, hulls=[], views=None)
     woods = trees.WOODS[library.library()[name].woods]
@@ -545,7 +563,7 @@ def test_the_hills_wear_their_cover(monkeypatch: pytest.MonkeyPatch) -> None:
     dry = chart.far.cover != coasts.WATER
     bands = np.repeat(list(worn), len(dry) // 4)[:, None]
     chart.far.cover[:] = np.where(dry, bands, coasts.WATER)
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     scenario = _ashore()
     coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
     spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
@@ -576,7 +594,7 @@ def test_a_coast_wears_its_own_shore(band: str) -> None:
 @pytest.mark.usefixtures("empty_blend")
 def test_nothing_grows_on_a_shingle_beach(monkeypatch: pytest.MonkeyPatch) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
-    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    _mapped(monkeypatch, chart)
     scenario = _ashore()
     spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
     assert spot is not None
@@ -679,3 +697,130 @@ def test_islands_do_not_lie_on_a_real_coast() -> None:
 def test_an_unknown_coast_is_refused() -> None:
     with pytest.raises(ValueError, match="no coast 'atlantis'"):
         Coast(chart="atlantis", range_m=300.0)
+
+
+@pytest.fixture
+def obelisk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> library.Landmark:
+    """A 40 m shaft with a glass door in its front, inland on every coast."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    shapes = {
+        "shaft": ("stone", (0.0, 0.0, 20.0), (4.0, 4.0, 40.0)),
+        "door": ("glass", (0.0, -2.0, 1.0), (1.0, 0.2, 2.0)),
+    }
+    for name, (skin, at_m, size_m) in shapes.items():
+        bpy.ops.mesh.primitive_cube_add(location=at_m)
+        cube = bpy.context.object
+        cube.scale = Vector(size_m) / 2
+        cube.name = name
+        cube.data.materials.append(bpy.data.materials.new(skin))
+    path = tmp_path / "obelisk.glb"
+    bpy.ops.export_scene.gltf(filepath=str(path))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    monkeypatch.setattr("seascape.assets.CACHE", tmp_path / "cache")
+    mark = library.Landmark(
+        url=path.as_uri(),
+        sha256=digest(path),
+        description="An obelisk.",
+        east_m=-200.0,
+        north_m=300.0,
+        facing_deg=70.0,
+        licence="CC0-1.0",
+        attribution="nobody",
+        zones={"stone": "paint_superstructure", "glass": "glass"},
+    )
+    _mapped(monkeypatch, _chart(), {"obelisk": mark})
+    return mark
+
+
+def test_a_landmark_faces_as_mapped(obelisk: library.Landmark) -> None:
+    scenario, bearing_deg = _ashore(), 90.0
+    there = SHORE.model_copy(update={"bearing_deg": bearing_deg})
+    coast.add_coast(scenario, there, RADIUS_M, None, hulls=[], views=None)
+    draws = substream(scenario.seed, "coast/spot")
+    spot = coasts.spot(_chart(), 300.0, math.radians(bearing_deg), [], draws)
+    assert spot is not None
+    shaft, door = (
+        np.mean(box_corners([bpy.data.objects[f"obelisk/{part}"]]), axis=0)
+        for part in ("shaft", "door")
+    )
+    middle = _chart_point(spot, shaft[:2])
+    assert middle == pytest.approx([obelisk.east_m, obelisk.north_m], abs=0.01)
+    front = _chart_point(spot, door[:2]) - middle
+    assert angles.bearing_deg(*front) == pytest.approx(obelisk.facing_deg, abs=0.1)
+
+
+@pytest.mark.usefixtures("obelisk")
+def test_a_coast_tells_how_high_its_landmark_stands() -> None:
+    summits_m = coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    corners = box_corners([bpy.data.objects["obelisk/shaft"]])
+    assert max(corner.z for corner in corners) == pytest.approx(summits_m[-1], abs=0.01)
+    assert summits_m[-1] > 40.0
+
+
+def _slope(low_m: float, high_m: float) -> coasts.Ground:
+    """Ground rising to the chart's east, `low_m` to `high_m` over 100 m."""
+    ground = coasts.ground(_chart(), substream(0, "ground"))
+    up_m = np.interp(ground.x_m, (-50.0, 50.0), (low_m, high_m))
+    return ground._replace(up_m=np.tile(up_m[:, None], len(up_m)).astype(np.float32))
+
+
+@pytest.mark.parametrize(
+    ("low_m", "foot_m"), [(10.0, 14.0), (-10.0, 0.0)], ids=["land", "sea"]
+)
+def test_a_landmark_stands_on_the_lowest_ground_under_it(
+    low_m: float, foot_m: float
+) -> None:
+    base_m = np.array([[0.0, -10.0], [0.0, 10.0]])
+    spot = coasts.Spot((0.0, 0.0), np.eye(2))
+    land = _slope(low_m, low_m + 10.0)
+    east = coasts.stood((0.0, 0.0), math.pi / 2, base_m, land, spot, RADIUS_M)
+    assert east[2, 3] == pytest.approx(foot_m, abs=0.01)
+
+
+def _skins(*landmarks: str) -> dict[str, str]:
+    """What each part of `landmarks` wears."""
+    return {
+        name: bpy.data.objects[name].active_material.name
+        for which in landmarks
+        for name in (f"{which}/shaft", f"{which}/door")
+    }
+
+
+def test_landmarks_radiate_as_their_zones(
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+) -> None:
+    """Two of them, whose materials share names, one with the coast's stones."""
+    zones = {"stone": "paint_hull", "glass": "glass"}
+    west = obelisk.model_copy(update={"zones": zones})
+    _mapped(monkeypatch, _chart(), {"east": obelisk, "west": west})
+    around = surroundings(_ashore())
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
+    shaft, door = "thermal_paint_superstructure_dry", "thermal_glass_dry"
+    assert _skins("east", "west") == {
+        "east/shaft": shaft,
+        "east/door": door,
+        "west/shaft": "thermal_paint_hull_dry",
+        "west/door": door,
+    }
+
+
+def test_a_landmark_with_an_unzoned_material_is_named(
+    monkeypatch: pytest.MonkeyPatch, obelisk: library.Landmark
+) -> None:
+    half = obelisk.model_copy(update={"zones": {"stone": "paint_superstructure"}})
+    _mapped(monkeypatch, _chart(), {"obelisk": half})
+    with pytest.raises(ValueError, match=r"obelisk.*glass"):
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+
+
+@pytest.mark.usefixtures("obelisk")
+def test_a_landmark_with_a_bare_part_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    def bared(path: Path) -> set[bpy.types.Object]:
+        parts = load_mesh(path)
+        lid = bpy.data.objects.new("lid", bpy.data.meshes.new("lid"))
+        bpy.context.scene.collection.objects.link(lid)
+        return parts | {lid}
+
+    monkeypatch.setattr("seascape.blender.coast.load_mesh", bared)
+    with pytest.raises(ValueError, match=r"obelisk.*none"):
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
