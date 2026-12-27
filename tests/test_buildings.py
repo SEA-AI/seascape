@@ -305,6 +305,24 @@ def test_an_english_house_has_canted_bays_along_its_long_sides() -> None:
                 assert FLOOR_M + 5.0 < pane[:, 2].max() < FLOOR_M + 9.0
 
 
+@pytest.mark.parametrize(("height_m", "most"), [(6.0, 2), (9.0, 3), (12.0, 3)])
+def test_a_bay_window_ends_over_whole_storeys(height_m: float, most: int) -> None:
+    tops = set()
+    for seed in SEEDS:
+        faces = Faces()
+        footprint = Footprint(NARROW, FLOOR_M, FOOT_M, height_m, "house")
+        grow(faces, footprint, "british", np.random.default_rng(seed))
+        rows = np.split(np.array(faces.bays), np.cumsum(faces.sizes)[:-1])
+        looks = zip(faces.parts, faces.colours, rows, strict=True)
+        tops |= {
+            row[:, 1].max()
+            for of, rgb, row in looks
+            if (of, rgb) == (Part.WALL, STUCCO)
+        }
+    assert tops
+    assert tops <= set(range(2, most + 1))
+
+
 def test_a_terraced_house_has_its_bays_on_the_street() -> None:
     """Not on the long sides, that its neighbours share."""
     rings = tuple(np.add(NARROW, [0.0, y_m]) for y_m in (-5.5, 5.5))

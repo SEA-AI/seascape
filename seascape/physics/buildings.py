@@ -1004,7 +1004,10 @@ def _bay_window(faces: Faces, design: _Design, plan: np.ndarray, first: float) -
     low_m = design.foot_m
     # Judgement: under the deepest eaves.
     top_m = min(design.floor_m + 3 * design.storey_m, design.top_m - 0.7)
-    low, high = ((z_m - design.floor_m) / design.storey_m for z_m in (low_m, top_m))
+    # Whole storeys, so that the roof cuts through no window:
+    # test_a_bay_window_ends_over_whole_storeys.
+    high = float(min(3, design.levels))
+    low = (low_m - design.floor_m) / (top_m - design.floor_m) * high
     pane = Facade(width=0.78, height=0.62, seed=design.facade.seed)
     for i, (p, q) in enumerate(pairwise(plan)):
         u = first + 2 * i
