@@ -179,10 +179,50 @@ def _bodies(faces: Faces) -> list[np.ndarray]:
     caps = [
         face[:, :2].astype(np.float32)
         for face, part in zip(_corners(faces), faces.parts, strict=True)
-        if part is Part.DECK and quays.FLOOR_M + 0.8 < face[0, 2] < 5.0
+        if part is Part.DECK and quays.FLOOR_M + 0.6 < face[0, 2] < 5.0
     ]
     # By hand: a car's roof is smaller, its body and a container larger.
     return [cap for cap in caps if cv2.contourArea(cap) > 5.0]
+
+
+def test_every_face_of_a_car_is_flat_and_looks_outward() -> None:
+    row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
+    for seed in range(20):
+        faces = Faces(worn=0.7)
+        quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        corners = _corners(faces)
+        middle = np.concatenate(corners).mean(axis=0)
+        for face in corners:
+            normal = np.cross(face[1] - face[0], face[2] - face[0])
+            normal /= np.linalg.norm(normal)
+            assert normal @ (face.mean(axis=0) - middle) > 0.0
+            # Judgement: 1 cm, far under what a camera on the water resolves.
+            assert np.abs((face - face[0]) @ normal).max() < 0.01
+
+
+def test_a_quay_has_four_kinds_of_cars_and_only_the_van_is_blind() -> None:
+    row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
+    kinds = set()
+    for seed in range(60):
+        faces = Faces()
+        quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        tall_m = np.concatenate(_corners(faces))[:, 2].max()
+        kinds.add((round(float(tall_m), 2), faces.colours.count(quays.GLASS)))
+    assert sorted(panes for _, panes in kinds) == [1, 4, 4, 4]
+    assert max(kinds)[1] == 1
+
+
+def test_each_car_is_worn_on_its_own_and_its_quay_stays_as_shabby() -> None:
+    row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
+    worn = set()
+    for seed in range(5):
+        faces = Faces(worn=0.7)
+        quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        assert faces.worn == 0.7
+        (car,) = set(faces.wear)
+        assert 0.0 < car < 0.7
+        worn.add(car)
+    assert len(worn) == 5
 
 
 def test_nothing_stands_through_a_neighbour() -> None:
