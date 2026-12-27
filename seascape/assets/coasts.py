@@ -14,6 +14,7 @@ from pydantic import Field, field_validator
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics import keeps
+from seascape.physics.boats import BoatName
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.cranes import CraneName
@@ -259,8 +260,16 @@ class StoneKeep(_Standing):
         return keep
 
 
+class MooredBoat(_Standing):
+    """A working boat at its berth, its front the bow."""
+
+    kind: Literal["boat"]
+    boat: BoatName
+
+
 type Landmark = Annotated[
-    Modelled | Lighthouse | MooredShip | StoneKeep | Crane, Field(discriminator="kind")
+    Modelled | Lighthouse | MooredShip | StoneKeep | Crane | MooredBoat,
+    Field(discriminator="kind"),
 ]
 
 

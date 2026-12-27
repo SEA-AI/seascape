@@ -39,6 +39,7 @@ from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
 from seascape.physics import (
+    boats,
     coasts,
     cranes,
     earth,
@@ -56,6 +57,8 @@ from seascape.physics.buildings import Faces, Part, Style
 T_LANDMARK_GLTF = Matrix.Rotation(math.pi, 4, "Z")
 # Judgement: a landmark stands on its corners this near its lowest.
 FOOT_M = 0.1
+# Judgement: two containers, the tallest goods on a quay, stand 5.2 m high.
+GOODS_M = 5.2
 
 
 def add_coast(
@@ -83,20 +86,6 @@ def add_coast(
     """
     seed = scenario.seed
     chart = library.load(coast.chart)
-    boats = coasts.moored(chart, substream(seed, "coast/moored"))
-    spot = coasts.spot(
-        chart._replace(structures=[*chart.structures, *boats]),
-        coast.range_m,
-        math.radians(coast.bearing_deg),
-        [(hull.radius_m, hull.p_world_m) for hull in hulls],
-        substream(seed, "coast/spot"),
-    )
-    if spot is None:
-        raise OverlapError(
-            f"no water off {coast.chart} has a shore at {coast.range_m:.0f} m and keeps"
-            " every hull afloat: take a shorter range_m or bring the objects nearer"
-        )
-    tall_m = coast.tree_height_m
     described = library.library()[coast.chart]
     # Before the coast's own materials, which would rename a landmark's:
     # test_landmarks_radiate_as_their_zones.
@@ -111,6 +100,29 @@ def add_coast(
         )
         for which, mark in described.landmarks.items()
     }
+    plots = [
+        coasts.plot(
+            (mark.east_m, mark.north_m),
+            math.radians(mark.facing_deg),
+            landmarks[which].kept_m,
+        )
+        for which, mark in described.landmarks.items()
+    ]
+    kept = [coasts.Structure(plan, "boat", None) for plan in plots]
+    fleet = coasts.moored(chart, substream(seed, "coast/moored"), kept)
+    spot = coasts.spot(
+        chart._replace(structures=[*chart.structures, *fleet, *kept]),
+        coast.range_m,
+        math.radians(coast.bearing_deg),
+        [(hull.radius_m, hull.p_world_m) for hull in hulls],
+        substream(seed, "coast/spot"),
+    )
+    if spot is None:
+        raise OverlapError(
+            f"no water off {coast.chart} has a shore at {coast.range_m:.0f} m and keeps"
+            " every hull afloat: take a shorter range_m or bring the objects nearer"
+        )
+    tall_m = coast.tree_height_m
     shore = described.shore
     look = painted(shore) if heat is None else radiating(tall_m, heat, shore)
     land = coasts.ground(chart, substream(seed, "coast/ground"), shore)
@@ -145,13 +157,9 @@ def add_coast(
     ]
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
     draws = substream(seed, "coast/buildings")
-    stands = [
-        (mark.east_m, mark.north_m, float(np.hypot(*landmarks[which].base_m.T).max()))
-        for which, mark in described.landmarks.items()
-    ]
     town = [
         coasts.founded(structure, land, spot, radius_m, draws)
-        for structure in coasts.cleared(chart, stands)
+        for structure in coasts.cleared(chart, plots)
         if not structure.quay
     ]
     around = heat and sheltered(heat)
@@ -161,14 +169,7 @@ def add_coast(
         described.high_water_m,
         _in_view(walls, spot, views),
         substream(seed, "coast/quays"),
-        [
-            coasts.plot(
-                (mark.east_m, mark.north_m),
-                math.radians(mark.facing_deg),
-                landmarks[which].base_m,
-            )
-            for which, mark in described.landmarks.items()
-        ],
+        plots,
     )
     _pave(faces, walls)
     if faces.corners:
@@ -179,10 +180,15 @@ def add_coast(
         raised("coast_quays", faces, described.style, heat)
     built = add_buildings("coast_town", town, described.style, around, draws, views)
     draws = substream(seed, "coast/boats")
-    fleet = [coasts.founded(boat, land, spot, radius_m, draws) for boat in boats]
-    hull = thermal.ZONES["wood_composite"]
+    berthed = [coasts.founded(boat, land, spot, radius_m, draws) for boat in fleet]
     afloat = add_buildings(
-        "coast_boats", fleet, described.style, heat, draws, views, hull
+        "coast_boats",
+        berthed,
+        described.style,
+        heat,
+        draws,
+        views,
+        thermal.ZONES["wood_composite"],
     )
     far = coasts.hills(chart)
     canopy, soil = thermal.canopy(tall_m), thermal.SOIL
@@ -227,11 +233,12 @@ def add_coast(
 
 class _Built(NamedTuple):
     """A landmark's parts and, as built at the origin, the corners it stands on, (N, 2),
-    and its height.
+    those whose plan nothing else may enter, (M, 2), and its height.
     """
 
     parts: list[bpy.types.Object]
     base_m: np.ndarray
+    kept_m: np.ndarray
     high_m: float
 
 
@@ -260,11 +267,17 @@ def _landmark(
     elif isinstance(mark, library.StoneKeep):
         faces = keeps.grown(mark.keep)
         parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=True)]
+    elif isinstance(mark, library.MooredBoat):
+        faces = boats.grown(mark.boat, rng)
+        fenders = thermal.ZONES["rubber"]
+        parts = [raised(which, faces, style, heat, fenders, rounded=True)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
-    base_m = corners_m[corners_m[:, 2] < corners_m[:, 2].min() + FOOT_M, :2]
-    return _Built(parts, base_m, float(corners_m[:, 2].max()))
+    up_m = corners_m[:, 2] - corners_m[:, 2].min()
+    clear_m = math.inf if isinstance(mark, library.MooredBoat) else GOODS_M
+    plans_m = (corners_m[up_m < high_m, :2] for high_m in (FOOT_M, clear_m))
+    return _Built(parts, *plans_m, float(corners_m[:, 2].max()))
 
 
 def _loaded(
@@ -304,8 +317,9 @@ def _stand(
     """Stand a landmark on its ground; return how high it reaches."""
     facing_rad = math.radians(mark.facing_deg)
     at_m = (mark.east_m, mark.north_m)
+    afloat = isinstance(mark, library.MooredShip | library.MooredBoat)
     T_world_landmark = coasts.stood(
-        at_m, facing_rad, built.base_m, land, spot, radius_m
+        at_m, facing_rad, built.base_m, None if afloat else land, spot, radius_m
     )
     for part in built.parts:
         part.matrix_world = Matrix(T_world_landmark) @ part.matrix_world
