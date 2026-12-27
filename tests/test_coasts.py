@@ -823,6 +823,18 @@ BEAM = library.Lighthouse(
 )
 
 
+def test_a_church_takes_the_towers_mapped_in_it() -> None:
+    church = Structure(_square(0.0, 0.0, 30.0, 15.0), "church", None)
+    twice = church._replace(kind="tower")
+    belfry = Structure(_square(-12.0, 0.0, 5.0, 5.0), "tower", None)
+    beside = Structure(_square(40.0, 0.0, 5.0, 5.0), "tower", None)
+    [own, alone] = coasts.steepled([twice, church, belfry, beside])
+    assert own.kind == "church"
+    np.testing.assert_array_equal(own.towers, [belfry.outline_m])
+    assert alone is not own
+    assert (alone.kind, alone.towers) == ("tower", ())
+
+
 def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
     pier = Structure(_square(0.0, 0.0, 4.0, 4.0), "pier", None)
     house = Structure(_square(0.0, 0.0), "house", None)

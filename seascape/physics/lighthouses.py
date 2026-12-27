@@ -8,13 +8,16 @@ from typing import Literal, NamedTuple
 import numpy as np
 
 from seascape.physics.buildings import (
+    DOME,
     SLAB_M,
     WHITE,
     Facade,
     Faces,
     Part,
     Rgb,
+    capped,
     railing,
+    ring,
 )
 
 type Paint = Literal["white", "red", "blue", "black", "stone"]
@@ -33,10 +36,8 @@ PAINTS: dict[Paint, Rgb] = {
 CORNERSTONE_M = 0.9
 # Judgement: a window's width and height, in stages from this tall up.
 WINDOW_M, WINDOWED_M = (0.6, 1.1), 3.0
-# Judgement: the lantern roof's overhang, and its dome as (share of its width, of its
-# height).
+# Judgement: the lantern roof's overhang.
 OVERHANG_M = 0.15
-DOME = ((1.0, 0.0), (0.88, 0.35), (0.6, 0.65), (0.25, 0.82), (0.08, 0.86), (0.08, 1.0))
 # Judgement: how shabby, 0 to 1: painted every few years, but out in every storm.
 WORN = 0.35
 
@@ -70,13 +71,6 @@ class Tower(NamedTuple):
     height_m: float
     roof: Paint
     cornerstones: bool = False
-
-
-def ring(sides: int, width_m: float) -> np.ndarray:
-    """(sides, 2), anticlockwise about the origin, its first side toward +Y."""
-    turn = math.pi / 2 + math.pi / sides * (2 * np.arange(sides) - 1)
-    out_m = width_m / 2 / math.cos(math.pi / sides)
-    return out_m * np.c_[np.cos(turn), np.sin(turn)]
 
 
 def grown(tower: Tower) -> Faces:
@@ -180,8 +174,4 @@ def _lantern(faces: Faces, tower: Tower, low_m: float) -> None:
         faces.add(corners, Part.WALL, rgb, bays, glazed)
     eaves = ring(sides, tower.lantern_m + 2 * OVERHANG_M)
     faces.add([(*p, tower.glass_m) for p in eaves[::-1]], Part.IRON, rgb)
-    rise_m = tower.height_m - tower.glass_m
-    rings = [(wide * eaves, tower.glass_m + up * rise_m) for wide, up in DOME]
-    for low, high in pairwise(rings):
-        faces.band(low, high, Part.IRON, rgb)
-    faces.add([(*p, tower.height_m) for p in rings[-1][0]], Part.IRON, rgb)
+    capped(faces, eaves, (tower.glass_m, tower.height_m), DOME, Part.IRON, rgb)

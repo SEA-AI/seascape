@@ -140,7 +140,7 @@ def add_coast(
     ]
     town = [
         coasts.founded(structure, land, spot, radius_m, draws)
-        for structure in coasts.cleared(chart, stands)
+        for structure in coasts.steepled(coasts.cleared(chart, stands))
         if not structure.quay
     ]
     around = heat and sheltered(heat)

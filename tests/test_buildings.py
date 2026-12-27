@@ -12,6 +12,7 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    LOUVRE,
     MANNERS,
     SPIRE_M,
     STUCCO,
@@ -61,8 +62,12 @@ def _sorted(rows: np.ndarray) -> np.ndarray:
 
 def _of(faces: Faces, part: Part) -> list[np.ndarray]:
     """The corners of each of `part`'s faces, (N, 3) each."""
-    split = np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1])
-    return [f for f, p in zip(split, faces.parts, strict=True) if p is part]
+    return [f for f, p in zip(_split(faces), faces.parts, strict=True) if p is part]
+
+
+def _split(faces: Faces) -> list[np.ndarray]:
+    """The corners of each face, (N, 3) each."""
+    return np.split(np.array(faces.corners, float), np.cumsum(faces.sizes)[:-1])
 
 
 def _to_corner_m(face: np.ndarray) -> float:
@@ -173,23 +178,66 @@ def test_a_motor_boat_is_lower_than_its_hull_is_long() -> None:
     assert BOAT_TOPS_M[BOAT_TOPS_M < 10.0].max() < 3.0
 
 
-def test_a_church_is_as_tall_as_its_walls_and_width_make_it() -> None:
-    def top_m(outline: np.ndarray, height_m: float) -> float:
-        return max(c[2] for c in _grown(outline, "church", height_m, 0).corners)
-
-    # By hand: the spire of an 18 m wide nave, 3.9 of a tower 8 m wide over its walls.
-    assert top_m(SHED, 9.0) == pytest.approx(FLOOR_M + 9.0 + 3.9 * 8.0)
-    assert top_m(SHED, 20.0) == pytest.approx(FLOOR_M + 20.0 + 3.9 * 8.0)
-    assert top_m(HOUSE / 3.0, 4.0) < FLOOR_M + 10.0
+def _steeple_m(outline: np.ndarray, height_m: float, style: Style, seed: int) -> float:
+    """How high a church stands over its walls."""
+    grown = _grown(outline, "church", height_m, seed, style)
+    return max(c[2] for c in grown.corners) - FLOOR_M - height_m
 
 
+@pytest.mark.parametrize("height_m", [9.0, 20.0])
 @pytest.mark.parametrize(
-    ("style", "over_tower"), [("nordic", 2.4), ("breton", 3.0), ("portuguese", 0.5)]
+    ("style", "over_walls"),
+    [
+        ("british", {2.5, 4.0}),
+        ("nordic", {3.8}),
+        ("norwegian", {4.0, 4.4}),
+        ("breton", {4.5}),
+    ],
 )
-def test_a_spire_rises_as_its_region_builds(style: Style, over_tower: float) -> None:
-    top_m = np.array(_grown(SHED, "church", 9.0, 0, style).corners)[:, 2].max()
-    # By hand: a tower 8 m wide stands 12 m over the walls, the spire on it.
-    assert top_m == pytest.approx(FLOOR_M + 9.0 + 12.0 + over_tower * 8.0)
+def test_a_steeple_rises_as_its_region_builds(
+    style: Style, over_walls: set[float], height_m: float
+) -> None:
+    # By hand: an 18 m wide nave has a tower 8 m wide, whose walls stand 16 m over its.
+    tops_m = {round(_steeple_m(SHED, height_m, style, seed), 6) for seed in SEEDS}
+    assert tops_m == {round(8.0 * over, 6) for over in over_walls}
+
+
+def _bell_openings(faces: Faces) -> np.ndarray:
+    """(N, 3), the tip of each."""
+    colours = zip(_split(faces), faces.colours, strict=True)
+    dark = [face for face, rgb in colours if rgb == LOUVRE]
+    return np.array([face[face[:, 2].argmax()] for face in dark])
+
+
+@pytest.mark.parametrize(("style", "towers"), [("portuguese", 2), ("nordic", 1)])
+def test_bells_sound_from_every_side_of_a_tower(style: Style, towers: int) -> None:
+    tips = _bell_openings(_grown(SHED, "church", 9.0, 0, style))
+    x, y = SHED.min(0) + np.ptp(SHED, axis=0) / 2
+    assert len(tips) == 4 * towers
+    low, high = tips[tips[:, 1] < y], tips[tips[:, 1] > y]
+    assert (len(low) == len(high) == 4) == (towers == 2)
+    assert max(tips[:, 0]) < x or min(tips[:, 0]) > x
+
+
+def test_a_church_s_towers_stand_where_they_are_mapped() -> None:
+    corner = np.array([(33, 1), (38, 1), (38, 6), (33, 6)], float)
+    footprint = Footprint(SHED, FLOOR_M, FOOT_M, 9.0, "church", (corner,))
+    faces = Faces()
+    grow(faces, footprint, "portuguese", np.random.default_rng(0))
+    tips = _bell_openings(faces)
+    assert len(tips) == 4
+    np.testing.assert_allclose(tips[:, :2].mean(0), corner.mean(0))
+
+
+def test_a_chapel_is_low_with_a_turret_on_its_gable() -> None:
+    chapel = np.array([(0, 0), (13, 0), (13, 8), (0, 8)], float)
+    faces = _grown(chapel, "church", 10.0, 0)
+    [ridge_m] = {face[:, 2].max() for face in _of(faces, Part.ROOF)}
+    tips = _bell_openings(faces)
+    assert ridge_m < FLOOR_M + 10.0
+    assert len(tips) == 4
+    assert tips[:, 2].min() > ridge_m
+    assert max(c[2] for c in faces.corners) < FLOOR_M + 14.0
 
 
 @pytest.mark.parametrize("style", MANNERS)

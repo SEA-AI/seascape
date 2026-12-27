@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from seascape.physics import earth, terrain
-from seascape.physics.buildings import Footprint, Kind, area_m2, boxed
+from seascape.physics.buildings import Footprint, Kind, area_m2, boxed, within
 
 # Judgement: a town's quay and streets show at this, as a boulder's width does.
 CELL_M = 8.0
@@ -67,12 +67,13 @@ SPOTS = 4096
 
 class Structure(NamedTuple):
     """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
-    height, None where nobody mapped it.
+    height, None where nobody mapped it. `towers` are the outlines of a church's own.
     """
 
     outline_m: np.ndarray
     kind: Kind
     height_m: float | None
+    towers: tuple[np.ndarray, ...] = ()
 
     @property
     def area_m2(self) -> float:
@@ -357,6 +358,27 @@ def cleared(
     ]
 
 
+def steepled(structures: Sequence[Structure]) -> list[Structure]:
+    """`structures` with each tower that stands in a church made that church's own. A
+    tower as big as its church is the church mapped twice, and goes.
+    """
+    churches = [i for i, s in enumerate(structures) if s.kind == "church"]
+    own: dict[int, list[np.ndarray]] = {i: [] for i in churches}
+    rest = dict(enumerate(structures))
+    for i, tower in enumerate(structures):
+        if tower.kind != "tower":
+            continue
+        middle = boxed(tower.outline_m).middle[None]
+        for k in churches:
+            if within(structures[k].outline_m, middle)[0]:
+                del rest[i]
+                # Judgement: no bell tower takes half its church's plan.
+                if tower.area_m2 < 0.5 * structures[k].area_m2:
+                    own[k].append(tower.outline_m)
+                break
+    return [s._replace(towers=tuple(own.get(i, ()))) for i, s in rest.items()]
+
+
 def founded(
     structure: Structure,
     land: Ground,
@@ -378,7 +400,14 @@ def founded(
         floor_m = max(float(np.median(under_m)), DECK_M)
         foot_m = min(float(under_m.min()), floor_m) - FOOTING_M
     sea_m = float(earth.sea_z_m(*outline.mean(axis=0), radius_m))
-    return Footprint(outline, sea_m + floor_m, sea_m + foot_m, height_m, structure.kind)
+    return Footprint(
+        outline,
+        sea_m + floor_m,
+        sea_m + foot_m,
+        height_m,
+        structure.kind,
+        tuple(spot.world(tower) for tower in structure.towers),
+    )
 
 
 def stood(
