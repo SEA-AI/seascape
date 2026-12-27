@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from functools import partial
+from typing import NamedTuple
 
 import bpy
 import numpy as np
@@ -134,7 +135,7 @@ def add_coast(
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
     draws = substream(seed, "coast/buildings")
     stands = [
-        (mark.east_m, mark.north_m, float(np.hypot(*_foot(landmarks[which]).T).max()))
+        (mark.east_m, mark.north_m, float(np.hypot(*landmarks[which].base_m.T).max()))
         for which, mark in described.landmarks.items()
     ]
     town = [
@@ -196,21 +197,42 @@ def add_coast(
         max(corner[2] for made in (built, afloat) for corner in made.bound_box),
         float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
         *(
-            _stand(described.landmarks[which], parts, land, spot, radius_m)
-            for which, parts in landmarks.items()
+            _stand(described.landmarks[which], built, land, spot, radius_m)
+            for which, built in landmarks.items()
         ),
     ]
 
 
+class _Built(NamedTuple):
+    """A landmark's parts and, as built at the origin, the corners it stands on, (N, 2),
+    and its height.
+    """
+
+    parts: list[bpy.types.Object]
+    base_m: np.ndarray
+    high_m: float
+
+
 def _landmark(
     chart: str, which: str, mark: library.Landmark, style: Style, heat: Heat | None
-) -> list[bpy.types.Object]:
-    """The parts of the landmark `which` in the band's materials, its foot at the
-    origin and its front to +Y.
+) -> _Built:
+    """The landmark `which` in the band's materials, its foot at the origin and its
+    front to +Y.
     """
     if isinstance(mark, library.Lighthouse):
         faces = lighthouses.grown(mark.tower)
-        return [raised(which, faces, style, heat, thermal.BRICK)]
+        parts = [raised(which, faces, style, heat, thermal.BRICK)]
+    else:
+        parts = _loaded(chart, which, mark, heat)
+    corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
+    base_m = corners_m[corners_m[:, 2] < corners_m[:, 2].min() + FOOT_M, :2]
+    return _Built(parts, base_m, float(corners_m[:, 2].max()))
+
+
+def _loaded(
+    chart: str, which: str, mark: library.Modelled, heat: Heat | None
+) -> list[bpy.types.Object]:
+    """The parts of a landmark's mesh, each material prefixed with its name in EO."""
     objects = load_mesh(library.landmark(chart, which, mark))
     parts = [obj for obj in objects if obj.parent is None]
     meshes = mesh_objects(parts)
@@ -234,29 +256,22 @@ def _landmark(
     return parts
 
 
-def _foot(parts: list[bpy.types.Object]) -> np.ndarray:
-    """(N, 2), the corners a landmark at the origin stands on."""
-    corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
-    return corners_m[corners_m[:, 2] < corners_m[:, 2].min() + FOOT_M, :2]
-
-
 def _stand(
     mark: library.Landmark,
-    parts: list[bpy.types.Object],
+    built: _Built,
     land: coasts.Ground,
     spot: coasts.Spot,
     radius_m: float,
 ) -> float:
-    """Stand a landmark's `parts` on its ground; return how high it reaches."""
-    high_m = triangles(mesh_objects(parts))[..., 2].max()
+    """Stand a landmark on its ground; return how high it reaches."""
     facing_rad = math.radians(mark.facing_deg)
     at_m = (mark.east_m, mark.north_m)
     T_world_landmark = coasts.stood(
-        at_m, facing_rad, _foot(parts), land, spot, radius_m
+        at_m, facing_rad, built.base_m, land, spot, radius_m
     )
-    for part in parts:
+    for part in built.parts:
         part.matrix_world = Matrix(T_world_landmark) @ part.matrix_world
-    return T_world_landmark[2, 3] + high_m
+    return T_world_landmark[2, 3] + built.high_m
 
 
 def _pave(faces: Faces, walls: Sequence[quays.Run]) -> None:

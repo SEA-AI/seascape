@@ -8,20 +8,20 @@ from typing import Literal, NamedTuple
 import numpy as np
 
 from seascape.physics.buildings import (
-    IRON,
-    RAIL_M,
     SLAB_M,
     WHITE,
     Facade,
     Faces,
     Part,
     Rgb,
+    railing,
 )
 
 type Paint = Literal["white", "red", "blue", "black", "stone"]
 type Sides = Literal[4, 8, 24]
 
-# Judgement: fresh gloss paint and glazed tile, linear, by the look of photographs.
+# Judgement: linear RGB of fresh paint, glazed tile and bare stone, by the look of
+# photographs.
 PAINTS: dict[Paint, Rgb] = {
     "white": WHITE,
     "red": (0.45, 0.03, 0.03),
@@ -37,13 +37,14 @@ WINDOW_M, WINDOWED_M = (0.6, 1.1), 3.0
 # height).
 OVERHANG_M = 0.15
 DOME = ((1.0, 0.0), (0.88, 0.35), (0.6, 0.65), (0.25, 0.82), (0.08, 0.86), (0.08, 1.0))
-# Judgement: whitewashed every few years, and out in every storm.
+# Judgement: how shabby, 0 to 1: painted every few years, but out in every storm.
 WORN = 0.35
 
 
 class Stage(NamedTuple):
     """Part of the shaft, up to `to_m` over the foot, `foot_m` wide at its bottom and
-    `head_m` at its top, with a railed gallery `gallery_m` wide on top where not 0.
+    `head_m` at its top, with a railed gallery `gallery_m` wide on top where not 0. Of
+    painted plate where `iron`, of masonry otherwise.
     """
 
     to_m: float
@@ -51,12 +52,13 @@ class Stage(NamedTuple):
     head_m: float
     paint: Paint
     gallery_m: float = 0.0
+    iron: bool = False
 
 
 class Tower(NamedTuple):
     """A lighthouse from its foot up. Widths are across its sides, 24 for a round one.
 
-    `corners` are of bare stone where `cornerstones`. The lantern is `lantern_m` wide,
+    Its corners are bare stone where `cornerstones`. The lantern is `lantern_m` wide,
     glass from the last stage up to `glass_m` and a roof in `roof` up to `height_m`.
     """
 
@@ -79,12 +81,19 @@ def ring(sides: int, width_m: float) -> np.ndarray:
 def grown(tower: Tower) -> Faces:
     """`tower` about the origin, its front to +Y."""
     faces = Faces(worn=WORN)
-    low_m = 0.0
+    low_m = under_m = 0.0
     for stage in tower.stages:
+        if stage.foot_m > under_m > 0.0:
+            ledge = ring(tower.sides, stage.foot_m)[::-1]
+            faces.add([(*p, low_m) for p in ledge], _part(stage), PAINTS[stage.paint])
         _stage(faces, tower, stage, low_m)
-        low_m = stage.to_m
+        low_m, under_m = stage.to_m, stage.head_m
     _lantern(faces, tower, low_m)
     return faces
+
+
+def _part(stage: Stage) -> Part:
+    return Part.IRON if stage.iron else Part.TRIM
 
 
 def _stage(faces: Faces, tower: Tower, stage: Stage, low_m: float) -> None:
@@ -98,15 +107,16 @@ def _stage(faces: Faces, tower: Tower, stage: Stage, low_m: float) -> None:
             plan += (_along(d, c, stop), _along(d, c, start))
             heights = (low_m, low_m, high_m, high_m)
             face = [(*p, z) for p, z in zip(plan, heights, strict=True)]
-            faces.add(face, Part.TRIM, of)
-    faces.add([(*p, high_m) for p in head], Part.TRIM, rgb)
+            faces.add(face, _part(stage), of)
     if high_m - low_m > WINDOWED_M:
         # Judgement: a window on each of four sides, where a stair climbs past.
         for i in range(0, sides, sides // 4):
             edge = [i, (i + 1) % sides]
             _window(faces, foot[edge], head[edge], low_m, high_m)
     if stage.gallery_m > 0.0:
-        _gallery(faces, ring(sides, stage.gallery_m), high_m, rgb)
+        _gallery(faces, ring(sides, stage.gallery_m), high_m, _part(stage), rgb)
+    else:
+        faces.add([(*p, high_m) for p in head], _part(stage), rgb)
 
 
 def _along(a: np.ndarray, b: np.ndarray, share: float) -> np.ndarray:
@@ -116,7 +126,7 @@ def _along(a: np.ndarray, b: np.ndarray, share: float) -> np.ndarray:
 def _strips(
     corners: Sequence[np.ndarray], cornerstones: bool, rgb: Rgb
 ) -> list[tuple[tuple[float, float], Rgb]]:
-    """The shares of a side between its cornerstones, and each strip's colour."""
+    """A side's strips, cornerstones too: each one's shares along it, and colour."""
     edge = CORNERSTONE_M / math.dist(corners[0], corners[1])
     if not cornerstones or edge > 1 / 3:
         return [((0.0, 1.0), rgb)]
@@ -145,30 +155,31 @@ def _window(
     faces.add(corners, Part.WALL, PAINTS["stone"], bays, pane)
 
 
-def _gallery(faces: Faces, plan: np.ndarray, floor_m: float, rgb: Rgb) -> None:
-    """A slab under rails whose `bays` are metres along and up."""
-    faces.add([(*p, floor_m - SLAB_M) for p in plan[::-1]], Part.TRIM, rgb)
-    faces.box(plan, floor_m - SLAB_M, floor_m + 0.01, rgb)
+def _gallery(
+    faces: Faces, plan: np.ndarray, floor_m: float, part: Part, rgb: Rgb
+) -> None:
+    low, high = (plan, floor_m - SLAB_M), (plan, floor_m)
+    faces.band(low, high, part, rgb)
+    faces.add([(*p, floor_m - SLAB_M) for p in plan[::-1]], part, rgb)
+    faces.add([(*p, floor_m) for p in plan], part, rgb)
     for a, b in zip(plan, np.roll(plan, -1, 0), strict=True):
-        wide_m, low, high = math.dist(a, b), floor_m, floor_m + RAIL_M
-        corners = [(*a, low), (*b, low), (*b, high), (*a, high)]
-        metres = [(0.0, 0.0), (wide_m, 0.0), (wide_m, RAIL_M), (0.0, RAIL_M)]
-        faces.add(corners, Part.RAIL, IRON, metres)
+        railing(faces, a, b, floor_m)
 
 
 def _lantern(faces: Faces, tower: Tower, low_m: float) -> None:
     # Judgement: a lantern is round or many-sided on any tower.
     sides = max(tower.sides, 8)
     plan, rgb = ring(sides, tower.lantern_m), PAINTS[tower.roof]
-    glazed = Facade(width=0.86, height=0.9)
+    # Judgement: this seed draws the bars of a window dark, and no stone around it.
+    glazed = Facade(width=0.86, height=0.9, seed=0.9)
     for i, (a, b) in enumerate(zip(plan, np.roll(plan, -1, 0), strict=True)):
         corners = [(*a, low_m), (*b, low_m), (*b, tower.glass_m), (*a, tower.glass_m)]
         bays = [(i, 0.0), (i + 1.0, 0.0), (i + 1.0, 1.0), (i, 1.0)]
         faces.add(corners, Part.WALL, rgb, bays, glazed)
     eaves = ring(sides, tower.lantern_m + 2 * OVERHANG_M)
-    faces.add([(*p, tower.glass_m) for p in eaves[::-1]], Part.TRIM, rgb)
+    faces.add([(*p, tower.glass_m) for p in eaves[::-1]], Part.IRON, rgb)
     rise_m = tower.height_m - tower.glass_m
     rings = [(wide * eaves, tower.glass_m + up * rise_m) for wide, up in DOME]
     for low, high in pairwise(rings):
-        faces.band(low, high, Part.TRIM, rgb)
-    faces.add([(*p, tower.height_m) for p in rings[-1][0]], Part.TRIM, rgb)
+        faces.band(low, high, Part.IRON, rgb)
+    faces.add([(*p, tower.height_m) for p in rings[-1][0]], Part.IRON, rgb)

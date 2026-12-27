@@ -35,7 +35,7 @@ TERRAIN_CREDIT = (
 
 
 class _Standing(FrozenModel):
-    """Where a building a place is known by stands.
+    """A building a place is known by, and where it stands.
 
     Attributes:
         east_m: From the chart's middle, as `north_m`.
@@ -48,7 +48,7 @@ class _Standing(FrozenModel):
     facing_deg: float = Field(ge=0.0, lt=360.0)
 
 
-class Model(_Standing, File):
+class Modelled(_Standing, File):
     """A landmark modelled whole: metres, its foot at the origin and its front to the
     glTF's +Z.
 
@@ -61,6 +61,11 @@ class Model(_Standing, File):
     attribution: str = Field(min_length=1)
     zones: dict[str, ZoneName] = Field(min_length=1)
 
+    @property
+    def credit(self) -> str:
+        """What it is, whose model it is and under what licence."""
+        return f"{self.description} {self.attribution}, {self.licence}"
+
 
 class Lighthouse(_Standing):
     """A landmark grown from a few sizes."""
@@ -68,17 +73,33 @@ class Lighthouse(_Standing):
     kind: Literal["lighthouse"]
     tower: Tower
 
+    @property
+    def credit(self) -> str:
+        """What it is: a tower grown here owes nobody a credit."""
+        return self.description
+
     @field_validator("tower")
     @classmethod
-    def _rising(cls, tower: Tower) -> Tower:
+    def _buildable(cls, tower: Tower) -> Tower:
         tops_m = [0.0, *(stage.to_m for stage in tower.stages)]
         tops_m += [tower.glass_m, tower.height_m]
         if any(high <= low for low, high in pairwise(tops_m)):
-            raise ValueError(f"each stage tops the one under it, got {tops_m}")
+            raise ValueError(
+                f"stages, glass and roof must each top what is under them, got {tops_m}"
+            )
+        if not tower.stages or tower.lantern_m <= 0.0:
+            raise ValueError(f"a tower needs a stage and a lantern, got {tower}")
+        for stage in tower.stages:
+            if min(stage.foot_m, stage.head_m) <= 0.0:
+                raise ValueError(f"widths must be > 0, got {stage}")
+            if 0.0 != stage.gallery_m <= stage.head_m:
+                raise ValueError(
+                    f"a gallery must stand out from its stage, got {stage}"
+                )
         return tower
 
 
-type Landmark = Annotated[Model | Lighthouse, Field(discriminator="kind")]
+type Landmark = Annotated[Modelled | Lighthouse, Field(discriminator="kind")]
 
 
 class Coast(FrozenModel):
@@ -103,7 +124,7 @@ class Coast(FrozenModel):
             *(
                 (which, mark)
                 for which, mark in self.landmarks.items()
-                if isinstance(mark, Model)
+                if isinstance(mark, File)
             ),
         ]
         return all(
@@ -123,7 +144,7 @@ def _arrays(path: Path) -> dict[str, np.ndarray]:
         return dict(archive)
 
 
-def landmark(name: str, which: str, file: Model) -> Path:
+def landmark(name: str, which: str, file: Modelled) -> Path:
     """The mesh of the landmark `which` on the coast `name`, downloaded once."""
     return download(f"{name}_{which}", file.url, file.sha256)
 

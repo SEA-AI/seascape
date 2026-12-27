@@ -36,8 +36,9 @@ painted_concrete = "paint_superstructure"
 glass = "glass"
 lift_shaft = "paint_superstructure"
 
-# Built in 1828 and 10 m tall (https://www.ibiblio.org/lighthouse/engs.htm), on a stone
-# corbel. Judgement: the rest of its sizes, measured by that height in a photograph:
+# Built in 1828, 10 m tall (https://www.ibiblio.org/lighthouse/engs.htm); its place from
+# https://www.openstreetmap.org/node/269331345. Judgement: that height counts from the
+# lowest black band, over a stone corbel; the corbel and the rest are measured in
 # https://commons.wikimedia.org/wiki/File:Southsea_Castle,_Southsea.JPG.
 [portsmouth.landmarks.southsea_castle_light]
 kind = "lighthouse"
@@ -94,7 +95,8 @@ url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1c
 sha256 = "54f01a1399e56f902070c33d767d9895b1145f4db17a76237c27c37495dffb57"
 
 # 20 m tall: a white stone tower of 1842 under a red iron stage of 1868, its lantern
-# black (https://www.ibiblio.org/lighthouse/swbohun.htm). Judgement: the rest of its
+# black (https://www.ibiblio.org/lighthouse/swbohun.htm); its place from
+# https://www.openstreetmap.org/node/1531154969. Judgement: the rest of its
 # sizes, measured by that height in a photograph:
 # https://commons.wikimedia.org/wiki/File:Hållö_fyr_1.jpg.
 [smogen.landmarks.hallo]
@@ -108,8 +110,8 @@ facing_deg = 180.0
 sides = 24
 stages = [
     { to_m = 9.9, foot_m = 7.3, head_m = 7.3, paint = "white" },
-    { to_m = 10.2, foot_m = 7.6, head_m = 7.6, paint = "red" },
-    { to_m = 15.1, foot_m = 5.5, head_m = 4.3, paint = "red", gallery_m = 6.1 },
+    { to_m = 10.2, foot_m = 7.6, head_m = 7.6, paint = "red", iron = true },
+    { to_m = 15.1, foot_m = 5.5, head_m = 4.3, paint = "red", gallery_m = 6.1, iron = true },
 ]
 lantern_m = 3.2
 glass_m = 17.8
@@ -190,7 +192,7 @@ stages = [
     { to_m = 12.8, foot_m = 4.6, head_m = 4.5, paint = "blue" },
     { to_m = 15.0, foot_m = 4.5, head_m = 4.5, paint = "white", gallery_m = 5.7 },
     { to_m = 17.3, foot_m = 4.1, head_m = 4.1, paint = "white", gallery_m = 4.4 },
-    { to_m = 18.4, foot_m = 1.8, head_m = 1.8, paint = "red" },
+    { to_m = 18.4, foot_m = 1.8, head_m = 1.8, paint = "red", iron = true },
 ]
 lantern_m = 1.6
 glass_m = 19.1

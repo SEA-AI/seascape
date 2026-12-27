@@ -50,6 +50,7 @@ WALLS: dict[Style, thermal.Zone] = {
 SKINS: dict[Part, thermal.Zone] = {
     Part.QUAY: thermal.ROCK,
     Part.RAIL: thermal.ZONES["paint_hull"],
+    Part.IRON: thermal.ZONES["paint_hull"],
 }
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
