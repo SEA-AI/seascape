@@ -156,7 +156,7 @@ def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Materi
     rgb = attribute(tree, RGB).outputs["Color"]
     window = _window(tree) if part is Part.WALL else None
     damp = None
-    colour = _aged(tree, part, rgb, window)
+    colour = _aged(tree, part, wall, rgb, window)
     if part is Part.QUAY:
         colour, damp = _tidal(tree, colour)
     if heat is None:
@@ -172,6 +172,7 @@ def _skin(part: Part, wall: thermal.Zone, heat: Heat | None) -> bpy.types.Materi
 def _aged(
     tree: bpy.types.NodeTree,
     part: Part,
+    wall: thermal.Zone,
     rgb: bpy.types.NodeSocket,
     window: _Window | None,
 ) -> bpy.types.NodeSocket:
@@ -189,20 +190,63 @@ def _aged(
     blotches = _noise(tree, at, 0.45)
     if part in (Part.ROOF, Part.DECK):
         colour = _mixed(tree, blotches * worn * 0.9, colour, _sooty(tree, rgb))
-        grown = _over(tree, _noise(tree, at, 0.3), 1.0 - worn * 0.55)
-        return _mixed(tree, grown * 0.8, colour, MOSS)
+        return _mossy(tree, at, worn, colour) if part is Part.ROOF else colour
     x, y, z = separate(tree, at)
     runs = _noise(tree, combine(tree, x, y, (Num(tree, z) * 0.08).socket), 0.6)
     if window is None:
         return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
-    peeled = _over(tree, blotches, 1.0 - worn * worn * 0.45)
-    colour = _mixed(tree, peeled * 0.85, colour, BARE)
     under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
+    foot = Num(tree, clamped(tree, 1.0 - window.above * 0.8))
+    wet = foot * 0.45 + window.drip * 0.35 + runs * under_eaves * 0.2 + blotches * 0.25
+    peeled = _over(tree, _noise(tree, at, 1.8), 1.0 - worn * wet)
+    if wall is thermal.BRICK:
+        peeled = peeled * _rendered(tree, rgb)
+    colour = _mixed(tree, peeled * 0.8, colour, BARE)
     dirt = runs * runs * (under_eaves * 0.7 + 0.7) + window.drip
     dirt = Num(tree, clamped(tree, dirt * worn * 1.2))
     colour = _mixed(tree, dirt, colour, _sooty(tree, rgb))
     damp = _over(tree, blotches - window.above * 1.4, 0.0) * worn * 0.9
     return _mixed(tree, damp, colour, ALGAE)
+
+
+def _rendered(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> Num:
+    """1 where a brick house is rendered or painted pale, 0 where its bricks show.
+
+    Judgement: bricks reflect at least 1.6 times as much red as blue.
+    """
+    red, _, blue = separate(tree, rgb)
+    return Num(tree, red).op("LESS_THAN", Num(tree, blue) * 1.6)
+
+
+def _mossy(
+    tree: bpy.types.NodeTree,
+    at: bpy.types.NodeSocket,
+    worn: Num,
+    colour: bpy.types.NodeSocket,
+) -> bpy.types.NodeSocket:
+    """A pitched roof's `colour`, each tile a little its own, with moss tile by tile,
+    thickest down by the gutter, where a roof stays wet longest.
+
+    Judgement: a tile's size, and how much moss grows, are by hand.
+    """
+    normal = tree.nodes.new("ShaderNodeNewGeometry").outputs["Normal"]
+    level = vector(tree, "CROSS_PRODUCT", normal, (0.0, 0.0, 1.0))
+    steep = Num(tree, vector(tree, "LENGTH", level))
+    ridge = vector(tree, "NORMALIZE", level)
+    along_m = Num(tree, vector(tree, "DOT_PRODUCT", at, ridge))
+    bay = attribute(tree, BAYS).outputs["Vector"]
+    below_m = Num(tree, separate(tree, bay)[2])
+    pitched = below_m.op("GREATER_THAN", 1e-3)
+    course = (below_m / steep / 0.3).op("FLOOR")
+    tile = (along_m / 0.3 + course * 0.5).op("FLOOR")
+    drawn = _draws(tree, course, tile, course * 0.37)
+    shade, grows, _ = (Num(tree, s) for s in separate(tree, drawn))
+    colour = vector(tree, "SCALE", colour, 1.0 - shade * pitched * 0.25)
+    low = (below_m / 5.0).op("MINIMUM", 1.0)
+    patch = _noise(tree, at, 0.5) * _noise(tree, at, 0.14)
+    share = patch * worn * (low * 1.7 + 0.1)
+    mossed = _over(tree, share, grows) * pitched
+    return _mixed(tree, mossed * 0.75, colour, MOSS)
 
 
 def _tidal(
