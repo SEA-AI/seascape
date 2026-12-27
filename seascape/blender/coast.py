@@ -70,8 +70,9 @@ def add_coast(
     """
     seed = scenario.seed
     chart = library.load(coast.chart)
+    boats = coasts.moored(chart, substream(seed, "coast/moored"))
     spot = coasts.spot(
-        chart,
+        chart._replace(structures=[*chart.structures, *boats]),
         coast.range_m,
         math.radians(coast.bearing_deg),
         [(hull.radius_m, hull.p_world_m) for hull in hulls],
@@ -142,6 +143,12 @@ def add_coast(
         faces.corners = at.tolist()
         raised("coast_quays", faces, described.style, heat)
     built = add_buildings("coast_town", town, described.style, around, draws, views)
+    draws = substream(seed, "coast/boats")
+    fleet = [coasts.founded(boat, land, spot, radius_m, draws) for boat in boats]
+    hull = thermal.ZONES["wood_composite"]
+    afloat = add_buildings(
+        "coast_boats", fleet, described.style, heat, draws, views, hull
+    )
     far = coasts.hills(chart)
     canopy, soil = thermal.canopy(tall_m), thermal.SOIL
     hills = ground(
@@ -171,7 +178,7 @@ def add_coast(
     plant([island, Island(*hills, [layer], planting)], scenario.sky, heat, views)
     return [
         float(land.up_m.max()) + trees.SPREAD[1] * tall_m,
-        max(corner[2] for corner in built.bound_box),
+        max(corner[2] for made in (built, afloat) for corner in made.bound_box),
         float(far.up_m.max()) + trees.SPREAD[1] * tall_m,
         *(
             _stand(described.landmarks[which], parts, land, spot, radius_m, heat)

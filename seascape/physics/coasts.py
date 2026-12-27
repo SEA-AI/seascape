@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from seascape.physics import earth, terrain
-from seascape.physics.buildings import Footprint, Kind, area_m2
+from seascape.physics.buildings import Footprint, Kind, area_m2, boxed
 
 # Judgement: a town's quay and streets show at this, as a boulder's width does.
 CELL_M = 8.0
@@ -32,7 +32,8 @@ RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
 # Judgement: a town is where this share of the ground this many cells about is built on.
 TOWN, TOWN_CELLS = 0.3, 9
 # Judgement: walls where the map gives none: a house's two storeys, a small
-# shed's, a large one's, a block's two to four, a church's and a tower's.
+# shed's, a large one's, a block's two to four, a church's, a tower's
+# and a pier's, and how high a boat's deck floats.
 WALLS_M: dict[Kind, tuple[float, float]] = {
     "house": (4.5, 6.5),
     "block": (5.5, 11.0),
@@ -40,10 +41,18 @@ WALLS_M: dict[Kind, tuple[float, float]] = {
     "church": (7.0, 11.0),
     "tower": (12.0, 25.0),
     "pier": (0.6, 0.6),
+    "boat": (0.9, 1.4),
 }
 SMALL_SHED_M2, SMALL_SHED_M = 60.0, 3.0
 # Judgement: a pier under this carries a slab this high on piles; a larger is a quay.
 PIER_M2, DECK_M = 1500.0, 0.7
+# Judgement: a pontoon is narrower than a quay and longer than a landing stage. Its
+# berths are this long, a boat takes this share of its length across, with this between
+# them, and this many lie empty.
+PONTOON_WIDE_M, PONTOON_LONG_M = 4.0, 14.0
+BERTH_M, BEAM, FENDER_M, EMPTY = (7.0, 12.5), 0.32, 0.7, 0.15
+# Judgement: how far a hull floats under the water.
+DRAFT_M = 0.5
 # Judgement: how far walls run on into the ground, past the bottom of a quay's:
 # test_a_building_by_the_wall_stands_on_the_quay.
 FOOTING_M = 5.0
@@ -259,6 +268,78 @@ def _walls_m(structure: Structure) -> tuple[float, float]:
     return WALLS_M[structure.kind]
 
 
+def _hull(stern: np.ndarray, ahead: np.ndarray, long_m: float) -> np.ndarray:
+    """A boat's deck (5, 2), anticlockwise from its stern's right corner."""
+    right = np.array([ahead[1], -ahead[0]]) * long_m * BEAM / 2
+    # Judgement: a stern four fifths as wide as the middle.
+    middle = stern + 0.55 * long_m * ahead
+    return np.array(
+        [
+            stern + 0.8 * right,
+            middle + right,
+            stern + long_m * ahead,
+            middle - right,
+            stern - 0.8 * right,
+        ]
+    )
+
+
+def _free(
+    taken: np.ndarray, outline: np.ndarray, corner_m: float, cell_m: float
+) -> bool:
+    """Whether an outline lies whole on the grid, over none of its `taken` cells."""
+    cells = (outline - corner_m) / cell_m
+    low = np.floor(cells.min(axis=0)).astype(int)
+    n = int(np.ceil(np.ptp(cells, axis=0).max())) + 2
+    if low.min() < 0 or low.max() + n > len(taken):
+        return False
+    window = taken[low[0] : low[0] + n, low[1] : low[1] + n]
+    placed = Structure(outline - low * cell_m, "boat", None)
+    return not window[built_on([placed], n, corner_m, cell_m) > 0].any()
+
+
+def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
+    """Boats along both sides of the chart's pontoons, where they lie clear of land, of
+    piers and of each other. The map has the pontoons, not the boats.
+    """
+    n = round(2 * chart.half_m)
+    cell_m = 2 * chart.half_m / n
+    corner_m = cell_m / 2 - chart.half_m
+    piers = [s for s in chart.structures if s.kind == "pier"]
+    middles_m = np.linspace(corner_m, -corner_m, n)
+    cells = ((middles_m + chart.half_m) / chart.cell_m).astype(int)
+    covered = built_on(piers, n, corner_m, cell_m) > 0
+    land = chart.land[np.ix_(cells, cells)]
+    taken = land | covered
+    boats: list[Structure] = []
+    for pier, own in zip(piers, rng.spawn(len(piers)), strict=True):
+        box = boxed(pier.outline_m)
+        if box.short_m > PONTOON_WIDE_M or box.long_m < PONTOON_LONG_M:
+            continue
+        berthed = []
+        for side in (box.across, -box.across):
+            edge = box.middle + side * (box.short_m / 2 + FENDER_M)
+            along_m = -box.long_m / 2
+            while True:
+                long_m = own.uniform(*BERTH_M)
+                step_m = long_m * BEAM + FENDER_M
+                if along_m + step_m > box.long_m / 2:
+                    break
+                stern = edge + (along_m + step_m / 2) * box.along
+                along_m += step_m
+                boat = Structure(_hull(stern, side, long_m), "boat", None)
+                # Judgement: 1.5 cells clear its stern of its own pontoon's.
+                past_m = 1.5 * cell_m
+                ahead = _hull(stern + past_m * side, side, long_m - past_m)
+                afloat = _free(land, boat.outline_m, corner_m, cell_m)
+                clear = _free(taken, ahead, corner_m, cell_m)
+                if own.random() > EMPTY and afloat and clear:
+                    berthed.append(boat)
+        taken |= built_on(berthed, n, corner_m, cell_m) > 0
+        boats += berthed
+    return boats
+
+
 def founded(
     structure: Structure,
     land: Ground,
@@ -266,12 +347,14 @@ def founded(
     radius_m: float,
     rng: np.random.Generator,
 ) -> Footprint:
-    """A structure in world, on the ground under its corners; a pier's deck over the
-    sea.
+    """A structure in world, on the ground under its corners; a pier's or a boat's deck
+    over the sea.
     """
     outline = spot.world(structure.outline_m)
     height_m = float(rng.uniform(*_walls_m(structure)))
-    if structure.kind == "pier":
+    if structure.kind == "boat":
+        floor_m, foot_m = 0.0, -DRAFT_M
+    elif structure.kind == "pier":
         floor_m = foot_m = DECK_M
     else:
         under_m = land.at(structure.outline_m)
@@ -316,7 +399,7 @@ def _built_up(chart: Chart, cells: np.ndarray) -> np.ndarray:
     n = len(chart.land)
     volume = np.zeros((n, n), np.float32)
     for structure in chart.structures:
-        if structure.kind == "pier":
+        if structure.kind in ("pier", "boat"):
             continue
         middle_m = structure.outline_m.mean(axis=0)
         x, y = np.floor((middle_m + chart.half_m) * n / (2 * chart.half_m)).astype(int)
