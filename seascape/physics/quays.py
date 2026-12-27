@@ -81,6 +81,30 @@ CONTAINERS: tuple[Rgb, ...] = (
 )
 
 
+class Make(NamedTuple):
+    """A kind of car, along it from its nose: where its windows start and end at their
+    foot and at the roof, and how high its body is at nose and tail. A `blind` one has
+    a windscreen only.
+    """
+
+    long_m: float
+    wide_m: float
+    tall_m: float
+    belt_m: tuple[float, float]
+    windows_m: tuple[tuple[float, float], tuple[float, float]]
+    blind: bool = False
+
+
+# Judgement: a hatchback, a saloon, a tall estate and a van, and how common each is.
+MAKES = (
+    Make(4.0, 1.75, 1.47, (0.74, 0.96), ((0.95, 3.88), (1.75, 3.4))),
+    Make(4.5, 1.8, 1.43, (0.72, 0.98), ((1.2, 4.05), (2.05, 3.25))),
+    Make(4.4, 1.84, 1.68, (0.86, 1.08), ((1.1, 4.3), (1.8, 3.95))),
+    Make(4.5, 1.85, 2.05, (0.92, 1.1), ((0.45, 4.42), (1.2, 4.38)), blind=True),
+)
+SHARES = (0.4, 0.2, 0.28, 0.12)
+
+
 class Run(NamedTuple):
     """A walled piece of shore.
 
@@ -491,17 +515,65 @@ def _cars(
 
 
 def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
-    """Parked nose to the water: a body, and a dark cabin under its roof; or a van."""
+    """Parked nose or tail to the water: a body that rises to the tail, windows that
+    lean in under a roof, and dark wheels.
+    """
+    make = MAKES[int(rng.choice(len(MAKES), p=SHARES))]
     rgb = CARS[int(rng.integers(len(CARS)))]
-    set_m = 5.0 + rng.uniform(0.0, 0.5)
-    van = rng.random() < 0.15
-    top_m = FLOOR_M + (2.1 if van else 0.85)
-    faces.box(row.plan(at, set_m, 1.75, 4.3), FLOOR_M + 0.3, top_m, rgb, cap=Part.DECK)
-    faces.box(row.plan(at, set_m + 0.2, 1.7, 3.9), FLOOR_M, FLOOR_M + 0.3, IRON)
-    if van:
-        return
-    faces.box(
-        row.plan(at, set_m + 1.1, 1.5, 2.2), FLOOR_M + 0.85, FLOOR_M + 1.35, GLASS
-    )
-    roof = row.plan(at, set_m + 1.2, 1.45, 1.9)
-    faces.box(roof, FLOOR_M + 1.35, FLOOR_M + 1.43, rgb, cap=Part.DECK)
+    half = 0.5 * make.wide_m
+    lot = row.plan(at, 5.0 + rng.uniform(0.0, 0.5), make.wide_m, make.long_m)
+    nose, tail = lot[:2].mean(axis=0), lot[2:].mean(axis=0)
+    if rng.random() < 0.5:
+        nose, tail = tail, nose
+    back = (tail - nose) / make.long_m
+    side = np.array([back[1], -back[0]])
+
+    def ring(
+        ends_m: tuple[float, float], half_m: float, up_m: tuple[float, float]
+    ) -> np.ndarray:
+        """(4, 3), anticlockwise from the nose, at its heights there and at the tail."""
+        spots = ((0, 1), (0, -1), (1, -1), (1, 1))
+        return np.array(
+            [
+                (*(nose + back * ends_m[i] - side * half_m * j), FLOOR_M + up_m[i])
+                for i, j in spots
+            ]
+        )
+
+    aged, faces.worn = faces.worn, 0.0
+    whole = (0.0, make.long_m)
+    foot = ring(whole, half, (0.28, 0.28))
+    waist = ring(whole, half, (make.belt_m[0] - 0.16, make.belt_m[1] - 0.16))
+    belt = ring((0.1, make.long_m - 0.1), half - 0.05, make.belt_m)
+    under = ring((0.15, make.long_m - 0.15), half - 0.1, (0.0, 0.0))
+    low_m, high_m = make.windows_m
+    # Level, as a sloped foot would twist the panes:
+    # test_every_quay_face_is_flat_and_has_a_size.
+    foot_m = float(np.interp(low_m[0], whole, make.belt_m))
+    sill = ring(low_m, half - 0.09, (foot_m, foot_m))
+    roof = ring(high_m, half - 0.24, (make.tall_m, make.tall_m))
+    panes = (rgb if make.blind else GLASS,) * 3
+    for lower, upper, sides in (
+        (under, foot, (IRON,) * 4),
+        (foot, waist, (rgb,) * 4),
+        (waist, belt, (rgb,) * 4),
+        (sill, roof, (GLASS, *panes)),
+    ):
+        for k, colour in enumerate(sides):
+            j = (k + 1) % 4
+            faces.add([lower[k], lower[j], upper[j], upper[k]], Part.TRIM, colour)
+    for top in (belt, roof):
+        faces.add(list(top), Part.DECK, rgb)
+    turn = np.linspace(0.0, 2 * math.pi, 8, endpoint=False)
+    for axle_m in (0.19 * make.long_m, 0.81 * make.long_m):
+        for out in (-1, 1):
+            hub = nose + back * axle_m + side * out * (half + 0.01)
+            rim = [
+                (
+                    *(hub + back * 0.33 * math.cos(a)),
+                    FLOOR_M + 0.33 + 0.33 * math.sin(a),
+                )
+                for a in turn
+            ]
+            faces.add(rim[::out], Part.TRIM, IRON)
+    faces.worn = aged

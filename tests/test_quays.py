@@ -179,10 +179,22 @@ def _bodies(faces: Faces) -> list[np.ndarray]:
     caps = [
         face[:, :2].astype(np.float32)
         for face, part in zip(_corners(faces), faces.parts, strict=True)
-        if part is Part.DECK and quays.FLOOR_M + 0.8 < face[0, 2] < 5.0
+        if part is Part.DECK and quays.FLOOR_M + 0.6 < face[0, 2] < 5.0
     ]
     # By hand: a car's roof is smaller, its body and a container larger.
     return [cap for cap in caps if cv2.contourArea(cap) > 5.0]
+
+
+def test_every_face_of_a_car_looks_outward() -> None:
+    row = quays._row(np.array([[0.0, 0.0], [10.0, 0.0]]))
+    for seed in range(20):
+        faces = Faces()
+        quays._car(faces, row, 5.0, np.random.default_rng(seed))
+        corners = _corners(faces)
+        middle = np.concatenate(corners).mean(axis=0)
+        for face in corners:
+            normal = np.cross(face[1] - face[0], face[2] - face[0])
+            assert normal @ (face.mean(axis=0) - middle) > 0.0
 
 
 def test_nothing_stands_through_a_neighbour() -> None:
