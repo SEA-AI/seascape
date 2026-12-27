@@ -35,6 +35,7 @@ from seascape.physics.buildings import (
     Part,
     Rgb,
     Style,
+    beside,
     block,
     grow,
 )
@@ -42,6 +43,7 @@ from seascape.physics.buildings import (
 WALLS: dict[Style, thermal.Zone] = {
     "british": thermal.BRICK,
     "nordic": thermal.TIMBER,
+    "norwegian": thermal.TIMBER,
     "breton": thermal.BRICK,
     "portuguese": thermal.BRICK,
 }
@@ -111,12 +113,14 @@ def add_buildings(
     plain = np.zeros(len(footprints), dtype=bool)
     if views is not None and footprints:
         plain = ~_seen(footprints, views)
+    near = beside(footprints, ~plain)
     streams = rng.spawn(len(footprints))
-    for footprint, own, bare in zip(footprints, streams, plain, strict=True):
-        if bare:
+    rings = [footprint.outline_m for footprint in footprints]
+    for i, (footprint, own) in enumerate(zip(footprints, streams, strict=True)):
+        if plain[i]:
             block(faces, footprint)
         else:
-            grow(faces, footprint, style, own)
+            grow(faces, footprint, style, own, [rings[k] for k in near[i]])
     return raised(name, faces, style, heat, wall)
 
 
@@ -240,7 +244,7 @@ def _aged(
         return _mixed(tree, runs * worn * 0.9, colour, _sooty(tree, rgb))
     under_eaves = (1.0 - window.below_m / 5.0).op("MAXIMUM", 0.0)
     foot = Num(tree, clamped(tree, 1.0 - window.above * 0.8))
-    wet = foot * 0.45 + window.drip * 0.35 + runs * under_eaves * 0.2 + blotches * 0.25
+    wet = foot * 0.45 + blotches * 0.25
     peeled = _over(tree, _noise(tree, at, 1.8), 1.0 - worn * wet)
     if wall is thermal.BRICK:
         peeled = peeled * _rendered(tree, rgb)
