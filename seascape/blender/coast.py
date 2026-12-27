@@ -73,7 +73,7 @@ def add_coast(
         heat: The LWIR build's surroundings; None in EO.
         hulls: What must stay afloat, in every frame.
         views: Plant only what these see, and what shades it, and draw buildings and
-            quays outside them plain; None draws it all.
+            quays outside them plain; None draws it all. Palms always stand.
 
     Raises:
         OverlapError: Nowhere on its water keeps every hull off the land.

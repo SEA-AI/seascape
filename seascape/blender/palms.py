@@ -55,8 +55,22 @@ def add_palms(
 def _kind(
     name: palms.PalmName, heat: Heat | None, rng: np.random.Generator
 ) -> list[bpy.types.Mesh]:
-    """`VARIANTS` palms of one kind, in their materials. In LWIR a trunk is dry wood in
-    the sun, as its one crown shades little of it.
+    """`VARIANTS` palms of one kind, in their materials."""
+    meshes = []
+    skins = palm_skins(name, heat)
+    for _ in range(VARIANTS):
+        mesh = tree_mesh(f"palm_{name}", palms.grow(palms.PALMS[name], rng))
+        for slot, skin in enumerate(skins):
+            mesh.materials[slot] = skin
+        meshes.append(mesh)
+    return meshes
+
+
+def palm_skins(
+    name: palms.PalmName, heat: Heat | None
+) -> tuple[bpy.types.Material, bpy.types.Material]:
+    """Its bark and its leaves. In LWIR a trunk is dry wood in the sun, as its one crown
+    shades little of it.
     """
     palm = palms.PALMS[name]
     if heat is None:
@@ -76,13 +90,7 @@ def _kind(
         bark = material(
             f"bark_palm_{name}", partial(crown, foliage=partial(_wooden, heat=heat))
         )
-    leaf = material(f"leaf_palm_{name}", partial(crown, foliage=foliage))
-    meshes = []
-    for _ in range(VARIANTS):
-        mesh = tree_mesh(f"palm_{name}", palms.grow(palm, rng))
-        mesh.materials[0], mesh.materials[1] = bark, leaf
-        meshes.append(mesh)
-    return meshes
+    return bark, material(f"leaf_palm_{name}", partial(crown, foliage=foliage))
 
 
 def _wooden(

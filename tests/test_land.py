@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from seascape import angles
-from seascape.blender import blend, faces, heat, land, land_heat, scene, vessels
+from seascape.blender import blend, faces, heat, land, land_heat, palms, scene, vessels
 from seascape.blender import houses as houses_look
 from seascape.blender.rigs import View
 from seascape.config import Band, Land
@@ -1030,6 +1030,19 @@ def test_a_leaf_is_lit_the_way_it_faces_from_either_side(tmp_path: Path) -> None
         _kelvin(_seen(leaf, tmp_path / "a.exr", camera_m=z)) for z in (10.0, -10.0)
     )
     assert below == pytest.approx(above, abs=0.05)
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_palm_s_fronds_are_as_warm_from_either_side(tmp_path: Path) -> None:
+    """The dead ones, dry wood in the sun, warmer than the living."""
+    (dead, dead_under), (living, living_under) = (
+        [_kelvin(_seen(skin, tmp_path / "a.exr", camera_m=z)) for z in (10.0, -10.0)]
+        for skin in palms.palm_skins("date", SUNNY)
+    )
+    assert dead_under == pytest.approx(dead, abs=0.05)
+    assert living_under == pytest.approx(living, abs=0.05)
+    assert dead > living + 0.5
 
 
 @pytest.mark.render
