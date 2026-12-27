@@ -221,7 +221,8 @@ def _landmark(
     """
     if isinstance(mark, library.Lighthouse):
         faces = lighthouses.grown(mark.tower)
-        parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=True)]
+        rounded = mark.tower.sides == lighthouses.ROUND
+        parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=rounded)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)

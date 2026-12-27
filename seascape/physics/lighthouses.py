@@ -24,6 +24,9 @@ from seascape.physics.buildings import (
 type Paint = Literal["white", "red", "blue", "black", "stone"]
 type Sides = Literal[4, 8, 24]
 
+# Judgement: enough sides to draw a circle.
+ROUND = 24
+
 # Judgement: linear RGB of fresh paint, glazed tile and bare stone, by the look of
 # photographs.
 PAINTS: dict[Paint, Rgb] = {
@@ -58,7 +61,7 @@ class Stage(NamedTuple):
 
 
 class Tower(NamedTuple):
-    """A lighthouse from its foot up. Widths are across its sides, 24 for a round one.
+    """A lighthouse from its foot up. Widths are across its sides, `ROUND` if round.
 
     The corners of its masonry are bare stone where `cornerstones`. The lantern is
     `lantern_m` wide, glass from the last stage up to `glass_m` and a roof in `roof` up

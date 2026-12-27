@@ -257,6 +257,10 @@ def test_a_dome_bulges_where_a_spire_does_not() -> None:
     # By hand: 0.35 of the way up a cap 0.35 as high as its 4.5 m wide tower.
     bulge_m = FLOOR_M + 9.0 + 4.5 * (1.4 + 0.35 * 0.35)
     assert np.isclose(dome, bulge_m).any()
+    faces = _grown(SHED, "church", 9.0, 0, "portuguese")
+    at = np.array([c for c in faces.corners if math.isclose(c[2], bulge_m)])
+    # By hand: a straight taper would be under 0.7 of the tower's width there.
+    assert np.linalg.norm(np.ptp(at[:, :2], axis=0)) > 0.8 * 4.5 * math.sqrt(2)
     assert len(spire[spire > FLOOR_M + 9.0 + 16.0]) == 1
 
 
@@ -752,6 +756,23 @@ def test_a_town_keeps_its_houses_when_only_some_are_in_view() -> None:
     abeam = len(culled.vertices) - len(ahead(culled))
     # By hand: four walls and a top.
     assert abeam == 5 * 4
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_church_is_drawn_whole_where_only_its_tall_tower_shows() -> None:
+    """Beside the frame of a camera that looks up, which widens with height."""
+    at = np.array([-105.0, 100.0])
+    belfry = BellTower(np.array([[2, 5], [10, 5], [10, 13], [2, 13]]) + at, 120.0)
+    church = Footprint(SHED + at, 0.0, -2.0, 9.0, "church", (belfry,))
+    scenario = variant(rig={"pitch_deg": 45.0})
+    views = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)
+    whole, culled = (
+        buildings.add_buildings(
+            "town", [church], "nordic", None, np.random.default_rng(3), seen
+        ).data
+        for seen in (None, views)
+    )
+    assert len(culled.vertices) == len(whole.vertices)
 
 
 PALE, DARK = (0.7, 0.7, 0.7), (0.1, 0.1, 0.1)

@@ -199,10 +199,17 @@ def inland_m(land: np.ndarray, cell_m: float) -> np.ndarray:
 def built_on(
     structures: Sequence[Structure], n: int, corner_m: float, cell_m: float
 ) -> np.ndarray:
-    """The cells they stand on, of an (n, n) grid whose first's middle is `corner_m`."""
+    """The cells they and their towers stand on, of an (n, n) grid whose first's middle
+    is `corner_m`.
+    """
     plots = np.zeros((n, n), np.uint8)
-    for structure in structures:
-        corners = (structure.outline_m[:, ::-1] - corner_m) / cell_m
+    outlines = [
+        outline_m
+        for structure in structures
+        for outline_m in (structure.outline_m, *(t.outline_m for t in structure.towers))
+    ]
+    for outline_m in outlines:
+        corners = (outline_m[:, ::-1] - corner_m) / cell_m
         cv2.fillPoly(plots, [np.round(corners * 16).astype(np.int32)], 1, shift=4)
     return plots
 
@@ -276,7 +283,7 @@ def _walls_m(structure: Structure) -> tuple[float, float]:
         return SMALL_SHED_M, SMALL_SHED_M
     if structure.kind == "church":
         wide_m = boxed(structure.outline_m).short_m
-        if wide_m < CHAPEL_M:
+        if wide_m < CHAPEL_M and not structure.towers:
             # Judgement: half as high as wide, and over a door.
             low_m = max(0.55 * wide_m, 2.6)
             return low_m, low_m

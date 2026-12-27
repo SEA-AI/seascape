@@ -54,7 +54,7 @@ SKINS: dict[Part, thermal.Zone] = {
     Part.RAIL: thermal.ZONES["paint_hull"],
     Part.IRON: thermal.ZONES["paint_hull"],
 }
-# Judgement: between a round tower's 15 degrees a side and an octagon's 45.
+# Judgement: between a round tower's 15 degrees a side and a ledge's 90.
 ROUND_RAD = math.radians(40.0)
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
@@ -154,14 +154,18 @@ def raised(
 def _seen(footprints: Sequence[Footprint], views: Sequence[View]) -> np.ndarray:
     """Which stand between the sides of any view's frame, (N,)."""
     low = np.array([(*f.outline_m.min(0), f.foot_m) for f in footprints])
-    high = np.array(
-        [(*f.outline_m.max(0), f.ground_m + f.height_m) for f in footprints]
-    )
+    high = np.array([(*f.outline_m.max(0), _top_m(f)) for f in footprints])
     # Judgement: no balcony or eaves stand 8 m out.
     low -= np.array([8.0, 8.0, 0.0])
-    high += np.array([8.0, 8.0, SPIRE_M])
+    high += np.array([8.0, 8.0, 0.0])
     seen = [boxes_framed(view, low, high) for view in views]
     return np.any(seen, axis=0)
+
+
+def _top_m(footprint: Footprint) -> float:
+    """The most any part of it stands up to in world."""
+    towers_m = [tower.height_m or 0.0 for tower in footprint.towers]
+    return footprint.ground_m + max([footprint.height_m + SPIRE_M, *towers_m])
 
 
 def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:

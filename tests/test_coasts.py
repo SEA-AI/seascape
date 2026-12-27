@@ -123,6 +123,14 @@ def test_the_shore_lies_at_its_range_and_bearing(bearing_deg: float) -> None:
         assert 0.0 <= aim[1] < 8.0
 
 
+def test_a_church_s_tower_stands_on_its_cells_too() -> None:
+    belfry = BellTower(_square(15.0, 0.0, 8.0, 8.0), None)
+    church = Structure(_square(0.0, 0.0, 30.0, 15.0), "church", None, (belfry,))
+    stood = coasts.built_on([church], 100, -49.5, 1.0)
+    # By hand: a cell 2.5 m past the church's end, inside the tower's 4 m.
+    assert stood[67, 50] == 1
+
+
 def test_no_other_land_lies_before_the_shore() -> None:
     """A skerry 100 m off the shore, all along its west."""
     chart = _chart()
@@ -842,6 +850,20 @@ def test_a_church_takes_the_towers_mapped_in_it() -> None:
     assert (alone.kind, alone.towers) == ("tower", ())
 
 
+def test_only_a_small_church_without_a_tower_is_low() -> None:
+    belfry = BellTower(_square(-6.0, 0.0, 3.0, 3.0), 20.0)
+    chapel = Structure(_square(0.0, 0.0, 16.0, 6.0), "church", None)
+    spot = coasts.Spot((0.0, 0.0), np.eye(2))
+    ground = coasts.ground(_chart(), substream(0, "ground"))
+    low_m, high_m = (
+        coasts.founded(it, ground, spot, RADIUS_M, substream(0, "walls")).height_m
+        for it in (chapel, chapel._replace(towers=(belfry,)))
+    )
+    # By hand: 0.55 of 6 m, and the least of any church.
+    assert low_m == pytest.approx(3.3)
+    assert high_m > 7.0
+
+
 def test_a_church_s_tower_goes_where_its_church_does() -> None:
     corner = _square(-12.0, 0.0, 5.0, 5.0)
     outline = _square(0.0, 0.0, 30.0, 15.0)
@@ -883,6 +905,22 @@ def test_a_round_lighthouse_has_no_flat_sides(monkeypatch: pytest.MonkeyPatch) -
     # By hand: a corner of 24 sides leans half of 15 degrees from the side beside it.
     leans = np.degrees(np.arccos(np.clip((shaded * flat).sum(1), -1.0, 1.0)))
     assert np.isclose(leans, 7.5, atol=0.5).any()
+
+
+def test_a_lighthouse_with_eight_sides_keeps_them_flat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flared as Guia's is, where its sides turn by less than 40 degrees."""
+    flared = Stage(to_m=20.0, foot_m=5.0, head_m=45.0, paint="white")
+    tower = BEAM.tower._replace(sides=8, stages=(flared,))
+    light = BEAM.model_copy(update={"tower": tower})
+    _mapped(monkeypatch, _chart(), {"light": light})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    mesh = bpy.data.objects["light"].data
+    shaded = np.array([n.vector for n in mesh.corner_normals])
+    flat = np.array([p.normal for p in mesh.polygons for _ in p.loop_indices])
+    np.testing.assert_allclose(shaded, flat, atol=1e-3)
 
 
 def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
