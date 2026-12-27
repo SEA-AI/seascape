@@ -40,8 +40,8 @@ RELIEF_M, RELIEF_REACH_M = 0.9, 150.0
 # Judgement: a town is where this share of the ground this many cells about is built on.
 TOWN, TOWN_CELLS = 0.3, 9
 # Judgement: walls where the map gives none: a house's two storeys, a small
-# shed's, a large one's, a block's two to four, a church's, a tower's
-# and a pier's, and how high a boat's deck floats.
+# shed's, a large one's, a block's two to four, a church's, a tower's,
+# a pier's and a fort's, whose lengths have to meet, and how high a boat's deck floats.
 WALLS_M: dict[Kind, tuple[float, float]] = {
     "house": (4.5, 6.5),
     "block": (5.5, 11.0),
@@ -49,6 +49,7 @@ WALLS_M: dict[Kind, tuple[float, float]] = {
     "church": (7.0, 11.0),
     "tower": (12.0, 25.0),
     "pier": (0.6, 0.6),
+    "fort": (6.0, 6.0),
     "boat": (0.9, 1.4),
 }
 SMALL_SHED_M2, SMALL_SHED_M = 60.0, 3.0

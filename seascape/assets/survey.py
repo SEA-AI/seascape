@@ -25,16 +25,16 @@ from rasterio.errors import RasterioIOError
 from rasterio.features import rasterize
 from rasterio.transform import Affine, from_origin
 from rasterio.warp import Resampling, reproject, transform, transform_bounds
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry import LinearRing, LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
-from shapely.ops import polygonize, unary_union
+from shapely.ops import polygonize, substring, unary_union
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
 
 from seascape import atomic
 from seascape.assets import digest
-from seascape.physics.buildings import STOREY_M, Kind, Style
+from seascape.physics.buildings import RAMPART_M, STOREY_M, Kind, Style
 from seascape.physics.coasts import BUILT, NONE, TREES
 from seascape.physics.terrain import Shore
 from seascape.physics.trees import WoodsName
@@ -108,6 +108,13 @@ SHEDS = (
 SHED_M2, HOUSE_M2 = 35.0, 130.0
 # Judgement: smaller plans and corners than these never show.
 PLAN_M2, CORNER_M = 8.0, 0.2
+# Judgement: of https://wiki.openstreetmap.org/wiki/Key:castle_type, what has ramparts
+# in Europe. Most of the rest are palaces and manors.
+FORTIFIED, CASTLES = ("fort", "citywalls", "city_gate"), ("defensive", "fortress")
+# Judgement: a town wall is built in lengths, each level, that step down a slope.
+LENGTH_M = 24.0
+# Judgement: rounder than a hexagon, by its area over that of a circle as long round.
+ROUND = 0.92
 TAGS = {
     "use": "building",
     "levels": "building:levels",
@@ -158,9 +165,11 @@ def ask(lat_deg: float, lon_deg: float) -> list[Item]:
     around = f"{south},{west},{north},{east}"
     docks = "|".join(WATERWAYS)
     made = "|".join([*DECKS_M, *TOWERS])
+    held = "|".join([*FORTIFIED, "castle"])
     query = f"""[out:json][timeout:{TIMEOUT_S}][bbox:{around}];(
         way[natural=coastline]; wr[natural=water]; wr[waterway~"^({docks})$"];
         wr[building]; nwr[man_made~"^({made})$"];
+        way[barrier=city_wall]; wr[historic~"^({held})$"];
     );out geom;"""
     request = urllib.request.Request(
         OVERPASS,
@@ -296,28 +305,85 @@ def _kind(use: str, area_m2: float) -> Kind:
     return "house" if area_m2 < HOUSE_M2 else "block"
 
 
+def _fortified(tags: dict[str, str]) -> bool:
+    return (
+        tags.get("barrier") == "city_wall"
+        or tags.get("historic") in FORTIFIED
+        or tags.get("castle_type") in CASTLES
+    )
+
+
+def _stone(tags: dict[str, str], shape: Polygon) -> bool:
+    """Whether a building is a work of defence: said to be, or for want of any use, a
+    wall or a round tower.
+    """
+    turns = 4 * math.pi * shape.area / shape.length**2
+    tower = tags.get("building:material") == "stone" and turns > ROUND
+    vague = tags["building"] == "yes" and "castle_type" not in tags
+    guessed = vague and (tower or tags.get("barrier") == "wall")
+    return _fortified(tags) or guessed
+
+
+def _ramparts(within: BaseGeometry, along: LineString) -> Iterable[Polygon]:
+    """The wall round `within`, or `along` a line that encloses nothing, in lengths."""
+    lines = [_from_mid_edge(face.exterior) for face in _polygons(within)] or [along]
+    for line in lines:
+        for start, stop in pairwise(_cuts_m(line)):
+            piece = substring(line, start, stop)
+            yield from _polygons(
+                piece.buffer(RAMPART_M / 2, cap_style="flat", join_style="mitre")
+            )
+
+
+def _cuts_m(line: LineString) -> np.ndarray:
+    """Where along `line` its lengths meet: off its corners, which a cut would notch."""
+    cuts = np.linspace(0.0, line.length, max(1, round(line.length / LENGTH_M)) + 1)
+    corners = np.cumsum(np.r_[0.0, np.hypot(*np.diff(np.array(line.coords).T))])
+    side = np.searchsorted(corners[1:-1], cuts[1:-1])
+    low, high = corners[side], corners[side + 1]
+    clear = np.minimum(RAMPART_M, (high - low) / 2)
+    cuts[1:-1] = np.clip(cuts[1:-1], low + clear, high - clear)
+    return cuts
+
+
+def _from_mid_edge(ring: LinearRing) -> LineString:
+    """`ring` cut open away from its corners, where a cut would leave a notch."""
+    corners = np.array(ring.coords)[:-1]
+    middle = (corners[0] + corners[-1]) / 2
+    return LineString([middle, *corners, middle])
+
+
+def _shape(plan: _Plan, item: Item, made: str) -> BaseGeometry:
+    """What an element covers, a pier's line and a tower's point widened."""
+    if item["type"] == "node" and made in TOWERS:
+        at = plan.points([item])[0]
+        return Point(at).buffer(TOWER_RADIUS_M, quad_segs=3)
+    shape = plan.area(item)
+    if made in DECKS_M and shape.is_empty and item["type"] == "way":
+        return plan.line(item).buffer(DECKS_M[made] / 2, cap_style="flat")
+    return shape
+
+
 def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, str]]]:
     """Each one's plan, kind, walls' height or NaN, and tags."""
     for item, tags in plan.items:
         made, use = tags.get("man_made", ""), tags.get("building", "no")
-        shape, high_m = plan.area(item), _height_m(tags)
+        shape, high_m = _shape(plan, item, made), _height_m(tags)
+        parts, kind = _polygons(shape), None
         if made in DECKS_M:
-            if shape.is_empty and item["type"] == "way":
-                wide_m = DECKS_M[made]
-                shape = plan.line(item).buffer(wide_m / 2, cap_style="flat")
-            high_m = math.nan
-        elif item["type"] == "node":
-            at = plan.points([item])[0]
-            shape = Point(at).buffer(TOWER_RADIUS_M, quad_segs=3)
-        for part in _polygons(shape):
+            kind, high_m = "pier", math.nan
+        elif made in TOWERS:
+            kind = "tower"
+        elif use == "no" and _fortified(tags):
+            kind, parts = "fort", _ramparts(shape, plan.line(item))
+        elif use in ("no", "roof"):
+            continue
+        for part in parts:
             if part.area < PLAN_M2 or not SQUARE.contains(part):
                 continue
-            if made in DECKS_M:
-                yield part, "pier", high_m, tags
-            elif made in TOWERS:
-                yield part, "tower", high_m, tags
-            elif use not in ("no", "roof"):
-                yield part, _kind(use, part.area), high_m, tags
+            stone = kind is None and _stone(tags, part)
+            its = kind or ("fort" if stone else _kind(use, part.area))
+            yield part, its, high_m, tags
 
 
 def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, Any]:

@@ -12,9 +12,12 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    CORDON_OUT_M,
     LOUVRE,
     MANNERS,
+    PARAPET_M,
     PROUD_M,
+    RAMPART_M,
     SPIRE_M,
     STONE,
     STUCCO,
@@ -48,6 +51,8 @@ L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], flo
 ROUND = 8.0 * np.array(
     [(math.cos(a), math.sin(a)) for a in np.linspace(0.0, math.tau, 24, endpoint=False)]
 )
+# By hand: a tower whose sides are as long as a town wall is thick.
+OCTAGON = ROUND[::3] * RAMPART_M / np.linalg.norm(ROUND[3] - ROUND[0])
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
 AWAY_M = np.array([900.0, -700.0])
@@ -163,6 +168,106 @@ def _height_m(roof: list[np.ndarray], y: float) -> float:
 
 def test_a_high_rise_has_a_flat_roof() -> None:
     assert not any(_of(_grown(HOUSE, "block", 40.0, s), Part.ROOF) for s in SEEDS)
+
+
+RAMPART = np.array([[0, 0], [24, 0], [24, RAMPART_M], [0, RAMPART_M]], float)
+PARAPET_TOP_M = FLOOR_M + 6.0 + PARAPET_M[1]
+
+
+def _openings(outline: np.ndarray, edge: int) -> np.ndarray:
+    """(N,), whether the parapet leaves points along `outline`'s `edge` open."""
+    faces = _grown(outline, "fort", 6.0, 0)
+    merlons = [f for f in _of(faces, Part.MASONRY) if (f[:, 2] == PARAPET_TOP_M).all()]
+    a, b = outline[edge], outline[(edge + 1) % len(outline)]
+    inward = np.array([a[1] - b[1], b[0] - a[0]]) / np.linalg.norm(b - a)
+    points = a + np.linspace(0.02, 0.98, 400)[:, None] * (b - a) + 0.3 * inward
+    return ~np.any([within(m[:, :2], points) for m in merlons], axis=0)
+
+
+@pytest.mark.parametrize(
+    ("outline", "edge"),
+    [
+        *((HOUSE, edge) for edge in range(4)),
+        (ROUND, 3),
+        (ROUND * 0.4, 3),
+        (OCTAGON, 3),
+    ],
+)
+def test_a_keep_has_a_parapet_with_openings_on_every_side(
+    outline: np.ndarray, edge: int
+) -> None:
+    # Judgement: under half of it is open.
+    assert 0.1 < _openings(outline, edge).mean() < 0.5
+
+
+def test_the_ends_of_a_length_of_town_wall_stay_open_to_the_next() -> None:
+    # By hand: the middle of an end, clear of the parapets along the sides.
+    assert _openings(RAMPART, 1)[150:250].all()
+    assert _openings(RAMPART, 0).mean() < 0.4
+
+
+def test_a_fort_s_stones_are_boxes_open_only_where_they_stand_on_something() -> None:
+    faces = _of(_grown(HOUSE, "fort", 6.0, 0), Part.MASONRY)
+    edges = {
+        (*np.round(a, 6), *np.round(b, 6))
+        for face in faces
+        for a, b in zip(face, np.roll(face, -1, 0), strict=True)
+    }
+    open_m = {edge[2] for edge in edges if (*edge[3:], *edge[:3]) not in edges}
+    assert open_m == {FOOT_M, FLOOR_M + 6.0}
+
+
+@pytest.mark.parametrize(
+    "outline",
+    [
+        pytest.param(HOUSE, id="square"),
+        pytest.param([[0, 0], [24, 0], [0, 24]], id="acute"),
+        pytest.param([[0, 0], [24, 0], [0, 10]], id="sharp"),
+    ],
+)
+def test_no_two_merlons_of_a_fort_share_room(outline: np.ndarray) -> None:
+    faces = _of(_grown(np.array(outline, float), "fort", 6.0, 0), Part.MASONRY)
+    tops = [f[:, :2] for f in faces if (f[:, 2] == PARAPET_TOP_M).all()]
+    points = np.random.default_rng(0).uniform(0.0, 24.0, (20000, 2))
+    assert np.sum([within(top, points) for top in tops], axis=0).max() == 1
+
+
+def test_a_keep_as_wide_as_a_town_wall_has_a_parapet_all_round() -> None:
+    keep = RAMPART_M * np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
+    assert not any(_openings(keep, edge).all() for edge in range(4))
+
+
+def test_a_fort_stands_where_two_of_its_sides_are_in_line() -> None:
+    outline = np.array([[0, 0], [5, 0], [10, 0], [10, 10]], float)
+    corners = np.array(_grown(outline, "fort", 6.0, 0).corners, float)
+    assert corners[:, 1].min() == pytest.approx(-CORDON_OUT_M)
+
+
+def test_a_cordon_runs_on_from_one_length_of_wall_to_the_next() -> None:
+    corners = np.array(_grown(RAMPART, "fort", 6.0, 0).corners, float)
+    assert corners[:, 1].min() == pytest.approx(-CORDON_OUT_M)
+    assert (corners[:, 0].min(), corners[:, 0].max()) == pytest.approx((0.0, 24.0))
+
+
+def test_a_fort_stands_whole_and_blank_on_its_outline() -> None:
+    faces = _grown(L_SHAPE, "fort", 6.0, 0)
+    assert set(faces.parts) == {Part.MASONRY}
+    corners = np.array(faces.corners, float)
+    assert corners[:, 2].min() == FOOT_M
+    tops = [f for f in _of(faces, Part.MASONRY) if (f[:, 2] == FLOOR_M + 6.0).all()]
+    points = np.random.default_rng(0).uniform(0.0, 40.0, (1000, 2))
+    points = points[within(L_SHAPE, points)]
+    assert np.any([within(top[:, :2], points) for top in tops], axis=0).all()
+
+
+@pytest.mark.parametrize(("style", "count"), [("british", 0), ("portuguese", 5)])
+def test_a_portuguese_fort_has_a_turret_on_each_outer_corner(
+    style: Style, count: int
+) -> None:
+    corners = np.array(_grown(L_SHAPE, "fort", 6.0, 0, style).corners, float)
+    high = corners[corners[:, 2] > PARAPET_TOP_M + 1.0, :2]
+    near = np.linalg.norm(high[:, None] - L_SHAPE, axis=-1) < 2.0
+    assert near.any(axis=0).sum() == count
 
 
 # 10 m long, its beam 3.2 m, by hand.
@@ -893,6 +998,29 @@ def test_the_tide_leaves_a_wall_dark_and_as_cold_as_the_water(tmp_path: Path) ->
     # Judgement: 0.1 K, as the render's grain moves a median by less.
     assert low == pytest.approx(float(lwir.brightness_temperature(wet)), abs=0.1)
     assert high > low + 3.0
+
+
+@pytest.mark.render
+def test_masonry_shows_its_blocks_and_warms_as_rock(tmp_path: Path) -> None:
+    """Beside a wall of its town's bricks in the same paint, both in the sun."""
+    spread, kelvin = {}, {}
+    for part in (Part.MASONRY, Part.TRIM):
+        for band in ("eo", "ir"):
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            sky = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
+            around = heat.surroundings(variant(sky=sky))
+            faces = Faces()
+            corners = [(0, 0, 0), (8, 0, 0), (8, 0, 8), (0, 0, 8)]
+            faces.add(corners, part, (0.35, 0.35, 0.35))
+            warm = around if band == "ir" else None
+            seen = _front(faces, warm, (8.0, 8.0), tmp_path, samples=128)[..., 0]
+            if band == "eo":
+                spread[part] = seen.std() / seen.mean()
+            else:
+                kelvin[part] = float(lwir.brightness_temperature(np.median(seen)))
+    # Judgement: 1.3 times and 0.1 K, as the render's grain gives less.
+    assert spread[Part.MASONRY] > 1.3 * spread[Part.TRIM]
+    assert kelvin[Part.MASONRY] < kelvin[Part.TRIM] - 0.1
 
 
 @pytest.mark.usefixtures("empty_blend")

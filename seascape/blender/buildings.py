@@ -26,6 +26,8 @@ from seascape.blender.land_heat import ranged
 from seascape.blender.rigs import View, boxes_framed
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
+    ASHLAR_M,
+    ASHLAR_SHADE,
     BAR_EVERY_M,
     BAR_M,
     HANDRAIL_M,
@@ -51,6 +53,7 @@ WALLS: dict[Style, thermal.Zone] = {
 }
 SKINS: dict[Part, thermal.Zone] = {
     Part.QUAY: thermal.ROCK,
+    Part.MASONRY: thermal.ROCK,
     Part.RAIL: thermal.ZONES["paint_hull"],
     Part.IRON: thermal.ZONES["paint_hull"],
 }
@@ -221,6 +224,8 @@ def _skin(
         colour, moss = _mossy(tree, colour)
     if part is Part.QUAY:
         colour, damp = _tidal(tree, colour)
+    if part is Part.MASONRY:
+        colour = _coursed(tree, colour)
     if heat is None:
         skin = _painted(tree, colour, window)
     else:
@@ -319,6 +324,21 @@ def _mossy(
     share = patch * worn * (low * 1.7 + 0.1)
     mossed = _over(tree, share, grows) * pitched * 0.75
     return _mixed(tree, mossed, colour, MOSS), mossed
+
+
+def _coursed(
+    tree: bpy.types.NodeTree, colour: bpy.types.NodeSocket
+) -> bpy.types.NodeSocket:
+    """`colour` with each block of stone a little its own."""
+    wide_m, tall_m = ASHLAR_M
+    here = tree.nodes.new("ShaderNodeNewGeometry")
+    at, normal = here.outputs["Position"], here.outputs["Normal"]
+    ahead = vector(tree, "CROSS_PRODUCT", (0.0, 0.0, 1.0), normal)
+    along_m = Num(tree, vector(tree, "DOT_PRODUCT", at, ahead))
+    course = (Num(tree, separate(tree, at)[2]) / tall_m).op("FLOOR")
+    block = (along_m / wide_m + course * 0.5).op("FLOOR")
+    drawn = Num(tree, separate(tree, _draws(tree, course, block, course * 0.37))[0])
+    return vector(tree, "SCALE", colour, 1.0 - drawn * ASHLAR_SHADE)
 
 
 def _tidal(
