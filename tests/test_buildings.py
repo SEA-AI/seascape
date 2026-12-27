@@ -12,6 +12,8 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    MANNERS,
+    SPIRE_M,
     Facade,
     Faces,
     Footprint,
@@ -173,6 +175,18 @@ def test_a_spire_rises_as_its_region_builds(style: Style, over_tower: float) -> 
     top_m = np.array(_grown(SHED, "church", 9.0, 0, style).corners)[:, 2].max()
     # By hand: a tower 8 m wide stands 12 m over the walls, the spire on it.
     assert top_m == pytest.approx(FLOOR_M + 9.0 + 12.0 + over_tower * 8.0)
+
+
+@pytest.mark.parametrize("style", MANNERS)
+@pytest.mark.parametrize("kind", ["house", "block", "shed", "church"])
+def test_nothing_stands_higher_over_its_walls_than_spires_may(
+    style: Style, kind: Kind
+) -> None:
+    tops = [
+        max(c[2] for c in _grown(SHED, kind, 9.0, seed, style).corners)
+        for seed in range(5)
+    ]
+    assert max(tops) <= FLOOR_M + 9.0 + SPIRE_M + 1e-6
 
 
 def test_a_spire_stands_only_where_the_plan_has_room_for_it() -> None:

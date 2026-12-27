@@ -37,6 +37,8 @@ SLAB_M, RAIL_M = 0.2, 1.0
 # Judgement: an iron rail's bars, their scrolls as a little more width, and its foot and
 # handrail.
 BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
+# Judgement: a church tower's widest, and its walls' height over the nave's in widths.
+TOWER_M, BELFRY = 8.0, 1.5
 # Judgement: the most storeys under an old town's iron balconies.
 IRON_LEVELS = 6
 
@@ -271,6 +273,9 @@ MANNERS: dict[Style, Manner] = {
         surround=LIMESTONE,
     ),
 }
+# The most a spire of any region stands over its church's walls: the tallest thing on
+# any of them, which test_nothing_stands_higher_over_its_walls_than_spires_may pins.
+SPIRE_M = TOWER_M * (BELFRY + max(manner.spire_rise for manner in MANNERS.values()))
 # Judgement: sheet cladding, bitumen and gravel, brick, render, planks.
 CLADDING: tuple[Rgb, ...] = (
     (0.35, 0.36, 0.36),
@@ -958,10 +963,9 @@ def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     ridge spans, a mansard with the spire over its middle where the plan has room.
     """
     box, top_m, manner = design.box, design.top_m, design.manner
-    # Judgement: a tower's width of its nave's, and its walls' and spire's height of
-    # that width.
-    side = min(0.45 * box.short_m, 8.0)
-    belfry_m = top_m + 1.5 * side
+    # Judgement: a tower's width of its nave's, 0.45.
+    side = min(0.45 * box.short_m, TOWER_M)
+    belfry_m = top_m + BELFRY * side
     at = box.middle
     if design.oblong:
         # Judgement: 30 cm proud of the end wall.

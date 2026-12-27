@@ -29,6 +29,7 @@ from seascape.physics.buildings import (
     HANDRAIL_M,
     MANNERS,
     RAIL_M,
+    SPIRE_M,
     Faces,
     Footprint,
     Part,
@@ -142,9 +143,9 @@ def _seen(footprints: Sequence[Footprint], views: Sequence[View]) -> np.ndarray:
     high = np.array(
         [(*f.outline_m.max(0), f.ground_m + f.height_m) for f in footprints]
     )
-    # Judgement: no balcony, eaves or spire stands out more.
+    # Judgement: no balcony or eaves stand 8 m out.
     low -= np.array([8.0, 8.0, 0.0])
-    high += np.array([8.0, 8.0, 32.0])
+    high += np.array([8.0, 8.0, SPIRE_M])
     seen = [boxes_framed(view, low, high) for view in views]
     return np.any(seen, axis=0)
 
