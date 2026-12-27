@@ -236,6 +236,19 @@ def test_nothing_stands_through_a_neighbour() -> None:
                 assert stacked or cv2.intersectConvexConvex(body, other)[0] == 0.0
 
 
+def test_what_stands_on_a_quay_keeps_clear_of_a_crane() -> None:
+    """All over a quay, so nothing but lines and what hangs on the wall is left."""
+    chart = _chart([Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)])
+    walls, _, _ = _laid(chart)
+    kept = _square(400.0, -200.0, 50.0, 50.0)
+    for seed in range(5):
+        seen, rng = [True] * len(walls), substream(seed, "quays")
+        faces = quays.dressed(chart, walls, HIGH_WATER_M, seen, rng, [kept])
+        for body in _bodies(faces):
+            shared_m2, _ = cv2.intersectConvexConvex(body, kept.astype(np.float32))
+            assert shared_m2 == 0.0
+
+
 def test_containers_end_to_end_from_two_sides_do_not_overlap() -> None:
     """Drawn from corners at far ends, as from facing sides of a pier."""
     lot = quays._Lot(np.zeros((16, 16), np.uint8), 32.0, [])

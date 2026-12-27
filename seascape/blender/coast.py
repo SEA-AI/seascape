@@ -40,6 +40,7 @@ from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
 from seascape.physics import (
     coasts,
+    cranes,
     earth,
     lighthouses,
     quays,
@@ -99,7 +100,7 @@ def add_coast(
     # Before the coast's own materials, which would rename a landmark's:
     # test_landmarks_radiate_as_their_zones.
     landmarks = {
-        which: _landmark(coast.chart, which, mark, described.style, heat)
+        which: _landmark(coast.chart, which, mark, described.style, heat, seed)
         for which, mark in described.landmarks.items()
     }
     shore = described.shore
@@ -152,6 +153,14 @@ def add_coast(
         described.high_water_m,
         _in_view(walls, spot, views),
         substream(seed, "coast/quays"),
+        [
+            coasts.plot(
+                (mark.east_m, mark.north_m),
+                math.radians(mark.facing_deg),
+                landmarks[which].base_m,
+            )
+            for which, mark in described.landmarks.items()
+        ],
     )
     _pave(faces, walls)
     if faces.corners:
@@ -219,7 +228,12 @@ class _Built(NamedTuple):
 
 
 def _landmark(
-    chart: str, which: str, mark: library.Landmark, style: Style, heat: Heat | None
+    chart: str,
+    which: str,
+    mark: library.Landmark,
+    style: Style,
+    heat: Heat | None,
+    seed: int,
 ) -> _Built:
     """The landmark `which` in the band's materials, its foot at the origin and its
     front to +Y.
@@ -231,6 +245,10 @@ def _landmark(
     elif isinstance(mark, library.MooredShip):
         hull = thermal.ZONES["paint_hull"]
         parts = [raised(which, ships.grown(mark.ship), style, heat, hull, rounded=True)]
+    elif isinstance(mark, library.Crane):
+        faces = cranes.grown(mark.crane, substream(seed, f"coast/{which}"))
+        tyres = thermal.ZONES["rubber"]
+        parts = [raised(which, faces, style, heat, tyres, rounded=True)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)

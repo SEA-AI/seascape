@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from seascape.physics.buildings import WHITE, Facade, Faces, Part, Rgb, ring
+from seascape.physics.buildings import WHITE, Facade, Faces, Part, Rgb, ring, spar
 
 # Judgement: linear RGB of fresh paint and tarred rope, by the look of photographs.
 BLACK: Rgb = (0.022, 0.022, 0.025)
@@ -72,9 +72,8 @@ LINK_M, LINK_THICK_M, SAG_M = (0.56, 0.32), 0.09, 0.35
 GAFF_DOWN_M = 4.0
 # Judgement: an ensign's length and height, and its staff's.
 ENSIGN_M, STAFF_M = (4.2, 2.2), 6.0
-# Judgement: spars are drawn with 12 sides, which shade round, links with 6 and ropes
-# with 3.
-SPAR_SIDES, LINK_SIDES, ROPE_SIDES = 12, 6, 3
+# Judgement: links are drawn with 6 sides and ropes with 3.
+LINK_SIDES, ROPE_SIDES = 6, 3
 # Judgement: the thickness of a shroud and of a stay.
 SHROUD_M, STAY_M = 0.05, 0.035
 # Judgement: the rungs across the shrouds, and how far apart they are.
@@ -329,7 +328,7 @@ def _chain(faces: Faces, high: np.ndarray, low: np.ndarray) -> None:
             across = np.cross(along, across)
         corners = (a + b) / 2 + bend @ np.array([along, across])
         for p, q in zip(corners, np.roll(corners, -1, axis=0), strict=True):
-            _spar(faces, p, q, LINK_THICK_M, LINK_THICK_M, RUST, LINK_SIDES)
+            spar(faces, p, q, LINK_THICK_M, LINK_THICK_M, RUST, LINK_SIDES)
 
 
 def _beside(ship: Ship, side: float, y_m: float, up_m: float) -> np.ndarray:
@@ -386,7 +385,7 @@ def _sides(faces: Faces, ship: Ship) -> None:
             foot = _beside(ship, side, y_m, ship.rail_m - DAVIT_DOWN_M)
             up_m, out_m, aft_m = DAVIT_M
             head = np.array([foot[0] + side * out_m, y_m - aft_m, ship.rail_m + up_m])
-            _spar(faces, foot, head, DAVIT_WIDE_M, TAPER * DAVIT_WIDE_M, BLACK)
+            spar(faces, foot, head, DAVIT_WIDE_M, TAPER * DAVIT_WIDE_M, BLACK)
         if ship.steps_m is not None:
             for up_m in np.arange(BOOT_M + 0.6, ship.rail_m - 1.0, STEP_EVERY_M):
                 at = (ship.steps_m, float(up_m))
@@ -397,9 +396,9 @@ def _cowl(faces: Faces, foot: np.ndarray) -> None:
     """A pipe out of the deck, its wide mouth turned forward."""
     # Judgement: a man and a half high and as wide as an arm is long.
     neck, mouth = (foot + np.array([0.0, *to]) for to in ((0.0, 1.9), (0.55, 2.3)))
-    _spar(faces, foot, neck, 0.7, 0.7, BUFF)
-    _spar(faces, neck - [0.0, 0.2, 0.15], mouth, 0.8, 1.4, BUFF)
-    _spar(faces, mouth, mouth + 0.02 * (mouth - neck), 1.25, 1.25, WHITE)
+    spar(faces, foot, neck, 0.7, 0.7, BUFF)
+    spar(faces, neck - [0.0, 0.2, 0.15], mouth, 0.8, 1.4, BUFF)
+    spar(faces, mouth, mouth + 0.02 * (mouth - neck), 1.25, 1.25, WHITE)
 
 
 def _figurehead(faces: Faces, ship: Ship) -> None:
@@ -416,12 +415,12 @@ def _figurehead(faces: Faces, ship: Ship) -> None:
             (up_m + 2.9, 1.1),
         )
     )
-    _spar(faces, feet, chest, 0.6, 1.15, WHITE)
-    _spar(faces, chest, chin, 1.15, 0.45, WHITE)
-    _spar(faces, chin, crown, 0.6, 0.45, WHITE)
+    spar(faces, feet, chest, 0.6, 1.15, WHITE)
+    spar(faces, chest, chin, 1.15, 0.45, WHITE)
+    spar(faces, chin, crown, 0.6, 0.45, WHITE)
     for side in (-1.0, 1.0):
         aft = _beside(ship, side, feet[1] - 3.3, up_m - 0.9)
-        _spar(faces, aft, feet, 0.3, 0.5, GILT)
+        spar(faces, aft, feet, 0.3, 0.5, GILT)
 
 
 def _ensign(faces: Faces, ship: Ship) -> None:
@@ -429,7 +428,7 @@ def _ensign(faces: Faces, ship: Ship) -> None:
     foot = np.array([0.0, 1.2 - ship.long_m / 2, ship.rail_m])
     # Judgement: the staff leans aft by a quarter of its height.
     tip = foot + STAFF_M * np.array([0.0, -0.24, 0.97])
-    _spar(faces, foot, tip, 0.14, 0.1, BUFF)
+    spar(faces, foot, tip, 0.14, 0.1, BUFF)
     long_m, tall_m = ENSIGN_M
     folds = np.linspace(0.0, 1.0, 9)
     # Judgement: a light wind lets it droop, in two waves.
@@ -494,7 +493,7 @@ def _mast(faces: Faces, ship: Ship, mast: Mast) -> None:
     for foot_m, head_m, thick_m, ahead_m in _lengths(ship, mast):
         ahead = np.array([0.0, ahead_m, 0.0])
         foot, head = (_at(ship, mast, z) + ahead for z in (foot_m, head_m))
-        _spar(faces, foot, head, thick_m, TAPER * thick_m, rgb)
+        spar(faces, foot, head, thick_m, TAPER * thick_m, rgb)
     for up_m, wide in zip((mast.top_m, mast.trees_m), PLATFORMS, strict=True):
         side_m, low_m = wide * wide_m, up_m - PLATFORM_M
         plan = ring(4, 1.0) * np.array([side_m, PLATFORM_DEEP * side_m])
@@ -508,13 +507,13 @@ def _mast(faces: Faces, ship: Ship, mast: Mast) -> None:
         # Judgement: it sinks a tenth of the way into the mast.
         middle[1] += 0.9 * (mast_m + thick_m) / 2
         for end in (middle - reach, middle + reach):
-            _spar(faces, middle, end, thick_m, thick_m / 2, rgb)
+            spar(faces, middle, end, thick_m, thick_m / 2, rgb)
     if mast.gaff_m > 0.0:
         # Judgement: it rises by 40 degrees.
         jaw = _at(ship, mast, mast.top_m - GAFF_DOWN_M) - [0.0, wide_m / 2, 0.0]
         peak = jaw + mast.gaff_m * np.array([0.0, -0.77, 0.64])
         thick_m = mast.gaff_m / 40
-        _spar(faces, jaw, peak, thick_m, TAPER * thick_m, rgb)
+        spar(faces, jaw, peak, thick_m, TAPER * thick_m, rgb)
     _shrouds(faces, ship, mast)
 
 
@@ -555,9 +554,9 @@ def _stays(faces: Faces, ship: Ship) -> None:
     ends, starts = (foot + share * (tip - foot) for share in SPRIT_PARTS)
     masts = sorted(ship.masts, key=lambda mast: -mast.at_m)
     wide_m = masts[0].wide_m
-    _spar(faces, foot, ends, wide_m, TAPER * wide_m, FADED)
+    spar(faces, foot, ends, wide_m, TAPER * wide_m, FADED)
     thin_m = TOPMAST * wide_m
-    _spar(faces, starts, tip, thin_m, TAPER * thin_m, FADED)
+    spar(faces, starts, tip, thin_m, TAPER * thin_m, FADED)
     for ahead, mast in zip([None, *masts], masts, strict=False):
         if ahead is None:
             feet = [foot + share * (tip - foot) for share in SPRIT_STAYS]
@@ -571,28 +570,4 @@ def _stays(faces: Faces, ship: Ship) -> None:
 def _rope(
     faces: Faces, a: np.ndarray | tuple[float, ...], b: np.ndarray, thick_m: float
 ) -> None:
-    _spar(faces, np.array(a), b, thick_m, thick_m, TARRED, ROPE_SIDES)
-
-
-def _spar(
-    faces: Faces,
-    a: np.ndarray,
-    b: np.ndarray,
-    wide_a_m: float,
-    wide_b_m: float,
-    rgb: Rgb,
-    sides: int = SPAR_SIDES,
-) -> None:
-    """A closed round bar between two points, (3,), `wide_a_m` and `wide_b_m` thick."""
-    along = (b - a) / math.dist(a, b)
-    aside = np.eye(3)[np.argmin(np.abs(along))]
-    u = np.cross(along, aside)
-    u /= np.linalg.norm(u)
-    basis = np.array([u, np.cross(along, u)])
-    low: list[list[float]] = (a + ring(sides, wide_a_m) @ basis).tolist()
-    high: list[list[float]] = (b + ring(sides, wide_b_m) @ basis).tolist()
-    for i in range(sides):
-        k = (i + 1) % sides
-        faces.add([low[i], low[k], high[k], high[i]], Part.IRON, rgb)
-    faces.add(low[::-1], Part.IRON, rgb)
-    faces.add(high, Part.IRON, rgb)
+    spar(faces, np.array(a), b, thick_m, thick_m, TARRED, ROPE_SIDES)

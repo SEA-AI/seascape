@@ -59,6 +59,8 @@ WOODEN_LEVELS = 4
 BOARD_M, PROUD_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
 BOATHOUSE_M2 = 200.0
+# Judgement: enough sides that a bar shades round.
+SPAR_SIDES = 12
 
 # Judgement: how thick a town wall is, its parapet's size, how long that runs between
 # its gun openings, and how wide those are.
@@ -1470,6 +1472,31 @@ def ring(sides: int, width_m: float) -> np.ndarray:
     turn = math.pi / 2 + math.pi / sides * (2 * np.arange(sides) - 1)
     out_m = width_m / 2 / math.cos(math.pi / sides)
     return out_m * np.c_[np.cos(turn), np.sin(turn)]
+
+
+def spar(
+    faces: Faces,
+    a: np.ndarray,
+    b: np.ndarray,
+    wide_a_m: float,
+    wide_b_m: float,
+    rgb: Rgb,
+    sides: int = SPAR_SIDES,
+    part: Part = Part.IRON,
+) -> None:
+    """A closed round bar between two points, (3,), `wide_a_m` and `wide_b_m` thick."""
+    along = (b - a) / math.dist(a, b)
+    aside = np.eye(3)[np.argmin(np.abs(along))]
+    u = np.cross(along, aside)
+    u /= np.linalg.norm(u)
+    basis = np.array([u, np.cross(along, u)])
+    low: list[list[float]] = (a + ring(sides, wide_a_m) @ basis).tolist()
+    high: list[list[float]] = (b + ring(sides, wide_b_m) @ basis).tolist()
+    for i in range(sides):
+        k = (i + 1) % sides
+        faces.add([low[i], low[k], high[k], high[i]], part, rgb)
+    faces.add(low[::-1], part, rgb)
+    faces.add(high, part, rgb)
 
 
 def capped(

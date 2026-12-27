@@ -25,6 +25,7 @@ from seascape.config.scenario import Scenario
 from seascape.physics import coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.cranes import CraneName
 from seascape.physics.lighthouses import Stage, Tower
 from seascape.physics.ships import Funnel, Mast, Ports, Yard
 from tests.scenarios import target, variant
@@ -922,6 +923,40 @@ def test_a_ship_floats_where_it_is_mapped(monkeypatch: pytest.MonkeyPatch) -> No
     assert foot_m == pytest.approx(-ships.UNDER_M, abs=earth_drop_m)
     town = box_corners([bpy.data.objects["coast_town"]])
     assert np.ptp(town, axis=0)[:2].max() < 60.0
+
+
+def _crane(kind: CraneName, north_m: float, facing_deg: float) -> library.Crane:
+    return library.Crane(
+        kind="crane",
+        description="A crane.",
+        crane=kind,
+        east_m=0.0,
+        north_m=north_m,
+        facing_deg=facing_deg,
+    )
+
+
+def test_a_crane_stands_on_the_ground_with_its_boom_to_its_front(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mapped(monkeypatch, _chart(), {"crane": _crane("mobile", 300.0, 180.0)})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    crane = bpy.data.objects["crane"]
+    boxed = np.array(crane.bound_box)
+    assert boxed[:, 1].max() > 10.0
+    assert crane.matrix_world.translation.z == pytest.approx(30.0, abs=0.1)
+
+
+def test_a_crane_s_boom_turns_with_the_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mapped(monkeypatch, _chart(), {"crane": _crane("mobile", 300.0, 180.0)})
+    heights = set()
+    for seed in (0, 0, 1):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scenario = _ashore().model_copy(update={"seed": seed})
+        coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+        heights.add(round(bpy.data.objects["crane"].dimensions.z, 3))
+    assert len(heights) == 2
 
 
 def test_warrior_s_masts_are_as_tall_as_published() -> None:

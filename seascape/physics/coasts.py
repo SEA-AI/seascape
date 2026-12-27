@@ -442,6 +442,15 @@ def spaced(line_m: np.ndarray, apart_m: float) -> np.ndarray:
     return np.column_stack([np.interp(at_m, along_m, axis) for axis in line_m.T])
 
 
+def plot(
+    p_chart: tuple[float, float], facing_rad: float, base_m: np.ndarray
+) -> np.ndarray:
+    """(4, 2): the rectangle under a body that `stood` stands there."""
+    (x0, y0), (x1, y1) = base_m.min(axis=0), base_m.max(axis=0)
+    corners_m = np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    return np.array(p_chart) + corners_m @ _facing(facing_rad).T
+
+
 def stood(
     p_chart: tuple[float, float],
     facing_rad: float,

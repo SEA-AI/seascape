@@ -14,6 +14,7 @@ from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
+from seascape.physics.cranes import CraneName
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
 from seascape.physics.ships import (
@@ -180,8 +181,15 @@ class MooredShip(_Standing):
         return ship
 
 
+class Crane(_Standing):
+    """A crane on a quay, its front the water."""
+
+    kind: Literal["crane"]
+    crane: CraneName
+
+
 type Landmark = Annotated[
-    Modelled | Lighthouse | MooredShip, Field(discriminator="kind")
+    Modelled | Lighthouse | MooredShip | Crane, Field(discriminator="kind")
 ]
 
 
