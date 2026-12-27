@@ -41,6 +41,7 @@ from seascape.config import Coast, Scenario, substream
 from seascape.physics import (
     coasts,
     earth,
+    keeps,
     lighthouses,
     quays,
     ships,
@@ -231,6 +232,9 @@ def _landmark(
     elif isinstance(mark, library.MooredShip):
         hull = thermal.ZONES["paint_hull"]
         parts = [raised(which, ships.grown(mark.ship), style, heat, hull, rounded=True)]
+    elif isinstance(mark, library.StoneKeep):
+        faces = keeps.grown(mark.keep)
+        parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=True)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
