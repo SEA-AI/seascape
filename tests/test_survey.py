@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import math
 import tomllib
 import urllib.error
 import urllib.parse
@@ -18,6 +19,8 @@ import rasterio
 from rasterio.errors import RasterioIOError
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, transform
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 from seascape.assets import coasts, survey
 from seascape.physics.coasts import BUILT, GRASS, TREES
@@ -128,6 +131,13 @@ def test_a_pier_s_height_is_not_its_deck_s() -> None:
     np.testing.assert_array_equal(_drawn(pier)["height_m"], [np.nan])
 
 
+DISC = [
+    (-50.0 + 8.0 * math.cos(a), 8.0 * math.sin(a))
+    for a in (*np.linspace(0.0, math.tau, 24, endpoint=False), 0.0)
+]
+STONE = {"building": "yes", "building:material": "stone"}
+
+
 @pytest.mark.parametrize(
     ("item", "kind"),
     [
@@ -145,10 +155,66 @@ def test_a_pier_s_height_is_not_its_deck_s() -> None:
             "tower",
         ),
         (_way((-5.0, 0.0), (60.0, 0.0), man_made="pier"), "pier"),
+        (_way(*_box(-50.0, 0.0, 9.0), building="yes", historic="city_gate"), "fort"),
+        (_way(*_box(-50.0, 0.0, 30.0), building="yes", barrier="wall"), "fort"),
+        (
+            _way(
+                *_box(-50.0, 0.0, 30.0),
+                building="yes",
+                historic="castle",
+                castle_type="defensive",
+            ),
+            "fort",
+        ),
+        (
+            _way(
+                *_box(-50.0, 0.0, 30.0),
+                building="yes",
+                historic="castle",
+                castle_type="palace",
+            ),
+            "block",
+        ),
+        (_way(*DISC, **STONE), "fort"),
+        (_way(*_box(-50.0, 0.0, 15.0), **STONE), "block"),
+        (_way(*DISC, building="yes"), "block"),
+        (_way(*DISC, **STONE | {"building": "chapel"}), "church"),
     ],
 )
 def test_each_structure_has_its_kind(item: survey.Item, kind: str) -> None:
     assert _drawn(item)["kind"].tolist() == [kind]
+
+
+def _standing(plan: dict) -> list[Polygon]:
+    rings = np.split(plan["corner_m"], np.cumsum(plan["corners"])[:-1])
+    return [Polygon(ring) for ring in rings]
+
+
+@pytest.mark.parametrize("wide_m", [48.0, 96.0, 100.0])
+def test_a_fort_drawn_as_its_grounds_is_the_wall_round_them(wide_m: float) -> None:
+    plan = _drawn(_way(*_box(-200.0, 0.0, wide_m), historic="fort"))
+    lengths = _standing(plan)
+    whole = unary_union([length.buffer(0.001) for length in lengths])
+    assert set(plan["kind"].tolist()) == {"fort"}
+    assert isinstance(whole, Polygon), "the lengths meet"
+    # By hand: a wall 3.5 m wide about the mapped line; a corner missing is 3 m^2.
+    assert Polygon(whole.exterior).area == pytest.approx((wide_m + 3.5) ** 2, abs=1.0)
+    assert [Polygon(i).area for i in whole.interiors] == pytest.approx(
+        [(wide_m - 3.5) ** 2], abs=5.0
+    )
+    # Judgement: a square metre for the frame's round trip in single precision.
+    assert sum(p.area for p in lengths) == pytest.approx(whole.area, abs=1.0)
+
+
+def test_a_town_wall_follows_its_line_in_lengths_that_can_step() -> None:
+    lengths = _standing(
+        _drawn(_way((-200.0, 0.0), (-80.0, 0.0), barrier="city_wall")),
+    )
+    # Judgement: longer than this, a level top stands out on a slope.
+    assert max(np.ptp(np.array(p.exterior.coords)[:, 0]) for p in lengths) < 30.0
+    assert unary_union(lengths).bounds == pytest.approx(
+        (-200.0, -1.75, -80.0, 1.75), abs=0.01
+    )
 
 
 @pytest.mark.parametrize(
@@ -159,8 +225,9 @@ def test_each_structure_has_its_kind(item: survey.Item, kind: str) -> None:
         _way((-50.0, 0.0), (-20.0, 0.0), (-20.0, 30.0), (-50.0, 30.0), building="yes"),
         _way(*_box(-50.0, 0.0, 30.0), building="no"),
         _way((-50.0, 0.0), man_made="pier"),
+        {"type": "node", **_points((-50.0, 0.0))[0], "tags": {"man_made": "pier"}},
     ],
-    ids=["a roof on posts", "across the edge", "an open line", "no", "a point"],
+    ids=["a roof", "across the edge", "an open line", "no", "a point", "a node"],
 )
 def test_what_is_no_whole_building_is_left_out(item: survey.Item) -> None:
     assert not len(_drawn(item)["kind"])

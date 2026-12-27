@@ -12,9 +12,12 @@ from seascape.blender import blend, buildings, heat, rigs, sky
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
+    CORDON_OUT_M,
     LOUVRE,
     MANNERS,
+    PARAPET_M,
     PROUD_M,
+    RAMPART_M,
     SPIRE_M,
     STONE,
     STUCCO,
@@ -48,6 +51,8 @@ L_SHAPE = np.array([[0, 0], [40, 0], [40, 15], [15, 15], [15, 40], [0, 40]], flo
 ROUND = 8.0 * np.array(
     [(math.cos(a), math.sin(a)) for a in np.linspace(0.0, math.tau, 24, endpoint=False)]
 )
+# By hand: a tower whose sides are as long as a town wall is thick.
+OCTAGON = ROUND[::3] * RAMPART_M / np.linalg.norm(ROUND[3] - ROUND[0])
 FLOOR_M, FOOT_M = 5.0, 3.0
 TURN = np.array([[0.8, -0.6], [0.6, 0.8]])
 AWAY_M = np.array([900.0, -700.0])
@@ -163,6 +168,87 @@ def _height_m(roof: list[np.ndarray], y: float) -> float:
 
 def test_a_high_rise_has_a_flat_roof() -> None:
     assert not any(_of(_grown(HOUSE, "block", 40.0, s), Part.ROOF) for s in SEEDS)
+
+
+RAMPART = np.array([[0, 0], [24, 0], [24, RAMPART_M], [0, RAMPART_M]], float)
+PARAPET_TOP_M = FLOOR_M + 6.0 + PARAPET_M[1]
+
+
+def _openings(outline: np.ndarray, edge: int) -> np.ndarray:
+    """(N,), whether the parapet leaves points along `outline`'s `edge` open."""
+    faces = _grown(outline, "fort", 6.0, 0)
+    merlons = [f for f in _of(faces, Part.MASONRY) if (f[:, 2] == PARAPET_TOP_M).all()]
+    a, b = outline[edge], outline[(edge + 1) % len(outline)]
+    inward = np.array([a[1] - b[1], b[0] - a[0]]) / np.linalg.norm(b - a)
+    points = a + np.linspace(0.02, 0.98, 400)[:, None] * (b - a) + 0.3 * inward
+    return ~np.any([within(m[:, :2], points) for m in merlons], axis=0)
+
+
+@pytest.mark.parametrize(
+    ("outline", "edge"),
+    [
+        *((HOUSE, edge) for edge in range(4)),
+        (ROUND, 3),
+        (ROUND * 0.4, 3),
+        (OCTAGON, 3),
+    ],
+)
+def test_a_keep_has_a_parapet_with_openings_on_every_side(
+    outline: np.ndarray, edge: int
+) -> None:
+    # Judgement: under half of it is open.
+    assert 0.1 < _openings(outline, edge).mean() < 0.5
+
+
+def test_the_ends_of_a_length_of_town_wall_stay_open_to_the_next() -> None:
+    # By hand: the middle of an end, clear of the parapets along the sides.
+    assert _openings(RAMPART, 1)[150:250].all()
+    assert _openings(RAMPART, 0).mean() < 0.4
+
+
+def test_a_fort_s_stones_are_boxes_open_only_where_they_stand_on_something() -> None:
+    faces = _of(_grown(HOUSE, "fort", 6.0, 0), Part.MASONRY)
+    edges = {
+        (*np.round(a, 6), *np.round(b, 6))
+        for face in faces
+        for a, b in zip(face, np.roll(face, -1, 0), strict=True)
+    }
+    open_m = {edge[2] for edge in edges if (*edge[3:], *edge[:3]) not in edges}
+    assert open_m == {FOOT_M, FLOOR_M + 6.0}
+
+
+def test_no_two_merlons_of_a_fort_share_room() -> None:
+    faces = _of(_grown(HOUSE, "fort", 6.0, 0), Part.MASONRY)
+    tops = [f[:, :2] for f in faces if (f[:, 2] == PARAPET_TOP_M).all()]
+    points = np.random.default_rng(0).uniform(0.0, 12.0, (4000, 2))
+    assert np.sum([within(top, points) for top in tops], axis=0).max() == 1
+
+
+def test_a_cordon_runs_on_from_one_length_of_wall_to_the_next() -> None:
+    corners = np.array(_grown(RAMPART, "fort", 6.0, 0).corners, float)
+    assert corners[:, 1].min() == pytest.approx(-CORDON_OUT_M)
+    assert (corners[:, 0].min(), corners[:, 0].max()) == pytest.approx((0.0, 24.0))
+
+
+def test_a_fort_stands_whole_and_blank_on_its_outline() -> None:
+    faces = _grown(L_SHAPE, "fort", 6.0, 0)
+    assert set(faces.parts) == {Part.MASONRY}
+    corners = np.array(faces.corners, float)
+    assert corners[:, 2].min() == FOOT_M
+    tops = [f for f in _of(faces, Part.MASONRY) if (f[:, 2] == FLOOR_M + 6.0).all()]
+    points = np.random.default_rng(0).uniform(0.0, 40.0, (1000, 2))
+    points = points[within(L_SHAPE, points)]
+    assert np.any([within(top[:, :2], points) for top in tops], axis=0).all()
+
+
+@pytest.mark.parametrize(("style", "count"), [("british", 0), ("portuguese", 5)])
+def test_a_portuguese_fort_has_a_turret_on_each_outer_corner(
+    style: Style, count: int
+) -> None:
+    corners = np.array(_grown(L_SHAPE, "fort", 6.0, 0, style).corners, float)
+    high = corners[corners[:, 2] > PARAPET_TOP_M + 1.0, :2]
+    near = np.linalg.norm(high[:, None] - L_SHAPE, axis=-1) < 2.0
+    assert near.any(axis=0).sum() == count
 
 
 # 10 m long, its beam 3.2 m, by hand.

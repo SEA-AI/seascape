@@ -14,7 +14,7 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-type Kind = Literal["house", "block", "shed", "church", "tower", "pier", "boat"]
+type Kind = Literal["house", "block", "shed", "church", "tower", "pier", "boat", "fort"]
 type Style = Literal["nordic", "norwegian", "british", "breton", "portuguese"]
 type Roof = Literal["flat", "gabled", "hipped", "mansard"]
 type Rgb = tuple[float, float, float]
@@ -60,6 +60,17 @@ BOARD_M, PROUD_M = 0.18, 0.04
 # Judgement: the biggest boathouse; what is bigger is a hall in sheets.
 BOATHOUSE_M2 = 200.0
 
+# Judgement: how thick a town wall is, its parapet's size, how long that runs between
+# its gun openings, and how wide those are.
+RAMPART_M, PARAPET_M = 3.5, (0.7, 1.3)
+MERLON_M, EMBRASURE_M = 3.2, 0.9
+# Judgement: the course that stands out under a parapet: how far, how tall, how deep.
+CORDON_OUT_M, CORDON_M, CORDON_UNDER_M = 0.18, 0.35, 0.5
+# Judgement: a sentry turret's radius and height, and the least a sharp corner turns.
+TURRET_M, SHARP_SIN = (0.75, 2.6), 0.5
+# Judgement: a fort's block of stone, and how much darker than the rest one can be.
+ASHLAR_M, ASHLAR_SHADE = (0.7, 0.35), 0.22
+
 
 class BellTower(NamedTuple):
     """A church's tower on a map: its outline (N, 2), and its height, spire included,
@@ -89,7 +100,7 @@ class Footprint(NamedTuple):
 class Part(IntEnum):
     """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, a
     `RAIL` is open between its bars, and only a `ROOF` has tiles: a `DECK` is roofing
-    in sheets, or paving. `IRON` is painted plate.
+    in sheets, or paving. `IRON` is painted plate, and `MASONRY` a fort's blocks.
     """
 
     WALL = 0
@@ -99,6 +110,7 @@ class Part(IntEnum):
     QUAY = 4
     RAIL = 5
     IRON = 6
+    MASONRY = 7
 
 
 class Facade(NamedTuple):
@@ -210,6 +222,7 @@ class Manner(NamedTuple):
     house has one on each gable, of its walls' colour. `bays` is the chance of canted
     bay windows up a front, in `STUCCO`. `sheds` are the walls of its small ones, wooden
     boathouses as steep as its houses, where the rest are halls in `CLADDING`.
+    Forts are of `stone`, some with sentry `turrets` on their corners.
     """
 
     walls: tuple[Rgb, ...]
@@ -228,6 +241,8 @@ class Manner(NamedTuple):
     boards: Rgb | None = None
     bays: float = 0.0
     sheds: tuple[Rgb, ...] = ()
+    stone: Rgb = (0.27, 0.25, 0.2)
+    turrets: bool = False
 
 
 # Judgement: grey stone, and copper gone green.
@@ -381,6 +396,8 @@ MANNERS: dict[Style, Manner] = {
         ),
         iron=0.7,
         surround=LIMESTONE,
+        stone=(0.42, 0.36, 0.26),
+        turrets=True,
     ),
 }
 # The most a spire of any region stands over its church's walls: the tallest thing on
@@ -620,12 +637,8 @@ def grow(
     if footprint.kind == "boat":
         _boat(faces, outline, foot, top, rng)
         return
-    if footprint.kind in ("tower", "pier"):
-        pier = footprint.kind == "pier"
-        rgb = _pick(rng, (PLANK if pier else STONE,))
-        faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
-        if pier:
-            _piles(faces, outline, foot, rgb)
+    if footprint.kind in ("tower", "pier", "fort"):
+        _works(faces, footprint.kind, outline, (foot, top), MANNERS[style], rng)
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
@@ -642,6 +655,26 @@ def grow(
             _flat(faces, design, rng)
     if design.kind in ("house", "block") or design.boathouse:
         _hang(faces, design, rng, beside)
+
+
+def _works(
+    faces: Faces,
+    kind: Kind,
+    outline: np.ndarray,
+    z_m: tuple[float, float],
+    manner: Manner,
+    rng: np.random.Generator,
+) -> None:
+    """What nobody lives in, from its foot to its top."""
+    foot, top = z_m
+    if kind == "fort":
+        _fort(faces, outline, foot, top, manner)
+        return
+    pier = kind == "pier"
+    rgb = _pick(rng, (PLANK if pier else STONE,))
+    faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
+    if pier:
+        _piles(faces, outline, foot, rgb)
 
 
 def _hang(
@@ -1237,6 +1270,95 @@ def _boat(
     boom_m = deck + up_m + 0.6
     cover = _pick(rng, COVERS)
     faces.box(spar(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
+
+
+def _fort(
+    faces: Faces, outline: np.ndarray, foot_m: float, top_m: float, manner: Manner
+) -> None:
+    """A blank stone wall, or a keep, under a parapet with openings for guns."""
+    # Judgement: old everywhere, and the same along all the lengths of one wall.
+    faces.worn = 0.8
+    rgb = manner.stone
+    ahead = np.roll(outline, -1, 0) - outline
+    long_m = np.linalg.norm(ahead, axis=1)
+    along = ahead / long_m[:, None]
+    before = np.roll(along, 1, 0)
+    turns = before[:, 0] * along[:, 1] - before[:, 1] * along[:, 0]
+    # test_the_ends_of_a_length_of_town_wall_stay_open_to_the_next
+    square = np.minimum(turns, np.roll(turns, -1)) > 0.99
+    fronts = ~(square & (np.abs(long_m - RAMPART_M) < 0.1))
+    _masonry(faces, outline, foot_m, top_m, rgb)
+    out = np.stack([along[:, 1], -along[:, 0]], axis=1)
+    by_m = CORDON_OUT_M * fronts
+    sides = np.stack([np.roll(out, 1, 0), out], axis=1)
+    moved = np.stack([np.roll(by_m, 1), by_m], axis=1)[..., None]
+    cordon = outline + np.linalg.solve(sides, moved)[..., 0]
+    low_m = top_m - CORDON_UNDER_M
+    _masonry(faces, cordon, low_m - CORDON_M, low_m, rgb, under=True)
+    for k in np.flatnonzero(fronts):
+        clear_m = PARAPET_M[0] if turns[k] > SHARP_SIN and fronts[k - 1] else 0.0
+        clear_m = min(clear_m, 0.3 * long_m[k])
+        _merlons(faces, (outline[k], along[k]), (clear_m, long_m[k]), top_m, rgb)
+    if manner.turrets:
+        for at in outline[(turns > SHARP_SIN) & fronts & np.roll(fronts, 1)]:
+            _turret(faces, at, top_m, rgb)
+
+
+def _merlons(
+    faces: Faces,
+    side: tuple[np.ndarray, np.ndarray],
+    span_m: tuple[float, float],
+    top_m: float,
+    rgb: Rgb,
+) -> None:
+    """A parapet over `span_m` of a side from a corner along a way, with openings."""
+    start, way = side
+    deep_m, high_m = PARAPET_M
+    inward = np.array([-way[1], way[0]]) * deep_m
+    count = max(1, round((span_m[1] - span_m[0]) / (MERLON_M + EMBRASURE_M)))
+    step_m = (span_m[1] - span_m[0]) / count
+    gap_m = min(EMBRASURE_M, 0.3 * step_m)
+    for i in range(count):
+        a = start + way * (span_m[0] + i * step_m + gap_m / 2)
+        b = a + way * (step_m - gap_m)
+        plan = np.array([a, b, b + inward, a + inward])
+        _masonry(faces, plan, top_m, top_m + high_m, rgb)
+
+
+def _turret(faces: Faces, at: np.ndarray, top_m: float, rgb: Rgb) -> None:
+    """A round sentry box on a corbel over the corner `at`, under a dome."""
+    radius_m, high_m = TURRET_M
+    angles = np.linspace(0.0, 2 * math.pi, 10, endpoint=False)
+    ring = np.stack([np.cos(angles), np.sin(angles)], axis=1) * radius_m
+    # Judgement: a corbel under, a waist, a lip and a dome, as shares of the radius.
+    profile = (
+        (0.15, -1.6),
+        (1.0, -0.4),
+        (1.0, high_m - 0.2),
+        (1.2, high_m - 0.1),
+        (1.2, high_m),
+        (0.85, high_m + 0.45),
+        (0.4, high_m + 0.75),
+        (0.05, high_m + 0.95),
+    )
+    for (inner, low_m), (outer, up_m) in pairwise(profile):
+        low = (at + inner * ring, top_m + low_m)
+        faces.band(low, (at + outer * ring, top_m + up_m), Part.MASONRY, rgb)
+
+
+def _masonry(
+    faces: Faces,
+    plan: np.ndarray,
+    low_m: float,
+    high_m: float,
+    rgb: Rgb,
+    under: bool = False,
+) -> None:
+    """A closed box of stone, its `under`side too where it shows."""
+    faces.band((plan, low_m), (plan, high_m), Part.MASONRY, rgb)
+    faces.add([(*p, high_m) for p in plan], Part.MASONRY, rgb)
+    if under:
+        faces.add([(*p, low_m) for p in plan[::-1]], Part.MASONRY, rgb)
 
 
 def _church(
