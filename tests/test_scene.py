@@ -2227,8 +2227,10 @@ def test_a_cloud_shades_the_ground_it_hides_from_the_sun(
     sunlit = ground()
     sun.hide_render = True
     skylit = ground()
+    bpy.data.objects["clouds"].hide_render = True
+    unclouded = ground()
     assert sunlit[shade] == pytest.approx(skylit[shade], rel=0.05)
-    assert skylit[shade].mean() == pytest.approx(skylit[away].mean(), rel=0.05)
+    assert skylit.mean() == pytest.approx(unclouded.mean(), rel=1e-3)
     assert sunlit[away].min() > 2.0 * skylit[away].max()
 
 
