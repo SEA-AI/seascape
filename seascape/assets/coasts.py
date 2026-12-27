@@ -152,6 +152,8 @@ class MooredShip(_Standing):
             for yard in mast.yards:
                 if yard.long_m <= 0.0 or not ship.rail_m < yard.up_m < mast.truck_m:
                     raise ValueError(f"a yard must cross its mast, got {yard}")
+        if len({mast.at_m for mast in ship.masts}) < len(ship.masts):
+            raise ValueError(f"no two masts share a place, got {ship.masts}")
         for standing in (*ship.masts, *ship.funnels):
             if abs(standing.at_m) >= ship.long_m / 2 or standing.wide_m <= 0.0:
                 raise ValueError(f"must stand on the hull, got {standing}")

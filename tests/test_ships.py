@@ -16,7 +16,9 @@ from seascape.physics.ships import (
     GREY,
     NAVY,
     RED,
+    ROPE_SIDES,
     RUST,
+    SPAR_SIDES,
     TARRED,
     UNDER_M,
     UNDER_TRUCK_M,
@@ -127,6 +129,33 @@ def _closed(solid: list[np.ndarray]) -> bool:
         for a, b in zip(face, np.roll(face, -1, 0), strict=True)
     )
     return set(edges.values()) == {2}
+
+
+def _holds(solid: list[np.ndarray], point: np.ndarray) -> bool:
+    return all(np.cross(f[1] - f[0], f[2] - f[0]) @ (point - f[0]) < 0 for f in solid)
+
+
+def test_yards_and_ropes_are_fast_to_their_mast() -> None:
+    solids = [solid for solid in _solids(grown(SHIP)) if _closed(solid)]
+    corners = [np.concatenate(solid) for solid in solids]
+    masts = [
+        solid
+        for solid, at in zip(solids, corners, strict=True)
+        if np.ptp(at[:, 2]) > 10.0 and np.ptp(at[:, 0]) < 1.5 and at[:, 2].max() < 60.1
+        if abs(at[:, 0].mean()) < 1e-6 and abs(at[:, 1].mean()) < 15.0
+        if max(len(face) for face in solid) == SPAR_SIDES
+    ]
+    assert len(masts) == 3
+    platform_m = 28.5
+    faces = _polygons(grown(SHIP))
+    rope_ends = [face.mean(0) for face in faces if len(face) == ROPE_SIDES]
+    aloft = [end for end in rope_ends if end[2] > platform_m]
+    assert len(aloft) > 10
+    assert all(any(_holds(mast, end) for mast in masts) for end in aloft)
+    yard_ends = [f for f in faces if np.abs(f[:, 0]).max() < 1e-6 and len(f) > 4]
+    assert len(yard_ends) == 2
+    for end in yard_ends:
+        assert any(_holds(mast, corner) for mast in masts for corner in end)
 
 
 def test_every_part_of_a_ship_faces_outward() -> None:

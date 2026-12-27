@@ -451,31 +451,56 @@ def _at(ship: Ship, mast: Mast, up_m: float) -> np.ndarray:
     return np.array([0.0, mast.at_m - aft_m, up_m])
 
 
+class _Length(NamedTuple):
+    """One of a mast's three lengths, its middle `ahead_m` of the lower one's."""
+
+    foot_m: float
+    head_m: float
+    thick_m: float
+    ahead_m: float
+
+
+def _lengths(ship: Ship, mast: Mast) -> tuple[_Length, _Length, _Length]:
+    wide_m = mast.wide_m
+    # Judgement: an upper mast stands just before the one it is lashed to.
+    top_m = 0.8 * wide_m
+    gallant_m = top_m + 0.8 * TOPMAST * wide_m
+    return (
+        _Length(ship.rail_m, mast.cap_m, wide_m, 0.0),
+        _Length(mast.top_m, mast.trees_m, TOPMAST * wide_m, top_m),
+        _Length(mast.trees_m - 1.0, mast.truck_m, TOPGALLANT * wide_m, gallant_m),
+    )
+
+
+def _held(ship: Ship, mast: Mast, up_m: float) -> tuple[np.ndarray, float]:
+    """The middle, (3,), and the thickness of the length that ropes and yards are
+    fast to at a height: the lower mast up to its platform, then the one over it.
+    """
+    lower, top, gallant = _lengths(ship, mast)
+    length = gallant if up_m > mast.trees_m else top if up_m > mast.top_m else lower
+    share = (up_m - length.foot_m) / (length.head_m - length.foot_m)
+    middle = _at(ship, mast, up_m) + np.array([0.0, length.ahead_m, 0.0])
+    return middle, length.thick_m * (1.0 - share * (1.0 - TAPER))
+
+
 def _mast(faces: Faces, ship: Ship, mast: Mast) -> None:
     wide_m, rgb = mast.wide_m, FADED if mast.faded else BUFF
-    lengths = (
-        (ship.rail_m, mast.cap_m, 1.0),
-        (mast.top_m, mast.trees_m, TOPMAST),
-        (mast.trees_m - 1.0, mast.truck_m, TOPGALLANT),
-    )
-    # Judgement: an upper mast stands just before the one it is lashed to.
-    before_m = 0.0
-    for foot_m, head_m, share in lengths:
-        foot, head = (_at(ship, mast, z) for z in (foot_m, head_m))
-        ahead = np.array([0.0, before_m, 0.0])
-        thick_m = wide_m * share
-        _spar(faces, foot + ahead, head + ahead, thick_m, TAPER * thick_m, rgb)
-        before_m += wide_m * share * 0.8
+    for foot_m, head_m, thick_m, ahead_m in _lengths(ship, mast):
+        ahead = np.array([0.0, ahead_m, 0.0])
+        foot, head = (_at(ship, mast, z) + ahead for z in (foot_m, head_m))
+        _spar(faces, foot, head, thick_m, TAPER * thick_m, rgb)
     for up_m, wide in zip((mast.top_m, mast.trees_m), PLATFORMS, strict=True):
         side_m, low_m = wide * wide_m, up_m - PLATFORM_M
         plan = ring(4, 1.0) * np.array([side_m, PLATFORM_DEEP * side_m])
-        plan += _at(ship, mast, up_m)[:2]
+        plan += _held(ship, mast, up_m)[0][:2]
         faces.box(plan, low_m, up_m, rgb)
         faces.add([(*p, low_m) for p in plan[::-1]], Part.TRIM, rgb)
     for yard in mast.yards:
-        middle = _at(ship, mast, yard.up_m) + np.array([0.0, wide_m, 0.0])
         # Judgement: a yard is a fortieth of its length thick, half that at its ends.
         thick_m, reach = yard.long_m / 40, np.array([yard.long_m / 2, 0.0, 0.0])
+        middle, mast_m = _held(ship, mast, yard.up_m)
+        # Judgement: it sinks a tenth of the way into the mast.
+        middle[1] += 0.9 * (mast_m + thick_m) / 2
         for end in (middle - reach, middle + reach):
             _spar(faces, middle, end, thick_m, thick_m / 2, rgb)
     if mast.gaff_m > 0.0:
@@ -490,7 +515,7 @@ def _mast(faces: Faces, ship: Ship, mast: Mast) -> None:
 def _heads(ship: Ship, mast: Mast) -> list[np.ndarray]:
     """Where ropes meet a mast: at its platforms and near its truck, each (3,)."""
     heights = (mast.top_m, mast.trees_m, mast.truck_m - UNDER_TRUCK_M)
-    return [_at(ship, mast, z) for z in heights]
+    return [_held(ship, mast, z)[0] for z in heights]
 
 
 def _shrouds(faces: Faces, ship: Ship, mast: Mast) -> None:
@@ -532,7 +557,7 @@ def _stays(faces: Faces, ship: Ship) -> None:
             feet = [foot + share * (tip - foot) for share in SPRIT_STAYS]
         else:
             heights = (ship.rail_m, ahead.top_m, ahead.trees_m)
-            feet = [_at(ship, ahead, z) for z in heights]
+            feet = [_held(ship, ahead, z)[0] for z in heights]
         for low, high in zip(feet, _heads(ship, mast), strict=True):
             _rope(faces, low, high, STAY_M)
 

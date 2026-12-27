@@ -945,6 +945,7 @@ MAST = Mast(0.0, 1.0, 28.0, 32.0, 45.0, 60.0, ())
         ({"funnels": [Funnel(0.0, 2.0, 5.0)]}, "rise over the rail"),
         ({"funnels": [Funnel(0.0, 0.0, 15.0)]}, "must stand on the hull"),
         ({"masts": []}, "needs a mast"),
+        ({"masts": [MAST, MAST._replace(top_m=20.0)]}, "no two masts"),
         ({"masts": [MAST._replace(cap_m=20.0)]}, "heights must rise"),
         ({"masts": [MAST._replace(at_m=70.0)]}, "must stand on the hull"),
         ({"masts": [MAST._replace(gaff_m=-9.0)]}, "gaff must clear"),
