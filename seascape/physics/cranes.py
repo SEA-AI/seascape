@@ -198,7 +198,10 @@ def _undercarriage(rig: _Turned) -> None:
             rig.bar(foot + _up(0.3), foot + _up(2.9), 0.45, STEELS[0], SPAR_SIDES)
             across = foot[0] - pad_x / 2, foot[0] + pad_x / 2
             along = foot[1] - pad_y / 2, foot[1] + pad_y / 2
+            # Judgement: a crane that moves on carries no moss on its pads.
+            aged, rig.faces.worn = rig.faces.worn, 0.0
             rig.box(across, along, (0.0, 0.3), STEELS[0])
+            rig.faces.worn = aged
 
 
 def _arm(faces: Faces, foot: np.ndarray) -> None:
