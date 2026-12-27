@@ -4492,7 +4492,7 @@
         },
         "cloud_base_m": {
           "title": "Cloud Base M",
-          "description": "The photo's cloud base, which sets its clouds' temperature in IR. Unset, its cloud genus's; cirrus and EO ignore it.",
+          "description": "The photo's cloud base, which sets its clouds' temperature in IR and where their shadows fall in EO. Unset, its cloud genus's; cirrus ignores it.",
           "default": 1000.0,
           "anyOf": [
             {

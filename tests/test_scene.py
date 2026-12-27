@@ -56,6 +56,7 @@ from seascape.blender.sky import (
     LIGHT_MAP_PX,
     _haze_ranges_m,
     _sky_round,
+    add_world,
     haze,
     sea_light,
 )
@@ -2151,6 +2152,9 @@ class TestPhotographedSky:
         assert background.bl_idname == "ShaderNodeTexEnvironment"
         assert not [n for n in tree.nodes if n.bl_idname == "ShaderNodeTexSky"]
 
+    def test_its_clouds_cast_shadows_no_camera_sees(self) -> None:
+        assert not bpy.data.objects["clouds"].visible_camera
+
     def test_the_haze_takes_the_photo_s_horizon(self) -> None:
         (world,) = self._photos(bpy.data.worlds["sky"].node_tree)
         (haze,) = self._photos(bpy.data.node_groups["haze"])
@@ -2161,6 +2165,63 @@ class TestPhotographedSky:
         cycles = bpy.data.worlds["sky"].cycles
         assert cycles.sampling_method == "MANUAL"
         assert cycles.sample_map_resolution == LIGHT_MAP_PX
+
+
+@pytest.mark.render
+@pytest.mark.usefixtures("empty_blend")
+def test_a_cloud_overhead_shades_the_ground_away_from_the_sun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cloud all over the sky above 60 degrees, and a sun 45 up in the east."""
+
+    def overhead(radiance: np.ndarray, _: skies.Photo) -> np.ndarray:
+        elevation_deg = 90.0 - (np.arange(len(radiance)) + 0.5) * 180 / len(radiance)
+        return np.outer(elevation_deg > 60.0, np.ones(radiance.shape[1]))
+
+    monkeypatch.setattr(skies, "cloud", overhead)
+    base_m = 1000.0
+    sky = variant(
+        sky={
+            "hdri": TestPhotographedSky.SKY,
+            "sun_bearing_deg": 90.0,
+            "cloud_base_m": base_m,
+        }
+    ).sky
+    monkeypatch.setattr(Sky, "sun_vector", (math.sqrt(0.5), 0.0, math.sqrt(0.5)))
+    sc = bpy.context.scene
+    with white_photo(tmp_path):
+        sc.world = add_world(sky, "eo")
+    bpy.ops.object.light_add(type="SUN", rotation=(0.0, math.pi / 4, 0.0))
+    bpy.context.object.data.energy = 30.0
+    bpy.ops.mesh.primitive_plane_add(size=20.0 * base_m)
+    bpy.ops.object.camera_add(location=(-base_m, 0.0, 0.5 * base_m))
+    sc.camera = bpy.context.object
+    sc.camera.data.type = "ORTHO"
+    sc.camera.data.ortho_scale = 4.0 * base_m
+    sc.render.engine, sc.cycles.samples = "CYCLES", 16
+    sc.render.resolution_x = sc.render.resolution_y = 40
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    sc.render.filepath = str(tmp_path / "ground.exr")
+    bpy.ops.render.render(write_still=True)
+    up = blend.read(tmp_path / "ground.exr")[..., 1]
+    p_m = (np.arange(40) - 19.5) / 10.0 * base_m
+    off_m = np.hypot(*np.meshgrid(p_m, p_m))
+    # By hand: 60 degrees up is base / tan 60, 0.58 of the base, from straight overhead.
+    shade, lit = up[off_m < 0.45 * base_m], up[off_m > 0.7 * base_m]
+    assert 0.0 < shade.max() < 0.5 * lit.min()
+
+
+@pytest.mark.parametrize(
+    ("hdri", "cast"),
+    [
+        pytest.param("kloofendal_48d_partly_cloudy", True, id="cumulus"),
+        pytest.param("table_mountain_1", False, id="cirrus"),
+        pytest.param("overcast_soil", False, id="no-disc"),
+        pytest.param(None, False, id="sky-texture"),
+    ],
+)
+def test_clouds_that_stop_the_sun_cast_shadows(hdri: str | None, cast: bool) -> None:
+    assert variant(sky={"hdri": hdri}).sky.casts_cloud_shadows is cast
 
 
 HIDDEN_SUN = {
