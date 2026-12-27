@@ -26,6 +26,7 @@ from seascape.physics import coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from seascape.physics.cranes import CraneName
+from seascape.physics.keeps import Row, Turret
 from seascape.physics.lighthouses import Stage, Tower
 from seascape.physics.ships import Funnel, Mast, Ports, Yard
 from tests.scenarios import target, variant
@@ -1030,6 +1031,71 @@ def test_a_ship_needs_no_funnel() -> None:
     ship = _moored().ship._replace(funnels=())
     body = _moored().model_dump() | {"ship": ship._asdict()}
     assert library.MooredShip.model_validate(body).ship.funnels == ()
+
+
+def _keep() -> library.StoneKeep:
+    marks = library.library()["bergen"].landmarks.values()
+    return next(mark for mark in marks if isinstance(mark, library.StoneKeep))
+
+
+ROW = Row(sill_m=10.0, wide_m=1.6, tall_m=3.0, front=5)
+BESIDE_THE_GABLE = Row(sill_m=23.0, wide_m=1.0, tall_m=2.0, front=0, side=2)
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"deep_m": 4.0}, "enclose a room"),
+        ({"ridge_m": 20.0}, "top its walls"),
+        ({"rows": [ROW._replace(sill_m=0.1)]}, "size and a sill"),
+        ({"rows": [ROW._replace(wide_m=0.0)]}, "size and a sill"),
+        ({"rows": [ROW._replace(front=12)]}, "side by side"),
+        ({"wall_m": 1.5, "rows": []}, "enclose a room"),
+        ({"rows": [ROW._replace(tall_m=11.0)]}, "under the wall's top"),
+        ({"rows": [ROW._replace(tall_m=0.7)]}, "taller than its arch"),
+        ({"rows": [ROW, ROW._replace(sill_m=13.3)]}, "must not overlap"),
+        ({"rows": [ROW._replace(front=0, side=7)]}, "side by side"),
+        ({"stepped": True, "rows": [BESIDE_THE_GABLE]}, "under the wall's top"),
+        ({"rows": [ROW._replace(sill_m=17.3)]}, "under the wall's top"),
+        ({"ledges_m": [11.0], "rows": [ROW]}, "miss the windows"),
+        ({"ledges_m": [9.0, 9.2]}, "must not touch"),
+        ({"ledges_m": [20.2]}, "run round the walls"),
+        ({"turret": Turret(9.0, 2.6, 25.0, 34.0)}, "rise from the walk"),
+        ({"turret": Turret(0.0, 2.6, 21.0, 34.0)}, "rise from the walk"),
+        ({"turret": Turret(0.0, 12.0, 25.0, 34.0)}, "rise from the walk"),
+    ],
+)
+def test_a_keep_that_cannot_stand_is_refused(
+    changed: dict[str, Any], said: str
+) -> None:
+    keep = _keep().keep._asdict() | changed
+    with pytest.raises(ValueError, match=said):
+        library.StoneKeep.model_validate(_keep().model_dump() | {"keep": keep})
+
+
+def test_a_stepped_gable_may_hold_a_window_over_the_walls() -> None:
+    middle = BESIDE_THE_GABLE._replace(side=1)
+    keep = _keep().keep._asdict() | {"stepped": True, "rows": [middle]}
+    body = _keep().model_dump() | {"keep": keep}
+    assert library.StoneKeep.model_validate(body).keep.rows == (middle,)
+
+
+def test_a_keep_replaces_the_building_mapped_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keep = _keep().model_copy(update={"east_m": -200.0, "north_m": 300.0})
+    mapped = Structure(_square(-201.0, 301.0), "tower", 60.0)
+    beside = Structure(_square(-150.0, 300.0), "house", None)
+    _mapped(monkeypatch, _chart([mapped, beside]), {"keep": keep})
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    town = box_corners([bpy.data.objects["coast_town"]])
+    assert np.ptp(town, axis=0)[2] < 40.0
+    turret = keep.keep.turret
+    assert turret is not None
+    tip_m = turret.tip_m
+    stands = box_corners([bpy.data.objects["keep"]])
+    assert np.ptp(stands, axis=0)[2] == pytest.approx(tip_m, abs=0.1)
 
 
 @pytest.mark.parametrize(

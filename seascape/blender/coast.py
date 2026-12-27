@@ -42,6 +42,7 @@ from seascape.physics import (
     coasts,
     cranes,
     earth,
+    keeps,
     lighthouses,
     quays,
     ships,
@@ -256,6 +257,9 @@ def _landmark(
         faces = cranes.grown(mark.crane, rng)
         tyres = thermal.ZONES["rubber"]
         parts = [raised(which, faces, style, heat, tyres, rounded=True)]
+    elif isinstance(mark, library.StoneKeep):
+        faces = keeps.grown(mark.keep)
+        parts = [raised(which, faces, style, heat, thermal.BRICK, rounded=True)]
     else:
         parts = _loaded(chart, which, mark, heat)
     corners_m = triangles(mesh_objects(parts)).reshape(-1, 3)
