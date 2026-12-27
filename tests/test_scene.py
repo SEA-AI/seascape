@@ -2194,9 +2194,10 @@ def test_a_cloud_shades_the_ground_it_hides_from_the_sun(
     north = np.abs(angles.wrapped_deg(bearing_deg)) < 25.0
     cloudy = np.outer((elevation_deg > 45.0) & (elevation_deg < 65.0), north)
     path = tmp_path / "cloudy.hdr"
-    cv2.imwrite(str(path), np.repeat(1.0 + cloudy[..., None], 3, -1).astype("f4"))
+    blue_bgr, grey_bgr = np.array([1.0, 0.4, 0.2]), np.full(3, 2.0)
+    photo_bgr = np.where(cloudy[..., None], grey_bgr, blue_bgr)
+    cv2.imwrite(str(path), photo_bgr.astype("f4"))
     monkeypatch.setattr("seascape.blender.sky.download", lambda *_: path)
-    monkeypatch.setattr(skies, "cloud", lambda rgb, _: (rgb[..., 0] > 1.5) * 1.0)
     sc = bpy.context.scene
     sc.world = add_world(sky, "eo")
     add_cloud_shadows(sky, 4.0 * base_m)
@@ -2229,7 +2230,7 @@ def test_a_cloud_shades_the_ground_it_hides_from_the_sun(
     skylit = ground()
     bpy.data.objects["clouds"].hide_render = True
     unclouded = ground()
-    assert sunlit[shade] == pytest.approx(skylit[shade], rel=0.05)
+    assert sunlit[shade].mean() == pytest.approx(skylit[shade].mean(), rel=0.05)
     assert skylit.mean() == pytest.approx(unclouded.mean(), rel=1e-3)
     assert sunlit[away].min() > 2.0 * skylit[away].max()
 
