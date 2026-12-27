@@ -12,6 +12,7 @@ from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
 from seascape.physics.buildings import Style
 from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.terrain import Shore
 from seascape.physics.trees import WoodsName
 
 LIBRARY = resources.files("seascape.assets") / "coasts.toml"
@@ -30,11 +31,12 @@ TERRAIN_CREDIT = (
 
 
 class Coast(FrozenModel):
-    """A coast's two files, and what its houses and woods look like."""
+    """A coast's two files, and what its houses, woods and shore look like."""
 
     description: str = Field(min_length=1)
     style: Style
     woods: WoodsName
+    shore: Shore
     map: File
     terrain: File
 

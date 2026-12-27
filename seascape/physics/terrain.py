@@ -6,9 +6,13 @@ the power of a topographic profile falls as wavenumber^-2, Brownian noise. An is
 surface with that profile has a 2D power density of wavenumber^-3.
 """
 
+from typing import Literal
+
 import numpy as np
 
 from seascape.physics.houses import FOOTING_M
+
+type Shore = Literal["rock", "shingle"]
 
 # Judgement: finer than a stand; the trees, not the facets, draw the skyline.
 CELL_M = 5.0
@@ -39,6 +43,9 @@ ROCK_RGB = ((0.08, 0.083, 0.08, 1.0), (0.24, 0.24, 0.232, 1.0))
 FLOOR_RGB = ((0.04, 0.045, 0.018, 1.0), (0.15, 0.15, 0.055, 1.0))
 # Judgement: grass and crops in summer.
 FIELD_RGB = ((0.05, 0.075, 0.02, 1.0), (0.15, 0.145, 0.055, 1.0))
+# Judgement: flint pebbles, from wet grey to dry tan, and worn asphalt and concrete.
+SHINGLE_RGB = ((0.13, 0.1, 0.066, 1.0), (0.32, 0.26, 0.18, 1.0))
+PAVING_RGB = ((0.09, 0.088, 0.083, 1.0), (0.24, 0.23, 0.21, 1.0))
 # Judgement: boulders, m across, and the closest two.
 BOULDER_M = (0.3, 3.5)
 BOULDER_SPACING_M = 2.5

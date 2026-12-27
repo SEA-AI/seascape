@@ -4,6 +4,7 @@
 description = "Portsmouth, England: a harbour town, its quays and piers."
 style = "british"
 woods = "broadleaf"
+shore = "shingle"
 
 [portsmouth.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/map.npz"
@@ -17,6 +18,7 @@ sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
 woods = "nordic"
+shore = "rock"
 
 [sandhamn.map]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/map.npz"
