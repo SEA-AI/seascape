@@ -15,7 +15,7 @@ from seascape.blender.compositor import respond, set_output
 from seascape.blender.heat import Heat, surroundings
 from seascape.blender.land import add_land
 from seascape.blender.rigs import View, add_rigs, stabilise, views
-from seascape.blender.sky import add_haze, add_world, sea_light
+from seascape.blender.sky import add_air, add_world, sea_light
 from seascape.blender.vessels import (
     Afloat,
     Footprint,
@@ -280,7 +280,7 @@ def build(scenario: Scenario, band: Band = "eo", cull: bool = False) -> Built:
         ),
     )
     sea.water(scenario.sea, reach_m, material, mesh)
-    add_haze(scenario.sky, band, far_m)
+    add_air(scenario.sky, band, far_m)
     roots = [*chain(*targets.values()), vessel]
     for index, root in enumerate(roots, start=1):
         for part in [root, *root.children_recursive]:

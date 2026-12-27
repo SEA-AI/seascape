@@ -10,6 +10,7 @@ from statistics import NormalDist
 from typing import Any
 
 import bpy
+import cv2
 import numpy as np
 import pytest
 from mathutils import Vector
@@ -56,6 +57,7 @@ from seascape.blender.sky import (
     LIGHT_MAP_PX,
     _haze_ranges_m,
     _sky_round,
+    add_cloud_shadows,
     add_world,
     haze,
     sea_light,
@@ -2155,6 +2157,10 @@ class TestPhotographedSky:
     def test_its_clouds_cast_shadows_no_camera_sees(self) -> None:
         assert not bpy.data.objects["clouds"].visible_camera
 
+    def test_no_haze_dims_the_light_through_its_clouds(self) -> None:
+        nodes = bpy.data.materials["clouds"].node_tree.nodes
+        assert not [n for n in nodes if n.bl_idname == "ShaderNodeGroup"]
+
     def test_the_haze_takes_the_photo_s_horizon(self) -> None:
         (world,) = self._photos(bpy.data.worlds["sky"].node_tree)
         (haze,) = self._photos(bpy.data.node_groups["haze"])
@@ -2169,17 +2175,11 @@ class TestPhotographedSky:
 
 @pytest.mark.render
 @pytest.mark.usefixtures("empty_blend")
-def test_a_cloud_overhead_shades_the_ground_away_from_the_sun(
+def test_a_cloud_shades_the_ground_it_hides_from_the_sun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cloud all over the sky above 60 degrees, and a sun 45 up in the east."""
-
-    def overhead(radiance: np.ndarray, _: skies.Photo) -> np.ndarray:
-        elevation_deg = 90.0 - (np.arange(len(radiance)) + 0.5) * 180 / len(radiance)
-        return np.outer(elevation_deg > 60.0, np.ones(radiance.shape[1]))
-
-    monkeypatch.setattr(skies, "cloud", overhead)
-    base_m = 1000.0
+    """One cloud to the north, half way up; the sun's light comes from a lamp."""
+    base_m = 600.0
     sky = variant(
         sky={
             "hdri": TestPhotographedSky.SKY,
@@ -2187,28 +2187,49 @@ def test_a_cloud_overhead_shades_the_ground_away_from_the_sun(
             "cloud_base_m": base_m,
         }
     ).sky
-    monkeypatch.setattr(Sky, "sun_vector", (math.sqrt(0.5), 0.0, math.sqrt(0.5)))
+    h, w = 128, 256
+    elevation_deg = 90.0 - (np.arange(h) + 0.5) / h * 180.0
+    photo_bearing_deg = 360.0 * (np.arange(w) + 0.5) / w - 90.0
+    bearing_deg = photo_bearing_deg + 90.0 - sky.photo.sun_bearing_deg
+    north = np.abs(angles.wrapped_deg(bearing_deg)) < 25.0
+    cloudy = np.outer((elevation_deg > 45.0) & (elevation_deg < 65.0), north)
+    path = tmp_path / "cloudy.hdr"
+    cv2.imwrite(str(path), np.repeat(1.0 + cloudy[..., None], 3, -1).astype("f4"))
+    monkeypatch.setattr("seascape.blender.sky.download", lambda *_: path)
+    monkeypatch.setattr(skies, "cloud", lambda rgb, _: (rgb[..., 0] > 1.5) * 1.0)
     sc = bpy.context.scene
-    with white_photo(tmp_path):
-        sc.world = add_world(sky, "eo")
-    bpy.ops.object.light_add(type="SUN", rotation=(0.0, math.pi / 4, 0.0))
-    bpy.context.object.data.energy = 30.0
-    bpy.ops.mesh.primitive_plane_add(size=20.0 * base_m)
-    bpy.ops.object.camera_add(location=(-base_m, 0.0, 0.5 * base_m))
+    sc.world = add_world(sky, "eo")
+    add_cloud_shadows(sky, 4.0 * base_m)
+    bpy.ops.object.light_add(type="SUN")
+    sun = bpy.context.object
+    sun.rotation_euler = Vector(sky.sun_vector).to_track_quat("Z", "Y").to_euler()
+    sun.data.energy = 30.0
+    bpy.ops.mesh.primitive_plane_add(size=8.0 * base_m)
+    bpy.ops.object.camera_add(location=(0.0, 0.0, 0.5 * base_m))
     sc.camera = bpy.context.object
     sc.camera.data.type = "ORTHO"
     sc.camera.data.ortho_scale = 4.0 * base_m
-    sc.render.engine, sc.cycles.samples = "CYCLES", 16
+    sc.render.engine, sc.cycles.samples = "CYCLES", 64
     sc.render.resolution_x = sc.render.resolution_y = 40
     sc.render.image_settings.file_format = "OPEN_EXR"
     sc.render.filepath = str(tmp_path / "ground.exr")
-    bpy.ops.render.render(write_still=True)
-    up = blend.read(tmp_path / "ground.exr")[..., 1]
-    p_m = (np.arange(40) - 19.5) / 10.0 * base_m
-    off_m = np.hypot(*np.meshgrid(p_m, p_m))
-    # By hand: 60 degrees up is base / tan 60, 0.58 of the base, from straight overhead.
-    shade, lit = up[off_m < 0.45 * base_m], up[off_m > 0.7 * base_m]
-    assert 0.0 < shade.max() < 0.5 * lit.min()
+    x_m, y_m = np.meshgrid(*[(np.arange(40) - 19.5) / 10.0 * base_m] * 2)
+    east, _, up = sky.sun_vector
+    # By hand: 45 to 65 degrees up is 1 to 0.47 of the base out, the middle 0.7.
+    from_x_m, from_y_m = -east / up * base_m, 0.7 * base_m
+    shade = np.hypot(x_m - from_x_m, y_m - from_y_m) < 0.15 * base_m
+    away = np.hypot(x_m - from_x_m, y_m + from_y_m) < 0.15 * base_m
+
+    def ground() -> np.ndarray:
+        bpy.ops.render.render(write_still=True)
+        return blend.read(tmp_path / "ground.exr")[..., 1]
+
+    sunlit = ground()
+    sun.hide_render = True
+    skylit = ground()
+    assert sunlit[shade] == pytest.approx(skylit[shade], rel=0.05)
+    assert skylit[shade].mean() == pytest.approx(skylit[away].mean(), rel=0.05)
+    assert sunlit[away].min() > 2.0 * skylit[away].max()
 
 
 @pytest.mark.parametrize(

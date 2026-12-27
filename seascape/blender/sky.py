@@ -47,8 +47,6 @@ SUN_DIAMETER_DEG = 32.0 / 60.0
 
 # Judgement: a texel of 0.18 degrees, 2 m on a cloud base 660 m overhead.
 SHADOWS_PX = 2048
-# Judgement: past the farthest land a coast draws, 21 km out.
-CLOUDS_REACH_M = 40e3
 
 
 def add_world(sky: Sky, band: Band) -> bpy.types.World:
@@ -74,8 +72,6 @@ def add_world(sky: Sky, band: Band) -> bpy.types.World:
         tree.links.new(colour, background)
         if sky.sun_diffuse_fraction is not None:
             _add_hidden_sun(sky)
-        if sky.casts_cloud_shadows:
-            _add_cloud_shadows(sky)
         return world
     node = _sky_texture(tree, sky)
     for prop in SUN:
@@ -120,40 +116,6 @@ def _add_hidden_sun(sky: Sky) -> None:
     sun.visible_camera = True
     sun.rotation_euler = Vector(sky.sun_vector).to_track_quat("Z", "Y").to_euler()
     bpy.context.scene.collection.objects.link(sun)
-
-
-def _add_cloud_shadows(sky: Sky) -> None:
-    """The photo's clouds, laid out flat at their base, where the photo's camera, at the
-    origin, sees them. They hide the sun's disc and pass every other ray: the photo
-    already holds the light of the rest of the sky. Diffuse rays miss them: the few that
-    find the disc through a thin cloud speckle the frame.
-    """
-    photo = _photo_image(sky)
-    rgb = pixels(photo)[::-1, :, :3]
-    shape = (SHADOWS_PX, SHADOWS_PX // 2)
-    share = skies.cloud(cv2.resize(rgb, shape, interpolation=cv2.INTER_AREA), sky.photo)
-    material = bpy.data.materials.new("clouds")
-    tree = material.node_tree
-    tree.nodes.clear()
-    geometry = tree.nodes.new("ShaderNodeNewGeometry").outputs
-    overhead = curve_image("cloud_shadows", share[::-1], float_buffer=False)
-    hidden = _turned(tree, overhead, sky.photo_turn_rad, geometry["Position"])
-    back = vector(tree, "DOT_PRODUCT", geometry["Incoming"], sky.sun_vector)
-    sunward = Num(tree, back).op("LESS_THAN", -math.cos(math.radians(skies.DISC_DEG)))
-    passed = 1.0 - sunward * Num(tree, hidden)
-    clear = node(tree, "ShaderNodeBsdfTransparent", {"Color": passed.socket})
-    node(tree, "ShaderNodeOutputMaterial", {"Surface": clear.outputs["BSDF"]})
-    mesh = bpy.data.meshes.new("clouds")
-    around = ((-1, -1), (1, -1), (1, 1), (-1, 1))
-    corners = [
-        (x * CLOUDS_REACH_M, y * CLOUDS_REACH_M, sky.cloud_base_m) for x, y in around
-    ]
-    mesh.from_pydata(corners, [], [(0, 1, 2, 3)])
-    mesh.materials.append(material)
-    clouds = bpy.data.objects.new("clouds", mesh)
-    clouds.visible_camera = clouds.visible_diffuse = False
-    clouds.display_type = "BOUNDS"
-    bpy.context.scene.collection.objects.link(clouds)
 
 
 def _fogged_photo(
@@ -296,6 +258,15 @@ def _sky_texture(tree: bpy.types.NodeTree, sky: Sky) -> bpy.types.Node:
     return texture
 
 
+def add_air(sky: Sky, band: Band, far_m: float) -> None:
+    """The haze, then the clouds' shadows: a hazed cloud would dim all the light
+    through it.
+    """
+    add_haze(sky, band, far_m)
+    if band == "eo" and sky.casts_cloud_shadows:
+        add_cloud_shadows(sky, far_m)
+
+
 def add_haze(sky: Sky, band: Band, far_m: float) -> None:
     """Koschmieder's airlight, in every surface: a ray keeps exp(-optical depth) of the
     light it brings back and takes the rest from the sky ahead of it, no lower than the
@@ -328,6 +299,45 @@ def add_haze(sky: Sky, band: Band, far_m: float) -> None:
     node(group, "NodeGroupOutput", {"Shader": shader})
     for material in bpy.data.materials:
         haze(material)
+
+
+def add_cloud_shadows(sky: Sky, far_m: float) -> None:
+    """The photo's clouds, laid out flat at their base, where the photo's camera, at the
+    origin, sees them. They hide the sun's disc and pass every other ray: the photo
+    already holds the light of the rest of the sky. Diffuse rays miss them: the few that
+    find the disc through a thin cloud speckle the frame.
+
+    Args:
+        sky: Its photo, sun and cloud base.
+        far_m: The farthest surface they shade.
+    """
+    assert sky.sun_elevation_deg is not None
+    photo = _photo_image(sky)
+    rgb = pixels(photo)[::-1, :, :3]
+    shape = (SHADOWS_PX, SHADOWS_PX // 2)
+    share = skies.cloud(cv2.resize(rgb, shape, interpolation=cv2.INTER_AREA), sky.photo)
+    material = bpy.data.materials.new("clouds")
+    tree = material.node_tree
+    tree.nodes.clear()
+    geometry = tree.nodes.new("ShaderNodeNewGeometry").outputs
+    hiding = skies.shading(share, sky.photo)[::-1]
+    overhead = curve_image("cloud_shadows", hiding, float_buffer=False)
+    hidden = _turned(tree, overhead, sky.photo_turn_rad, geometry["Position"])
+    back = vector(tree, "DOT_PRODUCT", geometry["Incoming"], sky.sun_vector)
+    sunward = Num(tree, back).op("LESS_THAN", -math.cos(math.radians(skies.DISC_DEG)))
+    passed = 1.0 - sunward * Num(tree, hidden)
+    clear = node(tree, "ShaderNodeBsdfTransparent", {"Color": passed.socket})
+    node(tree, "ShaderNodeOutputMaterial", {"Surface": clear.outputs["BSDF"]})
+    mesh = bpy.data.meshes.new("clouds")
+    reach_m = far_m + sky.cloud_base_m / math.tan(math.radians(sky.sun_elevation_deg))
+    around = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    corners = [(x * reach_m, y * reach_m, sky.cloud_base_m) for x, y in around]
+    mesh.from_pydata(corners, [], [(0, 1, 2, 3)])
+    mesh.materials.append(material)
+    clouds = bpy.data.objects.new("clouds", mesh)
+    clouds.visible_camera = clouds.visible_diffuse = False
+    clouds.display_type = "BOUNDS"
+    bpy.context.scene.collection.objects.link(clouds)
 
 
 def haze(material: bpy.types.Material) -> None:
