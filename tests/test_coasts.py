@@ -441,7 +441,8 @@ def test_the_hills_hold_no_more_trees_than_memory_does(
 ) -> None:
     monkeypatch.setattr(trees, "FAR_MAX", 2000)
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
-    assert 0 < len(_planted("trees_coast_hills")) < 2000
+    # Judgement: a wood fills well over a fifth of its places.
+    assert 400 < len(_planted("trees_coast_hills")) < 2000
 
 
 @pytest.mark.usefixtures("empty_blend", "charted")
