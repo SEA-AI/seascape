@@ -21,7 +21,7 @@ from seascape.physics.buildings import (
     ring,
 )
 
-type Paint = Literal["white", "red", "blue", "black", "stone"]
+type Paint = Literal["white", "red", "blue", "black", "stone", "granite"]
 type Sides = Literal[4, 8, 24]
 
 # Judgement: enough sides to draw a circle.
@@ -35,6 +35,7 @@ PAINTS: dict[Paint, Rgb] = {
     "blue": (0.05, 0.08, 0.32),
     "black": (0.025, 0.025, 0.028),
     "stone": (0.33, 0.3, 0.24),
+    "granite": (0.17, 0.16, 0.145),
 }
 # Judgement: a cornerstone's width, on sides at least three times as wide.
 CORNERSTONE_M = 0.9
@@ -43,7 +44,7 @@ WINDOW_M, WINDOWED_M = (0.6, 1.1), 3.0
 # Judgement: the lantern roof's overhang.
 OVERHANG_M = 0.15
 # Judgement: how shabby, 0 to 1: painted every few years, but out in every storm.
-WORN = 0.35
+WORN = 0.6
 
 
 class Stage(NamedTuple):

@@ -1,10 +1,11 @@
 """Real coasts, from open map data."""
 
+import math
 import re
 import tomllib
 from functools import cache
 from importlib import resources
-from itertools import pairwise
+from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +14,7 @@ from pydantic import Field, field_validator
 
 from seascape.assets import File, cache_path, download
 from seascape.model import FrozenModel
+from seascape.physics import keeps
 from seascape.physics.buildings import (
     BRICK,
     CREAM,
@@ -30,8 +32,21 @@ from seascape.physics.buildings import (
 )
 from seascape.physics.coasts import Chart, Relief, Structure, steepled
 from seascape.physics.colour import srgb_hex_decode
+from seascape.physics.keeps import Keep
 from seascape.physics.lighthouses import Tower
 from seascape.physics.palms import PalmName
+from seascape.physics.ships import (
+    BOOT_M,
+    DAVIT_DOWN_M,
+    FRAME_M,
+    GAFF_DOWN_M,
+    GALLERY_M,
+    LINE_M,
+    PORT_M,
+    RAIL_M,
+    Ship,
+    ends_m,
+)
 from seascape.physics.terrain import Shore
 from seascape.physics.thermal import ZoneName
 from seascape.physics.trees import WoodsName
@@ -52,7 +67,7 @@ TERRAIN_CREDIT = (
 
 
 class _Standing(FrozenModel):
-    """A building a place is known by, and where it stands.
+    """What a place is known by, and where it stands.
 
     Attributes:
         east_m: From the chart's middle, as `north_m`.
@@ -63,6 +78,11 @@ class _Standing(FrozenModel):
     east_m: float
     north_m: float
     facing_deg: float = Field(ge=0.0, lt=360.0)
+
+    @property
+    def credit(self) -> str:
+        """What it is: a body grown here owes nobody a credit."""
+        return self.description
 
 
 class Modelled(_Standing, File):
@@ -90,11 +110,6 @@ class Lighthouse(_Standing):
     kind: Literal["lighthouse"]
     tower: Tower
 
-    @property
-    def credit(self) -> str:
-        """What it is: a tower grown here owes nobody a credit."""
-        return self.description
-
     @field_validator("tower")
     @classmethod
     def _buildable(cls, tower: Tower) -> Tower:
@@ -119,7 +134,142 @@ class Lighthouse(_Standing):
         return tower
 
 
-type Landmark = Annotated[Modelled | Lighthouse, Field(discriminator="kind")]
+class MooredShip(_Standing):
+    """A square-rigged ship that never sails, its front the bow."""
+
+    kind: Literal["ship"]
+    ship: Ship
+
+    @field_validator("ship")
+    @classmethod
+    def _buildable(cls, ship: Ship) -> Ship:
+        if min(ship.long_m, ship.beam_m, ship.sprit_m) <= 0.0:
+            raise ValueError(f"a hull's sizes must be > 0, got {ship}")
+        # Judgement: a stern's gallery takes up at most a quarter of the hull.
+        if ship.long_m < 4 * GALLERY_M:
+            raise ValueError(f"a hull must outrun its gallery, got {ship.long_m} m")
+        if ship.rail_m <= BOOT_M + LINE_M + RAIL_M:
+            raise ValueError(f"a rail must top the paint under it, got {ship.rail_m}")
+        if not 0.0 <= ship.rake_deg < 45.0:
+            raise ValueError(f"masts lean aft by 0 to 45 deg, got {ship.rake_deg}")
+        if min([ship.sprit_up_m, *(f.up_m for f in ship.funnels)]) <= ship.rail_m:
+            raise ValueError(f"bowsprit and funnels must rise over the rail: {ship}")
+        return ship
+
+    @field_validator("ship")
+    @classmethod
+    def _rigged(cls, ship: Ship) -> Ship:
+        if not ship.masts:
+            raise ValueError("a square-rigged ship needs a mast")
+        for mast in ship.masts:
+            ups_m = [ship.rail_m, mast.top_m, mast.cap_m, mast.trees_m, mast.truck_m]
+            if any(high <= low for low, high in pairwise(ups_m)):
+                raise ValueError(f"a mast's heights must rise, got {ups_m}")
+            jaw_m = mast.top_m - GAFF_DOWN_M
+            if mast.gaff_m < 0.0 or (mast.gaff_m and jaw_m <= ship.rail_m):
+                raise ValueError(f"a gaff must clear the rail, got {mast}")
+            for yard in mast.yards:
+                if yard.long_m <= 0.0 or not ship.rail_m < yard.up_m < mast.truck_m:
+                    raise ValueError(f"a yard must cross its mast, got {yard}")
+        if len({mast.at_m for mast in ship.masts}) < len(ship.masts):
+            raise ValueError(f"no two masts share a place, got {ship.masts}")
+        for standing in (*ship.masts, *ship.funnels):
+            if abs(standing.at_m) >= ship.long_m / 2 or standing.wide_m <= 0.0:
+                raise ValueError(f"must stand on the hull, got {standing}")
+        return ship
+
+    @field_validator("ship")
+    @classmethod
+    def _fitted(cls, ship: Ship) -> Ship:
+        hung_m = [(at_m, ship.rail_m - DAVIT_DOWN_M) for at_m in ship.davits_m]
+        hung_m += [(at_m, ship.rail_m) for at_m in ship.cowls_m]
+        if ship.steps_m is not None:
+            hung_m.append((ship.steps_m, BOOT_M))
+        if ship.ports:
+            aft_m, fore_m, count, up_m = ship.ports
+            hung_m += [(aft_m, up_m), (fore_m, up_m)]
+            reach_m = PORT_M[1] / 2 + FRAME_M
+            low_m, high_m = BOOT_M + LINE_M, ship.rail_m - RAIL_M
+            if count < 1 or not low_m <= up_m - reach_m < up_m + reach_m <= high_m:
+                raise ValueError(f"ports open in the black paint, got {ship.ports}")
+        for at_m, up_m in hung_m:
+            aft_m, fore_m = ends_m(ship, up_m)
+            if not aft_m < at_m < fore_m:
+                raise ValueError(f"must stand on the hull, got {at_m}")
+        return ship
+
+
+class StoneKeep(_Standing):
+    """A medieval hall or tower grown from a few sizes, its front a long side."""
+
+    kind: Literal["keep"]
+    keep: Keep
+
+    @field_validator("keep")
+    @classmethod
+    def _buildable(cls, keep: Keep) -> Keep:
+        room_m = 2 * (keeps.WALL_M + keeps.BLOCK_M)
+        if min(keep.long_m, keep.deep_m) <= room_m or keep.wall_m <= keeps.PARAPET_M:
+            raise ValueError(f"walls must enclose a room, got {keep}")
+        if keep.ridge_m <= keep.wall_m:
+            raise ValueError(f"a roof must top its walls, got {keep}")
+        walk_m = keep.wall_m - keeps.PARAPET_M
+        ledge_m, _ = keeps.LEDGE_M
+        if not all(0.0 < up_m < walk_m - ledge_m for up_m in keep.ledges_m):
+            raise ValueError(f"a ledge must run round the walls, got {keep.ledges_m}")
+        ups_m = sorted(keep.ledges_m)
+        if any(high_m - low_m <= ledge_m for low_m, high_m in pairwise(ups_m)):
+            raise ValueError(f"ledges must not touch, got {keep.ledges_m}")
+        turret = keep.turret
+        if turret and not (
+            abs(turret.right_m) + turret.wide_m / 2 < keep.long_m / 2 - keeps.WALL_M
+            and 0.0 < turret.wide_m < keep.deep_m - 2 * keeps.WALL_M
+            and keep.wall_m < turret.wall_m < turret.tip_m
+        ):
+            raise ValueError(f"a turret must rise from the walk, got {turret}")
+        return keep
+
+    @field_validator("keep")
+    @classmethod
+    def _windows_fit(cls, keep: Keep) -> Keep:
+        for row in keep.rows:
+            top_m = row.sill_m + row.tall_m
+            if min(row.wide_m, row.tall_m) <= 0.0 or row.sill_m < keeps.FRAME_M:
+                raise ValueError(f"a window needs a size and a sill, got {row}")
+            for count, long_m in ((row.front, keep.long_m), (row.side, keep.deep_m)):
+                if count and long_m / count <= row.wide_m + 2 * keeps.FRAME_M:
+                    raise ValueError(f"windows must fit side by side, got {row}")
+            if row.tall_m < keeps.RISES[keep.stepped] * row.wide_m / 2:
+                raise ValueError(f"a window must be taller than its arch, got {row}")
+            under_m = keep.wall_m - keeps.PARAPET_M if row.front else math.inf
+            if row.side:
+                last_m = keep.deep_m * (0.5 - 0.5 / row.side)
+                outer_m = last_m + row.wide_m / 2 + keeps.FRAME_M
+                under_m = min(under_m, keeps.side_top_m(keep, outer_m))
+            if top_m + keeps.FRAME_M > under_m:
+                raise ValueError(f"windows must end under the wall's top, got {row}")
+        return keep
+
+    @field_validator("keep")
+    @classmethod
+    def _rows_apart(cls, keep: Keep) -> Keep:
+        ledge_m, _ = keeps.LEDGE_M
+        for row in keep.rows:
+            low_m = row.sill_m - keeps.FRAME_M
+            high_m = row.sill_m + row.tall_m + keeps.FRAME_M
+            if any(low_m - ledge_m < up_m < high_m for up_m in keep.ledges_m):
+                raise ValueError(f"a ledge must miss the windows, got {row}")
+        for one, other in combinations(keep.rows, 2):
+            low, high = sorted((one, other))
+            shared = (low.front and high.front) or (low.side and high.side)
+            if shared and low.sill_m + low.tall_m + 2 * keeps.FRAME_M > high.sill_m:
+                raise ValueError(f"rows on a wall must not overlap, got {low, high}")
+        return keep
+
+
+type Landmark = Annotated[
+    Modelled | Lighthouse | MooredShip | StoneKeep, Field(discriminator="kind")
+]
 
 
 class PalmRow(FrozenModel):
