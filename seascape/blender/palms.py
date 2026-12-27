@@ -8,8 +8,8 @@ import numpy as np
 from mathutils import Matrix
 
 from seascape.assets.coasts import PalmRow
-from seascape.blender.heat import Heat, zone_skin
-from seascape.blender.land import CROWN_REACH, crown, material, matte, tree_mesh
+from seascape.blender.heat import Heat, emission, reflecting
+from seascape.blender.land import crown, material, matte, tree_mesh
 from seascape.blender.land_heat import canopy_skin
 from seascape.physics import coasts, palms, thermal
 
@@ -17,7 +17,7 @@ from seascape.physics import coasts, palms, thermal
 VARIANTS = 4
 # Judgement: how far a palm stands off its place in the row, over their spacing.
 STRAY = 0.05
-SIDES = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]])
+AROUND = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]])
 
 
 def add_palms(
@@ -36,8 +36,8 @@ def add_palms(
     for row in rows:
         p_chart = coasts.spaced(np.array(row.line_m), row.spacing_m)
         p_chart += rng.normal(scale=STRAY * row.spacing_m, size=p_chart.shape)
-        foot_m = palms.PALMS[row.kind].radius_m[0][1] * SIDES
-        row_m = [0.0]
+        foot_m = palms.PALMS[row.kind].radius_m[0][1] * AROUND
+        row_m = []
         for at in p_chart:
             mesh = kinds[row.kind][rng.integers(VARIANTS)]
             facing_rad = rng.uniform(0.0, 2.0 * np.pi)
@@ -66,15 +66,16 @@ def _kind(
             partial(crown, foliage=partial(matte, ends=palm.bark_rgb)),
         )
     else:
-        tall_m = float(np.mean(palm.trunk_m))
         foliage = partial(
             canopy_skin,
-            zone=thermal.canopy(tall_m),
+            zone=thermal.canopy(float(np.mean(palm.trunk_m))),
             heat=heat,
             name=f"palm_{name}",
-            shade_m=CROWN_REACH * tall_m,
+            shade_m=palm.frond_m,
         )
-        bark = zone_skin("wood_composite", heat, wet=False)
+        bark = material(
+            f"bark_palm_{name}", partial(crown, foliage=partial(_wooden, heat=heat))
+        )
     leaf = material(f"leaf_palm_{name}", partial(crown, foliage=foliage))
     meshes = []
     for _ in range(VARIANTS):
@@ -82,3 +83,12 @@ def _kind(
         mesh.materials[0], mesh.materials[1] = bark, leaf
         meshes.append(mesh)
     return meshes
+
+
+def _wooden(
+    tree: bpy.types.NodeTree, normal: bpy.types.NodeSocket, heat: Heat
+) -> bpy.types.NodeSocket:
+    """Dry wood facing `normal`: a dead leaf has one temperature on both its sides."""
+    wood = thermal.ZONES["wood_composite"]
+    glow = emission(tree, wood, heat, "palm_bark", normal)
+    return reflecting(tree, glow, wood.emissivity, None)

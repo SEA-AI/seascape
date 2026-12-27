@@ -986,6 +986,8 @@ def test_palms_stand_in_their_rows_on_the_ground(
     bpy.context.view_layer.update()
     fans, dates = _palms("fan"), _palms("date")
     assert (len(fans), len(dates)) == (6, 4)
+    assert len({palm.data.name for palm in fans}) > 1
+    assert len({palm.rotation_euler.z for palm in fans}) == 6
     feet = np.array([_chart_point(spot, np.array(o.location[:2])) for o in fans])
     assert feet[:, 0] == pytest.approx(-300.0, abs=3.0)
     assert np.sort(feet[:, 1]) == pytest.approx(np.arange(200, 251, 10), abs=3.0)
@@ -1020,11 +1022,13 @@ def test_a_palm_s_fronds_radiate_as_leaves_and_its_trunk_as_wood(
     palm = _palms("fan")[0].data
     worn = [palm.materials[f.material_index].name for f in palm.polygons]
     top_m = np.array([f.center.z for f in palm.polygons])
-    assert worn[top_m.argmin()] == "thermal_wood_composite_dry"
+    assert worn[top_m.argmin()] == "bark_palm_fan"
     assert worn[top_m.argmax()] == "leaf_palm_fan"
 
 
-@pytest.mark.parametrize(("apart_m", "gap_m"), [(5.0, 5.0), (9.0, 10.0), (99.0, 40.0)])
+@pytest.mark.parametrize(
+    ("apart_m", "gap_m"), [(5.0, 5.0), (7.0, 40.0 / 6.0), (99.0, 40.0)]
+)
 def test_a_row_is_spaced_evenly_round_its_corners(apart_m: float, gap_m: float) -> None:
     line_m = np.array([[0.0, 0.0], [20.0, 0.0], [20.0, 20.0]])
     at_m = coasts.spaced(line_m, apart_m)

@@ -252,7 +252,8 @@ WOODS: Mapping[WoodsName, Woods] = {
 
 
 class Tree(NamedTuple):
-    """Triangles 1 m tall, foot at the origin, +Z up the trunk: `points` (N, 3), `faces`
+    """Triangles, 1 m tall from `grow` here and in metres from `palms.grow`, foot at the
+    origin, +Z up the trunk: `points` (N, 3), `faces`
     (M, 3), the unit normal each point is lit by (N, 3), and which faces are foliage and
     not bark (M,).
     """

@@ -5,7 +5,7 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 
-from seascape.physics.trees import GOLDEN_RAD, Rgba, Tree, unit
+from seascape.physics.trees import CROWN_SHARE, GOLDEN_RAD, Rgba, Tree, unit
 
 type PalmName = Literal["date", "fan"]
 
@@ -15,8 +15,6 @@ RINGS = 120
 SIDES = 12
 # Judgement: how far a frond strays from its place in the crown, and leans off level.
 STRAY_RAD = 0.2
-# Judgement: how much of a frond's lighting is its crown's side, not its own; 0.4.
-CROWN_SHARE = 0.4
 
 
 class Palm(NamedTuple):
@@ -57,7 +55,8 @@ class Palm(NamedTuple):
 PALMS: Mapping[PalmName, Palm] = {
     # Phoenix canariensis, the Canary Island date palm. Fronds up to 20 feet long, their
     # leaflets 12 to 18 inches:
-    # https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=597
+    # https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=597. Judgement:
+    # shorter fronds and more than its 50 of them, for the bay's dense round crowns.
     "date": Palm(
         trunk_m=(6.5, 9.0),
         radius_m=((0.0, 0.5), (0.06, 0.38), (0.85, 0.34), (0.94, 0.5), (1.0, 0.35)),

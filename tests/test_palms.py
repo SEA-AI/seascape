@@ -29,18 +29,29 @@ def test_a_palm_is_a_bare_trunk_under_one_crown(kind: palms.PalmName) -> None:
 
 
 @KINDS
-def test_no_two_palms_are_alike(kind: palms.PalmName) -> None:
-    assert _grown(kind, 0).points[:, 2].max() != _grown(kind, 1).points[:, 2].max()
+def test_a_row_s_trunks_differ_in_height(kind: palms.PalmName) -> None:
+    low_m, high_m = palms.PALMS[kind].trunk_m
+    middles_m = [np.median(_crown(_grown(kind, seed))[:, 2]) for seed in range(12)]
+    # By hand: twelve even draws span less than half their range once in 300.
+    assert np.ptp(middles_m) > 0.5 * (high_m - low_m)
+
+
+@KINDS
+def test_dead_fronds_count_as_bark(kind: palms.PalmName) -> None:
+    palm, tree = palms.PALMS[kind], _grown(kind)
+    tidy = palm._replace(fronds=(palm.fronds[0], 0))
+    pruned = palms.grow(tidy, np.random.default_rng(0))
+    assert tree.leafy.sum() == pruned.leafy.sum()
+    assert (~tree.leafy).sum() > (~pruned.leafy).sum()
 
 
 @KINDS
 def test_a_frond_faces_the_way_it_is_lit(kind: palms.PalmName) -> None:
     tree = _grown(kind)
-    a, b, c = np.moveaxis(tree.points[tree.faces], 1, 0)
+    leaves = tree.faces[tree.leafy]
+    a, b, c = np.moveaxis(tree.points[leaves], 1, 0)
     facing = np.cross(b - a, c - a)
-    agree = (facing * tree.normals[tree.faces[:, 0]]).sum(axis=1) > 0.0
-    # By hand: the crown bends a leaf's lighting off its own side, past it on a few.
-    assert agree.mean() > 0.9
+    assert ((facing * tree.normals[leaves[:, 0]]).sum(axis=1) > 0.0).all()
 
 
 def test_a_fan_palm_is_taller_and_its_crown_narrower() -> None:
