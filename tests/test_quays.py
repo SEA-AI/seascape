@@ -14,6 +14,7 @@ from tests.test_coasts import HALF_M, _chart, _square
 
 HIGH_WATER_M = 1.9
 PIER = Structure(_square(400.0, -200.0, 60.0, 40.0), "pier", None)
+MOLE = Structure(_square(400.0, -40.0, 20.0, 120.0), "pier", None)
 
 
 def _laid(
@@ -28,6 +29,12 @@ def _dressed(chart: coasts.Chart, seed: int = 0, seen: bool = True) -> Faces:
     walls, _, _ = _laid(chart)
     rng = substream(seed, "quays")
     return quays.dressed(chart, walls, HIGH_WATER_M, [seen] * len(walls), rng)
+
+
+def _dry_m(chart: coasts.Chart, p_chart: np.ndarray) -> np.ndarray:
+    """How far inland, or in from a quay's edge, each of `p_chart` (N, 2) lies."""
+    inland = coasts.inland_m(coasts.quayed(chart), chart.cell_m)
+    return coasts.sampled(inland, chart.half_m, p_chart[:, None])[:, 0]
 
 
 def _corners(faces: Faces) -> list[np.ndarray]:
@@ -60,17 +67,24 @@ def test_land_lies_left_of_every_quay() -> None:
         assert chart.land[tuple(cells.T)].mean() > 0.95
 
 
-def test_no_ground_shows_before_a_wall_or_through_its_paving() -> None:
-    walls, dug_m, land = _laid(_chart(up_m=2.0))
-    (shore,) = walls
-    x_m = np.linspace(shore.edge_m[:, 0].min() + 20.0, 900.0, 200)
-    y_m = np.linspace(-30.0, 60.0, 181)
-    dug = land._replace(up_m=dug_m)
-    up_m = np.array([dug.at(np.c_[np.full(181, x), y_m]) for x in x_m])
-    wall_m = shore.edge_m[:, 1].min()
-    assert up_m[:, y_m < wall_m].max() < 0.0
-    paved = y_m < shore.back_m[:, 1].min()
-    assert up_m[:, ~paved].min() > coasts.QUAY_M - 0.1
+def test_no_hole_shows_beside_a_quay_s_paving() -> None:
+    """All along the shore, past where the town and its wall end, and round a mole."""
+    chart = _chart([MOLE], up_m=2.0)
+    walls, dug_m, land = _laid(chart)
+    start_m = np.array([-80.0, -100.0])
+    paved = np.zeros((980, 180), np.uint8)
+    for piece in np.concatenate([run.paving_m for run in walls]) - start_m:
+        cv2.fillPoly(paved, [np.round(piece[:, ::-1]).astype(np.int32)], 1)
+    # OpenCV looks up 32767 points at once at most.
+    at = np.argwhere(paved >= 0)[::7]
+    paved = paved[tuple(at.T)] > 0
+    at = at + start_m
+    dug = land._replace(up_m=dug_m).at(at)
+    dry_m = _dry_m(chart, at)
+    assert dug[(dry_m > 4.0) & ~paved].min() > 0.0
+    assert dug[paved].max() < quays.FLOOR_M
+    walled = (at[:, 0] > 60.0) & (dry_m < -4.0)
+    assert dug[walled].max() < 0.0
 
 
 def test_a_building_by_the_wall_stands_on_the_quay() -> None:
@@ -111,11 +125,43 @@ def test_what_lines_a_quay_follows_its_bend() -> None:
         assert max(off_m) < 0.01
 
 
-def test_a_wide_pier_is_a_quay_all_round() -> None:
-    walls = _laid(_chart([PIER]))[0]
-    pier = next(run for run in walls if run.edge_m[:, 1].max() < -100.0)
-    assert pier.long_m == pytest.approx(200.0)
-    assert quays.is_quay(PIER)
+def test_a_wide_pier_is_a_quay_all_round_and_a_small_one_is_not() -> None:
+    small = Structure(_square(600.0, -200.0, 30.0, 40.0), "pier", None)
+    walls = _laid(_chart([PIER, small]))[0]
+    (pier,) = (run for run in walls if run.edge_m[:, 1].max() < -100.0)
+    assert pier.closed
+    # By hand: its outline, to the chart's cells.
+    assert pier.long_m == pytest.approx(200.0, abs=20.0)
+    assert np.abs(pier.edge_m[:, 0] - 400.0).max() < 35.0
+
+
+def test_a_mole_and_its_shore_share_one_wall() -> None:
+    (shore,) = _laid(_chart([MOLE]))[0]
+    dry_m = _dry_m(_chart([MOLE]), shore.edge_m)
+    assert np.abs(dry_m).max() < 6.0
+    assert shore.edge_m[:, 1].min() < -90.0
+
+
+def test_nothing_stands_over_the_water() -> None:
+    chart = _chart([MOLE])
+    for seed in range(5):
+        at = np.array(_dressed(chart, seed).corners)
+        standing = at[at[:, 2] > quays.FLOOR_M + 1.2, :2]
+        assert _dry_m(chart, standing).min() > -4.0
+
+
+def test_a_wall_has_no_gaps() -> None:
+    """However it is built, its faces cover it from its foot to its coping."""
+    (shore,) = _laid(_chart())[0]
+    tall_m = coasts.QUAY_M - quays.COPING_M + quays.UNDER_M
+    for seed in range(5):
+        faces = _dressed(_chart(), seed)
+        area_m2 = 0.0
+        for face, part in zip(_corners(faces), faces.parts, strict=True):
+            if part is Part.QUAY:
+                wide_m = math.dist(face[0, :2], face[1, :2])
+                area_m2 += wide_m * (face[2, 2] - face[0, 2])
+        assert area_m2 >= shore.long_m * tall_m
 
 
 def test_a_wall_s_marks_are_measured_from_high_water() -> None:
@@ -128,7 +174,7 @@ def test_a_wall_s_marks_are_measured_from_high_water() -> None:
 
 def test_a_quay_out_of_view_is_a_plain_wall() -> None:
     plain, whole = (_dressed(_chart(), seen=seen) for seen in (False, True))
-    assert set(plain.parts) == {Part.QUAY, Part.DECK}
+    assert set(plain.parts) == {Part.QUAY}
     assert len(plain.sizes) < len(whole.sizes) / 5
     tops = [np.array(f.corners)[:, 2].max() for f in (plain, whole)]
     assert tops[0] == pytest.approx(coasts.QUAY_M, abs=0.1)

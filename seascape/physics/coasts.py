@@ -41,7 +41,8 @@ WALLS_M: dict[Kind, tuple[float, float]] = {
 SMALL_SHED_M2, SMALL_SHED_M = 60.0, 3.0
 # Judgement: a pier under this carries a slab this high on piles; a larger is a quay.
 PIER_M2, DECK_M = 1500.0, 0.7
-# Judgement: how far walls run on into the ground.
+# Judgement: how far walls run on into the ground, past the bottom of a quay's:
+# test_a_building_by_the_wall_stands_on_the_quay.
 FOOTING_M = 5.0
 # Judgement: half the views face any shore, half one built up this far about it.
 BUILT_VIEWS = 0.5
@@ -65,6 +66,11 @@ class Structure(NamedTuple):
     def area_m2(self) -> float:
         """The area of its plan."""
         return area_m2(self.outline_m)
+
+    @property
+    def quay(self) -> bool:
+        """Whether it is a pier too wide for piles."""
+        return self.kind == "pier" and self.area_m2 > PIER_M2
 
 
 class Relief(NamedTuple):
@@ -117,12 +123,12 @@ class Ground(NamedTuple):
     wooded: np.ndarray
     built: np.ndarray
     town: np.ndarray
-    """Where its shore is a quay."""
+    """Where a town stands; its shore there is a quay."""
 
     def at(self, p_chart: np.ndarray) -> np.ndarray:
         """Its height at each of `p_chart` (M, 2)."""
         half_m = float(self.x_m[-1]) + CELL_M / 2
-        return _sampled(self.up_m, half_m, p_chart[:, None])[:, 0]
+        return sampled(self.up_m, half_m, p_chart[:, None])[:, 0]
 
 
 class Spot(NamedTuple):
@@ -136,7 +142,7 @@ class Spot(NamedTuple):
         return self.p_world_chart + p_chart @ self.R_world_chart.T
 
 
-def _sampled(
+def sampled(
     grid: np.ndarray, half_m: float, p_chart: np.ndarray, how: int = cv2.INTER_LINEAR
 ) -> np.ndarray:
     """`grid` over a square at `p_chart` (N, M, 2), held at its edge outside."""
@@ -166,18 +172,28 @@ def built_on(
     return plots
 
 
+def quayed(chart: Chart) -> np.ndarray:
+    """Which of `chart.land`'s cells are land or a quay reaching out from it."""
+    n, corner_m = len(chart.land), chart.cell_m / 2 - chart.half_m
+    piers = [structure for structure in chart.structures if structure.quay]
+    return chart.land | (built_on(piers, n, corner_m, chart.cell_m) > 0)
+
+
 def ground(chart: Chart, rng: np.random.Generator) -> Ground:
     """The satellite's ground, met at the mapped shore by a beach or a quay."""
+    land = quayed(chart)
     half_m = chart.half_m
     n = round(2 * half_m / CELL_M) + 1
     x_m = np.linspace(-half_m, half_m, n)
     p_chart = np.stack(np.meshgrid(x_m, x_m, indexing="ij"), axis=-1)
-    inland = _sampled(inland_m(chart.land, chart.cell_m), half_m, p_chart)
+    inland = sampled(inland_m(land, chart.cell_m), half_m, p_chart)
     near = chart.near
-    cover = _sampled(near.cover, near.half_m, p_chart, cv2.INTER_NEAREST)
-    seen_m = _sampled(np.nan_to_num(near.ground_m), near.half_m, p_chart)
+    cover = sampled(near.cover, near.half_m, p_chart, cv2.INTER_NEAREST)
+    seen_m = sampled(np.nan_to_num(near.ground_m), near.half_m, p_chart)
     streets = (cover == BUILT).astype(np.float32)
     town = cv2.blur(streets, (TOWN_CELLS, TOWN_CELLS)) > TOWN
+    off_m = -inland_m(land & ~chart.land, chart.cell_m)
+    town |= sampled(off_m, half_m, p_chart) < CELL_M
     rough_m = 1.0 + RELIEF_M * terrain.fractal((n, n), CELL_M, RELIEF_REACH_M, rng)
     beach = np.clip(inland * SHORE_SLOPE, 0.0, SHORE_M)
     beach += np.clip(inland / INLAND_M, 0.0, 1.0) * rough_m
@@ -216,9 +232,7 @@ def founded(
     outline = spot.world(structure.outline_m)
     height_m = float(rng.uniform(*_walls_m(structure)))
     if structure.kind == "pier":
-        quay = structure.area_m2 > PIER_M2
-        floor_m = QUAY_M - height_m if quay else DECK_M
-        foot_m = -FOOTING_M if quay else floor_m
+        floor_m = foot_m = DECK_M
     else:
         under_m = land.at(structure.outline_m)
         floor_m = max(float(np.median(under_m)), DECK_M)

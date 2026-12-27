@@ -11,16 +11,16 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-from seascape.physics.buildings import Faces, Part, Rgb, tidied
+from seascape.physics.buildings import Box, Faces, Part, Rgb, shade
 from seascape.physics.coasts import (
     CELL_M,
-    PIER_M2,
     QUAY_M,
     Chart,
     Ground,
-    Structure,
     built_on,
     inland_m,
+    quayed,
+    sampled,
 )
 
 type Build = Literal["stone", "concrete", "piling"]
@@ -31,11 +31,16 @@ STRAIGHT_M = 3.0
 # Judgement: the longest piece of a wall, the shortest run worth one, and the longest
 # gap in a town that its wall runs on past.
 PIECE_M, RUN_M, GAP_M = 8.0, 30.0, 60.0
-# Judgement: how far down a wall goes under the sea, past any trough.
-UNDER_M = 2.0
+# Judgement: how far down a wall goes under the sea, past any trough, and from where up
+# its blocks show.
+UNDER_M, LOW_M = 2.0, -0.6
+# Judgement: paving clear of the ground under it, and a coping clear of the paving.
+FLOOR_M = QUAY_M + 0.05
+KERB_M = FLOOR_M + 0.01
 # Judgement: half a metre past a cell's diagonal, how near a wall the ground is dug, and
 # paving to cover all of that: test_no_ground_shows_before_a_wall_or_through_its_paving.
-DUG_M = math.sqrt(2) * CELL_M + 0.5
+DIAGONAL_M = math.sqrt(2) * CELL_M
+DUG_M = DIAGONAL_M + 0.5
 PAVED_M = 2 * DUG_M + 1.0
 # Judgement: a wall is built anew where it turns this much, and at least this often.
 TURN_RAD, STRETCH_M = 0.35, 160.0
@@ -90,13 +95,25 @@ class Run(NamedTuple):
         """How long its wall is."""
         return float(np.hypot(*np.diff(self.edge_m, axis=0).T).sum())
 
+    @property
+    def closed(self) -> bool:
+        """Whether it goes all round."""
+        return bool((self.edge_m[0] == self.edge_m[-1]).all())
+
+    @property
+    def paving_m(self) -> np.ndarray:
+        """(M, 4, 2), the paving behind each piece of it. Neighbours may overlap."""
+        edge, back = self.edge_m, self.back_m
+        return np.stack([edge[:-1], edge[1:], back[1:], back[:-1]], axis=1)
+
 
 def runs(chart: Chart, land: Ground) -> list[Run]:
-    """Every shore a town has walled, and every pier wide enough to be a quay."""
+    """Every shore a town has walled, its wide piers' included."""
     corner_m = chart.cell_m / 2 - chart.half_m
-    inland = inland_m(chart.land, chart.cell_m)
+    dry = quayed(chart)
+    inland = inland_m(dry, chart.cell_m)
     rings, _ = cv2.findContours(
-        chart.land.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
+        dry.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
     )
     found = []
     for ring in rings:
@@ -111,17 +128,7 @@ def runs(chart: Chart, land: Ground) -> list[Run]:
         walled = land.town[tuple(cells.T)] & inner
         back = _back(line, inland, chart)
         found += [Run(line[at], back[at]) for at in _stretches(walled)]
-    for structure in chart.structures:
-        if is_quay(structure):
-            ring = _pieces(tidied(structure.outline_m))
-            ring = np.concatenate([ring, ring[:1]])
-            found.append(Run(ring, np.broadcast_to(ring.mean(axis=0), ring.shape)))
     return [run for run in found if run.long_m > RUN_M]
-
-
-def is_quay(structure: Structure) -> bool:
-    """Whether a pier is wide enough to be walled and paved."""
-    return structure.kind == "pier" and structure.area_m2 > PIER_M2
 
 
 def _pieces(ring: np.ndarray) -> np.ndarray:
@@ -154,8 +161,8 @@ def _stretches(walled: np.ndarray) -> list[np.ndarray]:
 
 
 def _back(line: np.ndarray, inland: np.ndarray, chart: Chart) -> np.ndarray:
-    """Where the paving behind each point of a ring ends: `PAVED_M` inland, or the
-    middle of land too narrow for that.
+    """Where the paving behind each point of a ring ends: `PAVED_M` inland, or just past
+    the middle of land too narrow for that.
     """
     ahead = np.roll(line, -1, 0) - line
     ahead /= np.hypot(*ahead.T)[:, None]
@@ -164,11 +171,11 @@ def _back(line: np.ndarray, inland: np.ndarray, chart: Chart) -> np.ndarray:
     inward = np.c_[-along[:, 1], along[:, 0]]
     steps_m = np.arange(chart.cell_m, PAVED_M + chart.cell_m, chart.cell_m / 2)
     probes = line[:, None] + steps_m[:, None] * inward[:, None]
-    cells = np.floor((probes + chart.half_m) / chart.cell_m).astype(int)
-    cells = np.clip(cells, 0, len(inland) - 1)
-    wet = inland[cells[..., 0], cells[..., 1]] < 0.0
-    reach_m = np.where(wet.any(axis=1), steps_m[wet.argmax(axis=1)] / 2, PAVED_M)
-    return line + np.minimum(reach_m, PAVED_M)[:, None] * inward
+    wet = sampled(inland, chart.half_m, probes, cv2.INTER_NEAREST) < 0.0
+    # Judgement: a tenth past the middle meets the paving from the other side.
+    middle_m = 0.6 * steps_m[wet.argmax(axis=1)]
+    reach_m = np.where(wet.any(axis=1), np.minimum(middle_m, PAVED_M), PAVED_M)
+    return line + reach_m[:, None] * inward
 
 
 def laid(land: Ground, walls: Sequence[Run]) -> tuple[np.ndarray, Ground]:
@@ -178,15 +185,25 @@ def laid(land: Ground, walls: Sequence[Run]) -> tuple[np.ndarray, Ground]:
     # Judgement: a quarter of the grid's step is fine enough to measure from.
     fine = 4
     n = len(land.x_m)
-    drawn = np.ones(((n - 1) * fine + 1,) * 2, np.uint8)
-    paved = np.zeros_like(drawn)
+    walled = np.ones(((n - 1) * fine + 1,) * 2, np.uint8)
+    ended, paved = np.ones_like(walled), np.zeros_like(walled)
     for run in walls:
-        at = np.concatenate([run.edge_m, run.back_m[::-1]])[:, ::-1]
-        at = np.round((at - land.x_m[0]) * fine / CELL_M).astype(np.int32)
-        cv2.polylines(drawn, [at[: len(run.edge_m)]], False, 0)
-        cv2.fillPoly(paved, [at], 1)
-    off_m = cv2.distanceTransform(drawn, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    near = off_m[::fine, ::fine] * CELL_M / fine < DUG_M
+        edge, back = (
+            np.round((line[:, ::-1] - land.x_m[0]) * fine / CELL_M).astype(np.int32)
+            for line in run
+        )
+        cv2.polylines(walled, [edge], False, 0)
+        cv2.fillPoly(paved, [np.concatenate([edge, back[::-1]])], 1)
+        if not run.closed:
+            ends = np.stack([edge, back], axis=1)[[0, -1]]
+            cv2.polylines(ended, list(ends), False, 0)
+
+    def within(line: np.ndarray, reach_m: float) -> np.ndarray:
+        off = cv2.distanceTransform(line, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        return off[::fine, ::fine] * CELL_M / fine < reach_m
+
+    # The ground by a run's end keeps its height, as no paving would hide a hole there.
+    near = within(walled, DUG_M) & ~within(ended, DIAGONAL_M)
     dug = np.where(near, np.minimum(land.up_m, -UNDER_M), land.up_m)
     floor = near | (paved[::fine, ::fine] > 0)
     stood = np.where(floor, np.maximum(land.up_m, QUAY_M), land.up_m)
@@ -201,43 +218,38 @@ def dressed(
     seen: Sequence[bool] | np.ndarray,
     rng: np.random.Generator,
 ) -> Faces:
-    """Every wall, its paving, and, where `seen`, what hangs on it and stands by it.
-
-    A wall's `Faces.bays` hold how far along it a corner is, and how far over
-    `high_water_m`, where the tide leaves its mark.
+    """Every wall and, where `seen`, what hangs on it and stands by it; `Run.paving_m`
+    is still to lay.
     """
     faces = Faces()
-    half_m = chart.half_m
-    taken = built_on(
-        [s for s in chart.structures if not is_quay(s)],
-        len(chart.land),
-        chart.cell_m / 2 - half_m,
-        chart.cell_m,
-    )
+    corner_m = chart.cell_m / 2 - chart.half_m
+    built = [structure for structure in chart.structures if not structure.quay]
+    taken = built_on(built, len(chart.land), corner_m, chart.cell_m) > 0
+    taken |= ~quayed(chart)
 
     def free(plan: np.ndarray) -> bool:
-        cells = np.floor((plan + half_m) / chart.cell_m).astype(int)
-        cells = np.clip(cells, 0, len(taken) - 1)
-        return not taken[tuple(cells.T)].any()
+        at = sampled(
+            taken.astype(np.uint8), chart.half_m, plan[None], cv2.INTER_NEAREST
+        )
+        return not at.any()
 
     for run, whole, own in zip(walls, seen, rng.spawn(len(walls)), strict=True):
         # Judgement: no quay is newer than this.
         faces.worn = own.uniform(0.4, 1.0)
-        for a, b, c, d in zip(
-            run.edge_m, run.edge_m[1:], run.back_m[1:], run.back_m, strict=False
-        ):
-            paving = [(*p, QUAY_M + 0.05) for p in (a, b, c, d)]
-            faces.add(paving, Part.DECK, PAVING)
-        for end in ((run.back_m[0], run.edge_m[0]), (run.edge_m[-1], run.back_m[-1])):
-            if math.dist(*end) > 1.0:
-                _plain(faces, *end, 0.0, high_water_m)
+        if not run.closed:
+            _plain(faces, run.back_m[0], run.edge_m[0])
+            _plain(faces, run.edge_m[-1], run.back_m[-1])
         for stretch in _cut(run.edge_m, TURN_RAD, STRETCH_M):
             if whole:
-                _wall(faces, stretch, high_water_m, own)
+                _wall(faces, stretch, own)
                 _furnish(faces, stretch, free, own)
             else:
                 for a, b in pairwise(stretch):
-                    _plain(faces, a, b, 0.0, high_water_m)
+                    _plain(faces, a, b)
+    faces.bays = [
+        (u, corner[2] - high_water_m, under_m)
+        for (u, _, under_m), corner in zip(faces.bays, faces.corners, strict=True)
+    ]
     return faces
 
 
@@ -258,63 +270,47 @@ def _plain(
     faces: Faces,
     a: np.ndarray,
     b: np.ndarray,
-    from_m: float,
-    high_water_m: float,
     rgb: Rgb = BUILDS["stone"][1],
-    span: tuple[float, float] = (-UNDER_M, QUAY_M + 0.05),
+    span: tuple[float, float] = (-UNDER_M, FLOOR_M),
 ) -> None:
-    """One face of wall from `a` to `b`, `from_m` along it."""
+    """One face of wall from `a` to `b`."""
     low, high = span
-    to_m = from_m + math.dist(a, b)
-    corners = [(*a, low), (*b, low), (*b, high), (*a, high)]
-    up = low - high_water_m, high - high_water_m
-    bays = [(from_m, up[0]), (to_m, up[0]), (to_m, up[1]), (from_m, up[1])]
-    faces.add(corners, Part.QUAY, rgb, bays)
+    faces.add([(*a, low), (*b, low), (*b, high), (*a, high)], Part.QUAY, rgb)
 
 
-def _wall(
-    faces: Faces, line: np.ndarray, high_water_m: float, rng: np.random.Generator
-) -> None:
+def _wall(faces: Faces, line: np.ndarray, rng: np.random.Generator) -> None:
     """A wall of one build under its coping."""
     builds = list(BUILDS)
     build = builds[rng.choice(len(builds), p=[BUILDS[b][0] for b in builds])]
-    rgb = np.array(BUILDS[build][1]) * rng.uniform(0.8, 1.15)
+    rgb = shade(BUILDS[build][1], rng.uniform(0.8, 1.15))
     top_m = QUAY_M - COPING_M
-    from_m = 0.0
     for a, b in pairwise(line):
         long_m = math.dist(a, b)
         along = (b - a) / long_m
-        out = np.array([along[1], -along[0]])
-        lip = [a, b, b + out * LIP_M, a + out * LIP_M]
-        lip = np.array([lip[3], lip[2], lip[1], lip[0]])
-        coping = tuple(np.array(BUILDS["concrete"][1]) * rng.uniform(0.85, 1.15))
-        faces.band((lip, top_m), (lip, QUAY_M + 0.06), Part.TRIM, coping)
-        faces.add([(*p, QUAY_M + 0.06) for p in lip], Part.TRIM, coping)
+        out = np.array([along[1], -along[0]]) * LIP_M
+        lip = np.array([a + out, b + out, b, a])
+        coping = shade(BUILDS["concrete"][1], rng.uniform(0.85, 1.15))
+        faces.box(lip, top_m, KERB_M, coping)
         if build == "piling":
-            _piling(faces, a, b, from_m, high_water_m, rgb, rng)
-        else:
-            wide_m, tall_m = BLOCK_M if build == "stone" else POUR_M
-            courses = np.linspace(-0.6, top_m, round((top_m + 0.6) / tall_m) + 1)
-            _plain(faces, a, b, from_m, high_water_m, tuple(rgb), (-UNDER_M, -0.6))
-            for course, span in enumerate(pairwise(courses.tolist())):
-                n = max(1, round(long_m / wide_m))
-                cuts = (np.arange(n + 1) + 0.5 * (course % 2)).clip(0, n) / n
-                for start, stop in pairwise(np.unique([0.0, *cuts, 1.0]).tolist()):
-                    shade = 1.0 + MOTTLED[build] * rng.uniform(-1.0, 1.0)
-                    ends = a + (b - a) * start, a + (b - a) * stop
-                    at_m = from_m + start * long_m
-                    _plain(faces, *ends, at_m, high_water_m, tuple(rgb * shade), span)
-        from_m += long_m
+            _piling(faces, a, b, rgb, rng)
+            continue
+        wide_m, tall_m = BLOCK_M if build == "stone" else POUR_M
+        courses = np.linspace(LOW_M, top_m, round((top_m - LOW_M) / tall_m) + 1)
+        _plain(faces, a, b, rgb, (-UNDER_M, LOW_M))
+        for course, span in enumerate(pairwise(courses.tolist())):
+            n = max(1, round(long_m / wide_m))
+            cuts = (np.arange(n + 1) + 0.5 * (course % 2)).clip(0, n) / n
+            for start, stop in pairwise(np.unique([0.0, *cuts, 1.0]).tolist()):
+                ends = a + (b - a) * start, a + (b - a) * stop
+                _plain(faces, *ends, _mottled(rgb, build, rng), span)
+
+
+def _mottled(rgb: Rgb, build: Build, rng: np.random.Generator) -> Rgb:
+    return shade(rgb, 1.0 + MOTTLED[build] * rng.uniform(-1.0, 1.0))
 
 
 def _piling(
-    faces: Faces,
-    a: np.ndarray,
-    b: np.ndarray,
-    from_m: float,
-    high_water_m: float,
-    rgb: np.ndarray,
-    rng: np.random.Generator,
+    faces: Faces, a: np.ndarray, b: np.ndarray, rgb: Rgb, rng: np.random.Generator
 ) -> None:
     """Sheet piles, which fold in and out along the wall."""
     wide_m, deep_m = PILE_M
@@ -325,9 +321,9 @@ def _piling(
     for i in range(n):
         folds = [(0.0, 0.0), (0.4, 0.0), (0.5, 1.0), (0.9, 1.0), (1.0, 0.0)]
         line = [a + along * (i + u) + inward * v for u, v in folds]
-        shade = tuple(rgb * (1.0 + MOTTLED["piling"] * rng.uniform(-1.0, 1.0)))
+        own = _mottled(rgb, "piling", rng)
         for start, stop in pairwise(line):
-            _plain(faces, start, stop, from_m + i * wide_m, high_water_m, shade, span)
+            _plain(faces, start, stop, own, span)
 
 
 class _Row(NamedTuple):
@@ -343,8 +339,7 @@ class _Row(NamedTuple):
     def plan(self, at: float, set_m: float, long_m: float, deep_m: float) -> np.ndarray:
         """A rectangle (4, 2) about `at` along the row, from `set_m` inland on."""
         middle = self.start + self.along * at + self.inward * (set_m + deep_m / 2)
-        u, v = self.along * long_m / 2, self.inward * deep_m / 2
-        return middle + np.array([-u - v, u - v, u + v, -u + v])
+        return Box(middle, self.along, self.inward, long_m, deep_m).plan()
 
     def every(
         self, step_m: float, rng: np.random.Generator, jitter: float = 0.0
@@ -366,7 +361,6 @@ def _furnish(
     fendered, railed, parked = rng.random(3) < (1.0 if working else 0.3, 0.7, 0.6)
     fender_m, bollard_m, lamp_m = rng.uniform((2.5, 10.0, 28.0), (6.0, 22.0, 50.0))
     tall_m, full = rng.uniform(5.5, 9.0), rng.uniform(0.15, 0.7)
-    floor = QUAY_M + 0.05
     for row in map(_row, _cut(line, STRAIGHT_RAD, math.inf)):
         if row.long_m < 4.0:
             continue
@@ -375,17 +369,17 @@ def _furnish(
         if fendered:
             _fenders(faces, row, fender_m, rng)
         for at in row.every(bollard_m, rng):
-            faces.box(row.plan(at, 0.5, 0.4, 0.4), floor, floor + 0.5, IRON)
+            faces.box(row.plan(at, 0.5, 0.4, 0.4), FLOOR_M, FLOOR_M + 0.5, IRON)
         lamps = [at for at in row.every(lamp_m, rng) if free(row.plan(at, 2, 1, 3))]
         for at in lamps:
-            _lamp(faces, row, at, floor, tall_m)
+            _lamp(faces, row, at, tall_m)
         if working:
-            _stacks(faces, row, floor, free, crowded, rng)
+            _stacks(faces, row, free, crowded, rng)
             continue
         if railed:
-            _railing(faces, row, floor)
+            _railing(faces, row)
         if parked:
-            _cars(faces, row, floor, free, full, rng)
+            _cars(faces, row, free, full, rng)
 
 
 def _row(line: np.ndarray) -> _Row:
@@ -394,9 +388,9 @@ def _row(line: np.ndarray) -> _Row:
     return _Row(line[0], along, np.array([-along[1], along[0]]), long_m)
 
 
-def _lamp(faces: Faces, row: _Row, at: float, floor: float, tall_m: float) -> None:
-    top_m = floor + tall_m
-    faces.box(row.plan(at, 2.9, 0.14, 0.14), floor, top_m, GALVANISED)
+def _lamp(faces: Faces, row: _Row, at: float, tall_m: float) -> None:
+    top_m = FLOOR_M + tall_m
+    faces.box(row.plan(at, 2.9, 0.14, 0.14), FLOOR_M, top_m, GALVANISED)
     faces.box(row.plan(at, 1.5, 0.3, 1.5), top_m, top_m + 0.14, GALVANISED)
 
 
@@ -413,18 +407,17 @@ def _ladder(faces: Faces, row: _Row, at: float) -> None:
         faces.box(row.plan(at, -0.17, 0.42, 0.05), rung, rung + 0.05, IRON)
 
 
-def _railing(faces: Faces, row: _Row, floor: float) -> None:
+def _railing(faces: Faces, row: _Row) -> None:
     for up in (0.55, 1.08):
         plan = row.plan(row.long_m / 2, 0.3, row.long_m, 0.05)
-        faces.box(plan, floor + up, floor + up + 0.05, GALVANISED)
+        faces.box(plan, FLOOR_M + up, FLOOR_M + up + 0.05, GALVANISED)
     for at in np.linspace(0.05, row.long_m - 0.05, round(row.long_m / 2.0) + 1):
-        faces.box(row.plan(at, 0.3, 0.06, 0.06), floor, floor + 1.1, GALVANISED)
+        faces.box(row.plan(at, 0.3, 0.06, 0.06), FLOOR_M, FLOOR_M + 1.1, GALVANISED)
 
 
 def _stacks(
     faces: Faces,
     row: _Row,
-    floor: float,
     free: Free,
     crowded: bool,
     rng: np.random.Generator,
@@ -435,7 +428,7 @@ def _stacks(
         if kind < (0.3 if crowded else 0.05) and free(row.plan(at, set_m, 6.1, 2.44)):
             for level in range(int(rng.integers(1, 3))):
                 rgb = CONTAINERS[int(rng.integers(len(CONTAINERS)))]
-                low = floor + 2.6 * level
+                low = FLOOR_M + 2.6 * level
                 plan = row.plan(at, set_m, 6.1, 2.44)
                 faces.box(plan, low, low + 2.55, rgb, cap=Part.ROOF)
         elif kind > 0.8 and free(row.plan(at, set_m, 3.0, 2.0)):
@@ -444,13 +437,12 @@ def _stacks(
             grey = tuple(
                 (rng.uniform(0.08, 0.4) * np.array([1.0, 0.95, 0.85])).tolist()
             )
-            faces.box(plan, floor, floor + size[2], grey)
+            faces.box(plan, FLOOR_M, FLOOR_M + size[2], grey)
 
 
 def _cars(
     faces: Faces,
     row: _Row,
-    floor: float,
     free: Free,
     full: float,
     rng: np.random.Generator,
@@ -458,21 +450,21 @@ def _cars(
     """Cars in a share `full` of the row's places."""
     for at in row.every(2.9, rng, 0.03):
         if rng.random() < full and free(row.plan(at, 5.0, 2.2, 5.0)):
-            _car(faces, row, at, floor, rng)
+            _car(faces, row, at, rng)
 
 
-def _car(
-    faces: Faces, row: _Row, at: float, floor: float, rng: np.random.Generator
-) -> None:
+def _car(faces: Faces, row: _Row, at: float, rng: np.random.Generator) -> None:
     """Parked nose to the water: a body, and a dark cabin under its roof; or a van."""
     rgb = CARS[int(rng.integers(len(CARS)))]
     set_m = 5.0 + rng.uniform(0.0, 0.5)
     van = rng.random() < 0.15
-    top_m = floor + (2.1 if van else 0.85)
-    faces.box(row.plan(at, set_m, 1.75, 4.3), floor + 0.3, top_m, rgb, cap=Part.ROOF)
-    faces.box(row.plan(at, set_m + 0.2, 1.7, 3.9), floor, floor + 0.3, IRON)
+    top_m = FLOOR_M + (2.1 if van else 0.85)
+    faces.box(row.plan(at, set_m, 1.75, 4.3), FLOOR_M + 0.3, top_m, rgb, cap=Part.ROOF)
+    faces.box(row.plan(at, set_m + 0.2, 1.7, 3.9), FLOOR_M, FLOOR_M + 0.3, IRON)
     if van:
         return
-    faces.box(row.plan(at, set_m + 1.1, 1.5, 2.2), floor + 0.85, floor + 1.35, GLASS)
+    faces.box(
+        row.plan(at, set_m + 1.1, 1.5, 2.2), FLOOR_M + 0.85, FLOOR_M + 1.35, GLASS
+    )
     roof = row.plan(at, set_m + 1.2, 1.45, 1.9)
-    faces.box(roof, floor + 1.35, floor + 1.43, rgb, cap=Part.ROOF)
+    faces.box(roof, FLOOR_M + 1.35, FLOOR_M + 1.43, rgb, cap=Part.ROOF)

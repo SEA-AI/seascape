@@ -103,7 +103,8 @@ def raised(
     """`faces` as one object, in the band's materials."""
     mesh = _mesh(name, faces)
     for part in Part:
-        mesh.materials.append(_skin(part, WALLS[style], heat))
+        wall = thermal.ROCK if part is Part.QUAY else WALLS[style]
+        mesh.materials.append(_skin(part, wall, heat))
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
     return made

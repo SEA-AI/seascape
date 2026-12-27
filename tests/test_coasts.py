@@ -15,8 +15,8 @@ from seascape.blender.buildings import add_buildings
 from seascape.blender.heat import Heat
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
-from seascape.physics import coasts, earth, thermal
-from seascape.physics.buildings import Footprint, Style
+from seascape.physics import coasts, earth, quays, thermal
+from seascape.physics.buildings import Footprint, Part, Style
 from seascape.physics.coasts import Chart, Relief, Structure
 from tests.scenarios import target, variant
 
@@ -283,6 +283,100 @@ def test_a_building_stands_on_its_ground_and_a_pier_over_the_sea() -> None:
     assert max(summits_m) >= town[:, 2].max()
     deck = up_m[np.isclose(up_m, coasts.DECK_M + 0.6, atol=0.05)]
     assert len(deck) == 4 * 3
+
+
+@pytest.mark.usefixtures("empty_blend", "charted")
+def test_a_pier_stands_in_the_water() -> None:
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    town = np.array([v.co for v in bpy.data.objects["coast_town"].data.vertices])
+    up_m = town[:, 2] - earth.sea_z_m(*town[:, :2].T, RADIUS_M)
+    assert up_m.min() < -1.0
+
+
+@pytest.fixture
+def harboured(monkeypatch: pytest.MonkeyPatch) -> Chart:
+    """The chart with a mole off its town, a dock dug in it, and quays offshore."""
+    mole = Structure(_square(400.0, -40.0, 20.0, 120.0), "pier", None)
+    offshore = [
+        Structure(_square(x_m, -300.0, 60.0, 40.0), "pier", None)
+        for x_m in (-700.0, 0.0, 800.0)
+    ]
+    house = Structure(_square(700.0, 60.0), "house", None)
+    chart = _chart([mole, house, *offshore])
+    east, north = np.meshgrid(MIDDLES_M, MIDDLES_M, indexing="ij")
+    chart.land[(np.abs(east - 550.0) < 60.0) & (np.abs(north - 120.0) < 60.0)] = False
+    monkeypatch.setattr("seascape.assets.coasts.load", lambda _: chart)
+    return chart
+
+
+def _placed(monkeypatch: pytest.MonkeyPatch) -> dict[str, np.ndarray]:
+    """Each built object's corners in `chart`, (N, 3), up from the sea there."""
+    spots = []
+    spot = coasts.spot
+    monkeypatch.setattr(
+        "seascape.physics.coasts.spot",
+        lambda *args: spots.append(spot(*args)) or spots[-1],
+    )
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    (at,) = spots
+    found = {}
+    for name in ("coast", "coast_town", "coast_quays"):
+        p_world = np.array([v.co for v in bpy.data.objects[name].data.vertices])
+        up_m = p_world[:, 2] - earth.sea_z_m(*p_world[:, :2].T, RADIUS_M)
+        p_chart = (p_world[:, :2] - at.p_world_chart) @ at.R_world_chart
+        found[name] = np.c_[p_chart, up_m]
+    return found
+
+
+def _paving(corners: np.ndarray) -> np.ndarray:
+    """The built quays' paving as triangles, (N, 3, 3), of their placed `corners`."""
+    polygons = bpy.data.objects["coast_quays"].data.polygons
+    return corners[[p.vertices for p in polygons if p.material_index == Part.DECK]]
+
+
+@pytest.mark.usefixtures("empty_blend", "harboured")
+def test_a_quay_is_paved_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    paving = _paving(_placed(monkeypatch)["coast_quays"])
+    assert paving[..., 2] == pytest.approx(quays.FLOOR_M, abs=0.01)
+    step_m = np.arange(0.5, 900.0)
+    at = np.stack(np.meshgrid(step_m, step_m - 200.0, indexing="ij"), -1).reshape(-1, 2)
+    over = np.zeros(len(at), int)
+    for corners in paving[..., :2]:
+        near = ((at >= corners.min(axis=0)) & (at <= corners.max(axis=0))).all(axis=1)
+        side = np.roll(corners, -1, axis=0) - corners
+        inner = at[near][:, None] - corners
+        turn = side[:, 0] * inner[..., 1] - side[:, 1] * inner[..., 0]
+        over[near] += (turn > 0.0).all(axis=1)
+    assert over.max() == 1
+
+
+@pytest.mark.usefixtures("empty_blend", "harboured")
+def test_a_quay_takes_the_place_of_ground_and_pier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    placed = _placed(monkeypatch)
+    ground = placed["coast"]
+    mole = (np.abs(ground[:, :2] - [400.0, -60.0]) < [10.0, 40.0]).all(axis=1)
+    assert ground[mole, 2].max() < 0.0
+    assert np.abs(placed["coast_town"][:, :2] - [700.0, 60.0]).max() < 20.0
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_paving_leaves_a_dock_open(
+    harboured: Chart, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    middles = _paving(_placed(monkeypatch)["coast_quays"])[..., :2].mean(axis=1)
+    inland = coasts.inland_m(coasts.quayed(harboured), harboured.cell_m)
+    assert coasts.sampled(inland, HALF_M, middles[:, None]).min() > -4.0
+
+
+@pytest.mark.usefixtures("harboured")
+def test_a_quay_no_camera_sees_is_built_plain() -> None:
+    faces = []
+    for cull in (False, True):
+        scene.build(_ashore(), "eo", cull=cull)
+        faces.append(len(bpy.data.objects["coast_quays"].data.polygons))
+    assert faces[1] < faces[0]
 
 
 @pytest.mark.usefixtures("charted")

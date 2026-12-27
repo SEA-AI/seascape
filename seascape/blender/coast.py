@@ -6,6 +6,7 @@ from functools import partial
 
 import bpy
 import numpy as np
+from mathutils.geometry import delaunay_2d_cdt
 
 from seascape.assets import coasts as library
 from seascape.blender.buildings import add_buildings, raised
@@ -32,6 +33,7 @@ from seascape.blender.vessels import Footprint as Hull
 from seascape.blender.vessels import OverlapError
 from seascape.config import Coast, Scenario, substream
 from seascape.physics import coasts, earth, quays, terrain, thermal, trees
+from seascape.physics.buildings import Faces, Part
 
 
 def add_coast(
@@ -51,8 +53,8 @@ def add_coast(
         radius_m: Earth's effective radius.
         heat: The LWIR build's surroundings; None in EO.
         hulls: What must stay afloat, in every frame.
-        views: Plant only what these see, and what shades it, and draw buildings outside
-            them as plain blocks; None draws it all.
+        views: Plant only what these see, and what shades it, and draw buildings and
+            quays outside them plain; None draws it all.
 
     Raises:
         OverlapError: Nowhere on its water keeps every hull off the land.
@@ -108,7 +110,7 @@ def add_coast(
     town = [
         coasts.founded(structure, land, spot, radius_m, draws)
         for structure in chart.structures
-        if not quays.is_quay(structure)
+        if not structure.quay
     ]
     entry = library.library()[coast.chart]
     style = entry.style
@@ -120,11 +122,13 @@ def add_coast(
         _in_view(walls, spot, views),
         substream(seed, "coast/quays"),
     )
+    _pave(faces, walls)
     if faces.corners:
         at = np.array(faces.corners)
         at[:, :2] = spot.world(at[:, :2])
         at[:, 2] += earth.sea_z_m(*at[:, :2].T, radius_m)
         faces.corners = at.tolist()
+        # Nothing shelters a quay from the sea's wind.
         raised("coast_quays", faces, style, heat)
     built = add_buildings("coast_town", town, style, around, draws, views)
     far_m = _hills(chart, spot, radius_m, look, tall_m, heat)
@@ -133,6 +137,39 @@ def add_coast(
         max(corner[2] for corner in built.bound_box),
         far_m,
     ]
+
+
+def _pave(faces: Faces, walls: Sequence[quays.Run]) -> None:
+    """Lays every wall's paving as one sheet: Cycles draws two at one height black,
+    test_a_quay_is_paved_once.
+    """
+    if not walls:
+        return
+    pieces = np.concatenate([run.paving_m for run in walls])
+    halves = pieces[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3, 2)
+    (ax, ay), (bx, by) = (
+        np.moveaxis(halves[:, i] - halves[:, 0], -1, 0) for i in (1, 2)
+    )
+    # Twice each half's area, positive when anticlockwise.
+    turn_m2 = ax * by - ay * bx
+    halves[turn_m2 < 0.0] = halves[turn_m2 < 0.0, ::-1]
+    halves = halves[np.abs(turn_m2) > 1e-3]
+    corners = np.arange(3 * len(halves)).reshape(-1, 3).tolist()
+    p_chart, _, sheet, _, _, of = delaunay_2d_cdt(
+        halves.reshape(-1, 2).tolist(), [], corners, 1, 1e-3
+    )
+    # Blender also gives a dock ringed by paving to some half's face, so each face must
+    # lie in one it names: test_paving_leaves_a_dock_open.
+    sheet = np.array(p_chart)[np.array(sheet)]
+    named = np.repeat(np.arange(len(sheet)), [len(ids) for ids in of])
+    half = halves[np.concatenate([np.array(ids, int) for ids in of])]
+    inner = sheet[named].mean(axis=1)[:, None] - half
+    side = np.roll(half, -1, axis=1) - half
+    inside = (side[..., 0] * inner[..., 1] > side[..., 1] * inner[..., 0]).all(axis=1)
+    faces.worn = 0.7
+    for face in sheet[np.unique(named[inside])]:
+        at = np.c_[face, np.full(3, quays.FLOOR_M)]
+        faces.add(at.tolist(), Part.DECK, quays.PAVING)
 
 
 def _in_view(
