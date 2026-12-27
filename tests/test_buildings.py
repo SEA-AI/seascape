@@ -9,7 +9,7 @@ import pytest
 from mathutils import Matrix
 
 from seascape.blender import blend, buildings, heat, rigs, sky
-from seascape.physics import lwir
+from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
     BLANK,
     Facade,
@@ -196,6 +196,11 @@ def test_an_iron_balcony_hangs_before_every_window_upstairs() -> None:
         # By hand: four storeys of 3 m, so three floors with balconies.
         feet = np.unique([rail[:, 2].min() for rail in rails])
         assert feet == pytest.approx(FLOOR_M + 3.0 * np.arange(1, 4))
+        middle = np.array([rail.mean(0) for rail in rails])
+        for foot in feet:
+            here = middle[np.isclose(middle[:, 2], foot + 0.5), :2]
+            past = np.concatenate([here - TERRACE.max(0), -here], axis=1) > 0.0
+            assert past.any(0).all(), "a wall without balconies"
         top = [r[:2, 0].mean() for r in rails if r[:2, 1].max() < 0.0 and r[0, 2] > 13]
         every_m = 60.0 / len(top)
         assert 2.4 * 0.9 < every_m < 3.6 * 1.1
@@ -466,6 +471,43 @@ def test_a_window_looks_darker_than_its_wall(patch: dict[str, float]) -> None:
     assert patch["pale"] == pytest.approx(PALE[0], abs=0.03)
     assert patch["dark"] < patch["pale"] / 3
     assert patch["glazed"] < patch["pale"] / 2
+
+
+@pytest.mark.render
+def test_the_tide_leaves_a_wall_dark_and_as_cold_as_the_water(tmp_path: Path) -> None:
+    """A sunlit wall 8 m high, its high water halfway up."""
+    seen = {}
+    for band in ("eo", "ir"):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sky = {"sun_elevation_deg": 40.0, "sun_bearing_deg": 180.0}
+        around = heat.surroundings(variant(sky=sky))
+        faces = Faces()
+        corners = [(0, 0, 0), (8, 0, 0), (8, 0, 8), (0, 0, 8)]
+        bays = [(0.0, -4.0), (8.0, -4.0), (8.0, 4.0), (0.0, 4.0)]
+        faces.add(corners, Part.QUAY, (0.35, 0.35, 0.35), bays)
+        buildings.raised("quay", faces, "british", around if band == "ir" else None)
+        sc = bpy.context.scene
+        sc.render.engine = "CYCLES"
+        sc.world = bpy.data.worlds.new("sky")
+        lit = sc.world.node_tree.nodes["Background"].inputs["Color"]
+        lit.default_value = (1.0,) * 4
+        sc.render.resolution_x = sc.render.resolution_y = PATCH_PX
+        sc.render.image_settings.file_format = "OPEN_EXR"
+        lens = bpy.data.cameras.new("lens")
+        lens.type, lens.ortho_scale = "ORTHO", 8.0
+        probe(lens, at=(4.0, -20.0, 4.0), pitch_deg=90.0, samples=16)
+        sc.render.filepath = str(tmp_path / f"{band}.exr")
+        bpy.ops.render.render(write_still=True)
+        rows = np.median(blend.read(tmp_path / f"{band}.exr")[..., 0], axis=1)
+        seen[band] = rows[2:8].mean(), rows[-8:-2].mean()
+    low, high = seen["eo"]
+    assert low < high / 3
+    low, high = (float(lwir.brightness_temperature(v)) for v in seen["ir"])
+    eps = thermal.SEA_EMISSIVITY
+    wet = eps * lwir.band_radiance(around.t_water_k) + (1.0 - eps)
+    # Judgement: 0.1 K, as the render's grain moves a median by less.
+    assert low == pytest.approx(float(lwir.brightness_temperature(wet)), abs=0.1)
+    assert high > low + 3.0
 
 
 @pytest.mark.usefixtures("empty_blend")

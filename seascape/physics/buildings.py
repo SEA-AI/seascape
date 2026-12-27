@@ -34,6 +34,9 @@ RISE_M, EAVES_M, EAVES_DEEP_M = (3.8, 5.5), 0.45, 0.22
 MANSARD_M = (6.0, 4.5, 3.2, 2.2, 1.4)
 # Judgement: a balcony's slab, and its rail's top over the floor.
 SLAB_M, RAIL_M = 0.2, 1.0
+# Judgement: an iron rail's bars, their scrolls as a little more width, and its foot and
+# handrail.
+BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
 # Judgement: the most storeys under an old town's iron balconies.
 IRON_LEVELS = 6
 
@@ -53,15 +56,16 @@ class Footprint(NamedTuple):
 
 
 class Part(IntEnum):
-    """What a face is of. Only a `WALL` has windows, and a `RAIL` is open between its
-    bars.
+    """What a face is of. Only a `WALL` has windows, only a `QUAY` a tide line, and a
+    `RAIL` is open between its bars.
     """
 
     WALL = 0
     TRIM = 1
     ROOF = 2
     DECK = 3
-    RAIL = 4
+    QUAY = 4
+    RAIL = 5
 
 
 class Facade(NamedTuple):
@@ -83,9 +87,9 @@ class Faces:
     """Faces side by side, each with corners of its own, anticlockwise from outside.
 
     `bays` holds each corner's place on its wall, in windows along and storeys up from
-    the floor, and
-    how many metres under the wall's top it is. `wear` holds how shabby each face is,
-    from 0 to 1: `worn` as it was added.
+    the floor, or on a `QUAY` metres over high water, and how many metres under the
+    wall's top it is. `wear` holds how shabby each face is, from 0 to 1: `worn` as it
+    was added.
     """
 
     corners: list[Sequence[float]] = field(default_factory=list)
@@ -407,13 +411,14 @@ def keeps_to(outline: np.ndarray, plan: np.ndarray) -> bool:
     return all(cv2.pointPolygonTest(ring, at, True) > -2.0 for at in along.tolist())
 
 
-def _shade(rgb: Rgb, by: float) -> Rgb:
+def shade(rgb: Rgb, by: float) -> Rgb:
+    """`rgb`, `by` times as bright."""
     r, g, b = (min(channel * by, 0.8) for channel in rgb)
     return (r, g, b)
 
 
 def _pick(rng: np.random.Generator, choices: Sequence[Rgb]) -> Rgb:
-    return _shade(choices[int(rng.integers(len(choices)))], rng.uniform(0.85, 1.12))
+    return shade(choices[int(rng.integers(len(choices)))], rng.uniform(0.85, 1.12))
 
 
 def block(faces: Faces, footprint: Footprint) -> None:
@@ -442,6 +447,8 @@ def grow(
         pier = footprint.kind == "pier"
         rgb = _pick(rng, (PLANK if pier else STONE,))
         faces.box(outline, foot, top, rgb, cap=Part.DECK if pier else Part.TRIM)
+        if pier:
+            _piles(faces, outline, foot, rgb)
         return
     design = _design(footprint, outline, foot, top, MANNERS[style], rng)
     if footprint.kind == "church":
@@ -461,6 +468,18 @@ def grow(
         _iron_balconies(faces, design, rng)
     elif many and rng.random() < design.manner.balconies:
         _balconies(faces, design, rng)
+
+
+def _piles(faces: Faces, outline: np.ndarray, deck_m: float, rgb: Rgb) -> None:
+    """What a pier's deck stands on: posts along its sides, down into the water."""
+    # Judgement: a post's spacing, its width, and its length.
+    every_m, half, long_m = 4.0, np.array([0.15, 0.15]), 3.0
+    for a, b in zip(outline, np.roll(outline, -1, 0), strict=True):
+        n = max(1, round(math.dist(a, b) / every_m))
+        for at in np.linspace(a, b, n, endpoint=False):
+            corners = at + half * [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+            post = np.array(corners), deck_m
+            faces.band((post[0], deck_m - long_m), post, Part.TRIM, shade(rgb, 0.5))
 
 
 def _levels(height_m: float) -> int:
@@ -685,9 +704,9 @@ def _chimney(
 ) -> None:
     half = rng.uniform(0.3, 0.55)
     box = design.box._replace(middle=at, long_m=2 * half, short_m=0.8)
-    rgb = rgb or _shade(BRICK if rng.random() < 0.7 else STONE, rng.uniform(0.7, 1.3))
+    rgb = rgb or shade(BRICK if rng.random() < 0.7 else STONE, rng.uniform(0.7, 1.3))
     top_m = roof_m + rng.uniform(0.8, 1.5)
-    faces.box(box.plan(), roof_m - 1.6, top_m, rgb, top=_shade(rgb, 0.3))
+    faces.box(box.plan(), roof_m - 1.6, top_m, rgb, top=shade(rgb, 0.3))
 
 
 def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
@@ -719,7 +738,7 @@ def _mansard(faces: Faces, design: _Design, rng: np.random.Generator) -> bool:
 
 def _flat(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A deck behind a cornice, at times under a penthouse, and what stands on it."""
-    top_m, felt = design.top_m, _shade(FELT, rng.uniform(0.6, 1.5))
+    top_m, felt = design.top_m, shade(FELT, rng.uniform(0.6, 1.5))
     _cornice(faces, design, design.outline, top_m, rng)
     deck = design.outline
     faces.add([(*p, top_m) for p in deck], Part.DECK, felt)

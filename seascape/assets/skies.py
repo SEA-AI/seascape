@@ -381,6 +381,21 @@ def cloud(radiance: np.ndarray, photo: Photo) -> np.ndarray:
     return out
 
 
+def shading(share: np.ndarray, photo: Photo) -> np.ndarray:
+    """`cloud`'s share (h, w) as what hides the photo's sun: none over the disc, which
+    the photo shows, and all of it past the aureole, where `cloud` can read it.
+    """
+    h, w = share.shape
+    assert photo.sun_elevation_deg is not None
+    elevation = _elevation_deg(np.arange(h), h)[:, None]
+    bearing = _bearing_deg((np.arange(w) + 0.5) / w)[None, :]
+    toward = angles.direction(photo.sun_bearing_deg, photo.sun_elevation_deg)
+    cos_sun = angles.direction(bearing, elevation) @ toward
+    off_deg = np.degrees(np.arccos(np.clip(cos_sun, -1.0, 1.0)))
+    reach = np.clip((off_deg - DISC_DEG) / (AUREOLE_DEG - DISC_DEG), 0.0, 1.0)
+    return share * reach
+
+
 def _darkness(radiance: np.ndarray, share: np.ndarray) -> np.ndarray:
     """How much darker each pixel is than the clear sky beside it, 0 to 1 over DARK.
 

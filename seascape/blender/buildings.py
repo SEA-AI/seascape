@@ -19,16 +19,20 @@ from seascape.blender.blend import (
     spread,
     vector,
 )
-from seascape.blender.heat import Heat, emission, reflecting
+from seascape.blender.heat import Heat, emission, reflecting, water
 from seascape.blender.land_heat import ranged
 from seascape.blender.rigs import View, boxes_framed
 from seascape.physics import lwir, thermal
 from seascape.physics.buildings import (
+    BAR_EVERY_M,
+    BAR_M,
+    HANDRAIL_M,
     MANNERS,
     RAIL_M,
     Faces,
     Footprint,
     Part,
+    Rgb,
     Style,
     block,
     grow,
@@ -40,6 +44,10 @@ WALLS: dict[Style, thermal.Zone] = {
     "breton": thermal.BRICK,
     "portuguese": thermal.BRICK,
 }
+SKINS: dict[Part, thermal.Zone] = {
+    Part.QUAY: thermal.ROCK,
+    Part.RAIL: thermal.ZONES["paint_hull"],
+}
 RGB, GLAZED, SHOPS, BAYS, WEAR = "rgb", "glazed", "shops", "bays", "wear"
 # Judgement: what dirt leaves of a colour, and what shows where paint has come off, on
 # damp walls and on old roofs.
@@ -47,6 +55,8 @@ SOOT = (0.4, 0.36, 0.3)
 BARE = (0.24, 0.22, 0.19)
 ALGAE = (0.12, 0.115, 0.085)
 MOSS = (0.1, 0.1, 0.06)
+# Judgement: what the tide leaves on a wall, from its top down.
+STAIN, SLIME, WEED = (0.11, 0.1, 0.08), (0.09, 0.1, 0.045), (0.035, 0.035, 0.015)
 # Judgement: a balcony or eaves further than this shades no wall.
 SHADE_M = 4.0
 # Judgement: twice the most a pane's unit normal shifts per axis, so no two mirror one
@@ -54,8 +64,6 @@ SHADE_M = 4.0
 LEAN = 0.05
 # Judgement: the share of windows that stand open.
 OPEN_SHARE = 0.015
-# Judgement: wrought iron's bars, and their scrolls as a little more width.
-BAR_M, BAR_EVERY_M = 0.03, 0.12
 
 
 class _Window(NamedTuple):
@@ -115,7 +123,8 @@ def raised(
     """`faces` as one object, in the band's materials."""
     mesh = _mesh(name, faces)
     for part in Part:
-        mesh.materials.append(_skin(part, style, heat))
+        wall = SKINS.get(part, WALLS[style])
+        mesh.materials.append(_skin(part, wall, MANNERS[style].surround, heat))
     made = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(made)
     return made
@@ -160,22 +169,26 @@ def _mesh(name: str, faces: Faces) -> bpy.types.Mesh:
     return mesh
 
 
-def _skin(part: Part, style: Style, heat: Heat | None) -> bpy.types.Material:
+def _skin(
+    part: Part, wall: thermal.Zone, surround: Rgb | None, heat: Heat | None
+) -> bpy.types.Material:
     material = bpy.data.materials.new(f"building_{part.name.lower()}")
     tree = material.node_tree
     tree.nodes.clear()
     rgb = attribute(tree, RGB).outputs["Color"]
     window = _window(tree) if part is Part.WALL else None
-    surround = MANNERS[style].surround
     if window and surround:
         rgb = _mixed(tree, window.surround, rgb, surround)
+    damp = None
     colour = _aged(tree, part, rgb, window)
+    if part is Part.QUAY:
+        colour, damp = _tidal(tree, colour)
     if heat is None:
         skin = _painted(tree, colour, window)
     else:
-        metal = part is Part.RAIL
-        zone = thermal.ZONES["paint_hull"] if metal else WALLS[style]
-        skin = _radiating(tree, part, zone, colour, window, heat)
+        skin = _radiating(tree, part, wall, colour, window, heat)
+        if damp is not None:
+            skin = mix_shader(tree, damp.socket, skin, water(tree, heat))
     if part is Part.RAIL:
         clear = node(tree, "ShaderNodeBsdfTransparent").outputs["BSDF"]
         skin = mix_shader(tree, _barred(tree).socket, clear, skin)
@@ -188,7 +201,7 @@ def _barred(tree: bpy.types.NodeTree) -> Num:
     bay = attribute(tree, BAYS).outputs["Vector"]
     along, up, _ = (Num(tree, s) for s in separate(tree, bay))
     bars = (along / BAR_EVERY_M).op("FRACT").op("LESS_THAN", BAR_M / BAR_EVERY_M)
-    ends = (up - RAIL_M / 2).op("ABSOLUTE").op("GREATER_THAN", RAIL_M / 2 - 0.04)
+    ends = (up - RAIL_M / 2).op("ABSOLUTE").op("GREATER_THAN", RAIL_M / 2 - HANDRAIL_M)
     return bars.op("MAXIMUM", ends)
 
 
@@ -226,6 +239,26 @@ def _aged(
     colour = _mixed(tree, dirt, colour, _sooty(tree, rgb))
     damp = _over(tree, blotches - window.above * 1.4, 0.0) * worn * 0.9
     return _mixed(tree, damp, colour, ALGAE)
+
+
+def _tidal(
+    tree: bpy.types.NodeTree, colour: bpy.types.NodeSocket
+) -> tuple[bpy.types.NodeSocket, Num]:
+    """`colour` with what the tide leaves: weed to near its high water, a green edge and
+    a dark stain over that; and how wet the wall still is.
+
+    Judgement: the bands' heights and how they fray are set by hand.
+    """
+    bay = attribute(tree, BAYS).outputs["Vector"]
+    over_m = Num(tree, separate(tree, bay)[1])
+    at = tree.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    over_m = over_m + _noise(tree, at, 0.35) * 0.5 + _noise(tree, at, 1.6) * 0.25
+    stained = 1.0 - _over(tree, over_m * 0.4, 0.1)
+    colour = _mixed(tree, stained * 0.45, colour, STAIN)
+    green = 1.0 - _over(tree, over_m, -0.5)
+    colour = _mixed(tree, green * 0.6, colour, SLIME)
+    weedy = 1.0 - _over(tree, over_m, -0.9)
+    return _mixed(tree, weedy * 0.75, colour, WEED), weedy
 
 
 def _sooty(tree: bpy.types.NodeTree, rgb: bpy.types.NodeSocket) -> bpy.types.NodeSocket:
