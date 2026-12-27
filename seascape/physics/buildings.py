@@ -14,7 +14,7 @@ from typing import Literal, NamedTuple
 import cv2
 import numpy as np
 
-type Kind = Literal["house", "block", "shed", "church", "tower", "pier"]
+type Kind = Literal["house", "block", "shed", "church", "tower", "pier", "boat"]
 type Style = Literal["nordic", "norwegian", "british", "breton", "portuguese"]
 type Roof = Literal["flat", "gabled", "hipped", "mansard"]
 type Rgb = tuple[float, float, float]
@@ -37,6 +37,8 @@ SLAB_M, RAIL_M = 0.2, 1.0
 # Judgement: an iron rail's bars, their scrolls as a little more width, and its foot and
 # handrail.
 BAR_M, BAR_EVERY_M, HANDRAIL_M = 0.03, 0.12, 0.04
+# Judgement: a church tower's widest, and its walls' height over the nave's in widths.
+TOWER_M, BELFRY = 8.0, 1.5
 # Judgement: the most storeys under an old town's iron balconies.
 IRON_LEVELS = 6
 # Judgement: the most storeys of a front with bay windows, how far those stand out, and
@@ -318,6 +320,9 @@ MANNERS: dict[Style, Manner] = {
         surround=LIMESTONE,
     ),
 }
+# The most a spire of any region stands over its church's walls: the tallest thing on
+# any of them, which test_nothing_stands_higher_over_its_walls_than_spires_may pins.
+SPIRE_M = TOWER_M * (BELFRY + max(manner.spire_rise for manner in MANNERS.values()))
 # Judgement: sheet cladding, bitumen and gravel, brick, render, planks.
 CLADDING: tuple[Rgb, ...] = (
     (0.35, 0.36, 0.36),
@@ -332,6 +337,23 @@ BRICK: Rgb = (0.2, 0.09, 0.065)
 PLASTER: Rgb = (0.55, 0.54, 0.51)
 PLANK: Rgb = (0.17, 0.16, 0.14)
 RAILS: tuple[Rgb, ...] = ((0.55, 0.54, 0.52), (0.2, 0.24, 0.26), (0.3, 0.32, 0.33))
+
+# Judgement: by the look of most marinas: white hulls and some blue, red and grey; blue,
+# green, red and pale sail covers; and three sailing boats to a motor boat.
+HULLS: tuple[Rgb, ...] = (
+    *((0.72, 0.72, 0.7),) * 6,
+    (0.02, 0.04, 0.12),
+    (0.3, 0.04, 0.03),
+    (0.3, 0.32, 0.34),
+)
+COVERS: tuple[Rgb, ...] = (
+    (0.02, 0.05, 0.18),
+    (0.03, 0.12, 0.08),
+    (0.25, 0.04, 0.04),
+    (0.5, 0.48, 0.42),
+)
+ALLOY: Rgb = (0.55, 0.56, 0.57)
+SAILING = 0.75
 
 
 class Box(NamedTuple):
@@ -472,7 +494,7 @@ def beside(footprints: Sequence[Footprint], asked: np.ndarray) -> list[np.ndarra
         return []
     low = np.array([f.outline_m.min(0) for f in footprints]) - BAY_OUT_M
     high = np.array([f.outline_m.max(0) for f in footprints]) + BAY_OUT_M
-    houses = np.array([f.kind != "pier" for f in footprints])
+    houses = np.array([f.kind not in ("pier", "boat") for f in footprints])
     order = np.argsort(low[:, 0])
     west = low[order, 0]
     first = np.searchsorted(west, low[:, 0] - np.ptp([low, high], axis=0)[:, 0].max())
@@ -523,6 +545,9 @@ def grow(
         outline = outline[::-1]
     foot = footprint.foot_m
     top = footprint.ground_m + footprint.height_m
+    if footprint.kind == "boat":
+        _boat(faces, outline, foot, top, rng)
+        return
     if footprint.kind in ("tower", "pier"):
         pier = footprint.kind == "pier"
         rgb = _pick(rng, (PLANK if pier else STONE,))
@@ -564,12 +589,7 @@ def _hang(
     if fronted and rng.random() < manner.bays:
         _bay_windows(faces, design, beside)
         return
-    if design.iron:
-        _iron_balconies(faces, design, rng)
-        return
-    many = design.kind == "block" and design.levels >= 3
-    if many and rng.random() < manner.balconies:
-        _balconies(faces, design, rng)
+    _balconies(faces, design, rng)
 
 
 def _piles(faces: Faces, outline: np.ndarray, deck_m: float, rgb: Rgb) -> None:
@@ -995,6 +1015,15 @@ def _bay_window(faces: Faces, design: _Design, plan: np.ndarray, first: float) -
 
 
 def _balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
+    """The kind its design carries, if any."""
+    many = design.kind == "block" and design.levels >= 3
+    if design.iron:
+        _iron_balconies(faces, design, rng)
+    elif many and rng.random() < design.manner.balconies:
+        _deep_balconies(faces, design, rng)
+
+
+def _deep_balconies(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """Balconies on most long walls, one to a flat or in runs along each floor, but
     for the lowest over the ground.
     """
@@ -1078,15 +1107,57 @@ def _balcony(
             faces.add([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], Part.TRIM, rgb)
 
 
+def _boat(
+    faces: Faces,
+    outline: np.ndarray,
+    foot: float,
+    deck: float,
+    rng: np.random.Generator,
+) -> None:
+    """A boat at its berth, plain enough to stand by the hundred: a hull, a cabin, and
+    on a sailing boat a mast and the sail stowed along its boom.
+
+    `outline` is (5, 2) floats in world metres, from the stern, its middle corner the
+    bow; see `coasts.moored`.
+    """
+    stern, bow = outline[[0, -1]].mean(0), outline[len(outline) // 2]
+    long_m = float(np.hypot(*(bow - stern)))
+    ahead = (bow - stern) / long_m
+    left = np.array([-ahead[1], ahead[0]])
+    wide_m = float(np.ptp(outline @ left))
+    faces.worn = 0.3 * faces.worn  # Judgement: a boat is painted more than a house.
+
+    def spar(at: float, to: float, wide: float) -> np.ndarray:
+        """Its plan along the keel, both ends as shares of the hull from the stern."""
+        a, b = stern + ahead * long_m * at, stern + ahead * long_m * to
+        side = left * wide / 2
+        return np.array([a - side, b - side, b + side, a + side])
+
+    faces.box(outline, foot, deck, _pick(rng, HULLS))
+    sails = rng.random() < SAILING
+    # Judgement: a sailing boat's low cabin and a motor boat's wheelhouse.
+    cabin = (0.3, 0.7, 0.55, 0.45) if sails else (0.3, 0.65, 0.7, 1.5)
+    low, high, share, up_m = cabin
+    faces.box(spar(low, high, share * wide_m), deck, deck + up_m, PLASTER)
+    if not sails:
+        return
+    # Judgement: a mast 1.2 to 1.4 hulls high, stepped over half way to the bow.
+    thick_m, step = 0.015 * long_m, 0.58
+    mast = spar(step, step + thick_m / long_m, thick_m)
+    faces.box(mast, deck, deck + rng.uniform(1.2, 1.4) * long_m, ALLOY)
+    boom_m = deck + up_m + 0.6
+    cover = _pick(rng, COVERS)
+    faces.box(spar(0.15, step, 0.25), boom_m, boom_m + 0.35, cover)
+
+
 def _church(faces: Faces, design: _Design, rng: np.random.Generator) -> None:
     """A steep nave with a spire inside one end; on a cross or another plan that no one
     ridge spans, a mansard with the spire over its middle where the plan has room.
     """
     box, top_m, manner = design.box, design.top_m, design.manner
-    # Judgement: a tower's width of its nave's, and its walls' and spire's height of
-    # that width.
-    side = min(0.45 * box.short_m, 8.0)
-    belfry_m = top_m + 1.5 * side
+    # Judgement: a tower's width of its nave's, 0.45.
+    side = min(0.45 * box.short_m, TOWER_M)
+    belfry_m = top_m + BELFRY * side
     at = box.middle
     if design.oblong:
         # Judgement: 30 cm proud of the end wall.
