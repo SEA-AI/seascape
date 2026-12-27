@@ -144,6 +144,33 @@ sha256 = "35b208f1aff6d048d4cf55cf9ecc5603ab776c5473adf860054505a91085918e"
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/sandhamn/terrain.npz"
 sha256 = "7616f0fd9e7247134f887de8946ff2afadee99de8bfe2cfd6d8ce790d050b15d"
 
+# 22.3 m tall, lit from 1757 to 1882 and a sea mark since
+# (https://sv.wikipedia.org/wiki/Korsö_torn); its place and width from OpenStreetMap,
+# around https://www.openstreetmap.org/node/795105258. Judgement: the rest of its sizes,
+# with the lookout on top, measured by those in a photograph:
+# https://commons.wikimedia.org/wiki/File:Korsö_torn.jpg.
+[sandhamn.landmarks.korso]
+kind = "lighthouse"
+description = "Korsö tower, a grey stone sea mark over the pines east of Sandhamn."
+east_m = 1461.4
+north_m = -39.6
+facing_deg = 180.0
+
+[sandhamn.landmarks.korso.tower]
+sides = 24
+stages = [
+    { to_m = 5.4, foot_m = 13.6, head_m = 13.2, paint = "granite" },
+    { to_m = 19.0, foot_m = 13.0, head_m = 13.0, paint = "granite" },
+    { to_m = 19.3, foot_m = 13.6, head_m = 13.6, paint = "granite" },
+    { to_m = 22.3, foot_m = 12.5, head_m = 12.5, paint = "granite" },
+    { to_m = 23.3, foot_m = 5.9, head_m = 5.9, paint = "granite" },
+    { to_m = 25.3, foot_m = 7.3, head_m = 7.3, paint = "granite" },
+]
+lantern_m = 7.3
+glass_m = 27.0
+height_m = 28.0
+roof = "black"
+
 [smogen]
 description = "Smögen, Sweden: fishing villages on bare granite, on the west coast."
 style = "nordic"
