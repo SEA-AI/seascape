@@ -427,9 +427,8 @@ class _Parts:
             for piece in _solid(inside.difference(unary_union([a for a, _ in before]))):
                 filled = Polygon(piece.exterior).intersection(inside).difference(lower)
                 kept += [(p, said) for p in _polygons(filled) if p.area >= PLAN_M2]
-            if kept:
-                cut += kept
-                before.append((area, high_m))
+            cut += kept
+            before.append((unary_union([p for p, _ in kept]), high_m))
         return cut
 
 
