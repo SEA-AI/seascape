@@ -19,12 +19,12 @@ from seascape.assets import digest
 from seascape.blender import coast, land, scene, vessels
 from seascape.blender.buildings import BAYS, add_buildings
 from seascape.blender.heat import Heat, surroundings
-from seascape.blender.meshes import box_corners, load_mesh
+from seascape.blender.meshes import box_corners, load_mesh, triangles
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
-from seascape.physics import coasts, earth, quays, ships, thermal, trees
+from seascape.physics import boats, coasts, earth, quays, ships, thermal, trees
 from seascape.physics.buildings import BellTower, Footprint, Look, Part, Style
-from seascape.physics.coasts import Chart, Relief, Structure
+from seascape.physics.coasts import Chart, Kind, Relief, Structure
 from seascape.physics.colour import srgb_hex_decode
 from seascape.physics.cranes import CraneName
 from seascape.physics.keeps import Row, Turret
@@ -85,7 +85,7 @@ def test_boats_berth_clear_of_land_piers_and_each_other() -> None:
         Structure(_square(22.0, -60.0, 2.4, 110.0), "pier", None),
     ]
     quay = Structure(_square(-60.0, -60.0, 20.0, 110.0), "pier", None)
-    boats = coasts.moored(_chart([*pontoons, quay]), np.random.default_rng(0))
+    boats = coasts.moored(_chart([*pontoons, quay]), np.random.default_rng(0), [])
     # By hand: a side of 110 m has room for 23 boats of 12.5 m with 0.7 m between.
     assert len(boats) > 23
     spread = np.zeros((1200, 1200), np.uint8)
@@ -101,16 +101,33 @@ def test_boats_berth_clear_of_land_piers_and_each_other() -> None:
     assert np.abs(ends[:, 0] - 11.0).max() < 11.0 + 1.2 + 0.7 + 12.5
 
 
+def _berth(plan: np.ndarray) -> Structure:
+    return Structure(plan, "boat", None)
+
+
+@pytest.mark.parametrize(
+    ("east_m", "wide_m"), [(8.0, 6.0), pytest.param(2.5, 1.0, id="at-their-sterns")]
+)
+def test_boats_berth_clear_of_a_landmark(east_m: float, wide_m: float) -> None:
+    pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
+    kept = _square(east_m, -60.0, wide_m, 30.0)
+    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0), [_berth(kept)])
+    assert boats
+    plots = [cv2.convexHull(boat.outline_m.astype(np.float32)) for boat in boats]
+    kept = kept.astype(np.float32)
+    assert max(cv2.intersectConvexConvex(plot, kept)[0] for plot in plots) == 0.0
+
+
 def test_no_boat_berths_with_only_its_stern_on_land() -> None:
     # By hand: the pontoon's edge is 1 m up the shore, a stern 0.3 m.
     pontoon = Structure(_square(0.0, 2.2, 110.0, 2.4), "pier", None)
-    assert not coasts.moored(_chart([pontoon]), np.random.default_rng(0))
+    assert not coasts.moored(_chart([pontoon]), np.random.default_rng(0), [])
 
 
 @pytest.mark.parametrize("x_m", [4.0 - HALF_M, HALF_M - 4.0])
 def test_no_boat_berths_past_the_chart_s_edge(x_m: float) -> None:
     pontoon = Structure(_square(x_m, -200.0, 2.4, 110.0), "pier", None)
-    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0))
+    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0), [])
     assert boats
     assert max(np.abs(boat.outline_m).max() for boat in boats) <= HALF_M
 
@@ -150,10 +167,11 @@ def test_no_other_land_lies_before_the_shore() -> None:
         assert not (eye[0] < 0.0 and abs(eye[1] + 100.0) < coasts.OFFING_M)
 
 
-def test_no_boat_starts_at_a_pier() -> None:
-    """Piers all along the shore, 300 m off it, where the ownship would lie."""
+@pytest.mark.parametrize("kind", ["pier", "boat"])
+def test_no_boat_starts_at_a_pier_or_a_moored_boat(kind: Kind) -> None:
+    """Such all along the shore, 300 m off it, where the ownship would lie."""
     piers = [
-        Structure(_square(x_m, -300.0, 20.0, 20.0), "pier", None)
+        Structure(_square(x_m, -300.0, 20.0, 20.0), kind, None)
         for x_m in range(-900, 1000, 100)
     ]
     chart = _chart(piers)
@@ -920,7 +938,12 @@ def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
     house = Structure(_square(0.0, 0.0), "house", None)
     beside = Structure(_square(60.0, 0.0), "house", None)
     chart = _chart([pier, house, beside])
-    assert coasts.cleared(chart, [(0.0, 0.0, 10.0)]) == [pier, beside]
+    assert coasts.cleared(chart, [_square(0.0, 0.0, 20.0, 20.0)]) == [pier, beside]
+
+
+def test_a_long_landmark_clears_no_building_beside_it() -> None:
+    beside = Structure(_square(0.0, 15.0), "house", None)
+    assert coasts.cleared(_chart([beside]), [_square(0.0, 0.0, 40.0, 6.0)]) == [beside]
 
 
 def test_a_lighthouse_replaces_the_building_mapped_there(
@@ -1004,6 +1027,25 @@ def test_a_town_s_quays_keep_clear_of_a_crane(monkeypatch: pytest.MonkeyPatch) -
     assert not under.any()
 
 
+@pytest.mark.usefixtures("empty_blend")
+def test_goods_keep_clear_of_a_hoist_s_overhang(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its machinery hangs out past its wheels."""
+    pier = Structure(_square(400.0, -200.0, 60.0, 60.0), "pier", None)
+    house = Structure(_square(600.0, 100.0, 40.0, 40.0), "block", 30.0)
+    hoist = _crane("hoist", -183.0, 0.0).model_copy(update={"east_m": 400.0})
+    _mapped(monkeypatch, _chart([pier, house]), {"hoist": hoist})
+    stood = _placed(monkeypatch)["coast_quays"]
+    stands = bpy.data.objects["hoist"]
+    own = np.array([v.co for v in stands.data.vertices])
+    low = own[own[:, 2] < own[:, 2].min() + 5.0, :2] + [400.0, -183.0]
+    # Judgement: a car's or a container's foot is not told from paint on the ground.
+    goods = stood[stood[:, 2] > stands.matrix_world.translation.z + 0.5, :2]
+    under = ((goods > low.min(axis=0)) & (goods < low.max(axis=0))).all(axis=1)
+    assert not under.any()
+
+
 def test_a_landmark_s_plot_lies_under_where_it_stands() -> None:
     base_m = np.array([(-3.0, -1.0), (5.0, -1.0), (5.0, 9.0), (-3.0, 9.0)])
     plan = coasts.plot((100.0, 50.0), 0.5, base_m)
@@ -1012,6 +1054,67 @@ def test_a_landmark_s_plot_lies_under_where_it_stands() -> None:
     corners = (100.0, 50.0) + base_m[:, :1] * right + base_m[:, 1:] * ahead
     apart_m = np.linalg.norm(plan[:, None] - corners, axis=2)
     assert apart_m.min(axis=0) == pytest.approx(np.zeros(4), abs=0.01)
+
+
+def _ferry(east_m: float, north_m: float) -> library.MooredBoat:
+    return library.MooredBoat(
+        kind="boat",
+        description="A ferry.",
+        boat="ferry",
+        east_m=east_m,
+        north_m=north_m,
+        facing_deg=90.0,
+    )
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_boat_beside_a_town_s_quay_floats(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A quay's ground reaches out past its wall, under the boat."""
+    house = Structure(_square(700.0, 60.0), "house", None)
+    # By hand: her side, 3 m off her middle, lies 1 m off the shore at y = 0.
+    tug = _ferry(700.0, -4.0).model_copy(update={"boat": "tug"})
+    _mapped(monkeypatch, _chart([house]), {"tug": tug})
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    corners = triangles([bpy.data.objects["tug"]]).reshape(-1, 3)
+    up_m = corners[:, 2] - earth.sea_z_m(*corners[:, :2].T, RADIUS_M)
+    assert up_m.min() == pytest.approx(-boats.UNDER_M, abs=0.01)
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_moored_boat_s_whole_berth_is_kept_clear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of the ownship and of leisure boats, which would fill the pontoon."""
+    pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
+    _mapped(monkeypatch, _chart([pontoon]), {"ferry": _ferry(35.0, -60.0)})
+    seen = []
+    spot = coasts.spot
+    monkeypatch.setattr(
+        "seascape.physics.coasts.spot",
+        lambda chart, *args: seen.append(chart) or spot(chart, *args),
+    )
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+    berths = [s.outline_m for s in seen[0].structures if s.kind == "boat"]
+    [ferry] = [plan for plan in berths if np.ptp(plan[:, 0]) > 60.0]
+    assert np.ptp(ferry, axis=0) == pytest.approx([66.4, 14.2], abs=0.5)
+    others = [cv2.convexHull(p.astype("f4")) for p in berths if p is not ferry]
+    assert others
+    over = [cv2.intersectConvexConvex(p, ferry.astype("f4"))[0] for p in others]
+    assert max(over) == 0.0
+
+
+@pytest.mark.usefixtures("empty_blend")
+def test_a_boat_s_fenders_heat_as_neither_her_paint_nor_a_house(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tug = _ferry(0.0, -100.0).model_copy(update={"boat": "tug"})
+    house = Structure(_square(300.0, 60.0), "house", None)
+    _mapped(monkeypatch, _chart([house]), {"tug": tug})
+    around = surroundings(_ashore())
+    coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
+    boat, town = _hottest("tug"), _hottest("coast_town")
+    assert boat["building_trim"] != pytest.approx(boat["building_iron"])
+    assert boat["building_trim"] != pytest.approx(town["building_trim"])
 
 
 def test_warrior_s_masts_are_as_tall_as_published() -> None:
@@ -1166,6 +1269,18 @@ def test_a_lighthouse_with_eight_sides_keeps_them_flat(
     np.testing.assert_allclose(shaded, flat, atol=1e-3)
 
 
+def _hottest(name: str) -> dict[str, float]:
+    """The most each of an object's materials radiates, by its name."""
+    return {
+        skin.name.partition(".")[0]: max(
+            np.max(node.image.pixels[:])
+            for node in skin.node_tree.nodes
+            if node.bl_idname == "ShaderNodeTexImage"
+        )
+        for skin in bpy.data.objects[name].data.materials
+    }
+
+
 def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1173,14 +1288,7 @@ def test_a_lighthouse_s_iron_and_stone_heat_apart_in_lwir(
     bpy.ops.wm.read_factory_settings(use_empty=True)
     around = surroundings(_ashore())
     coast.add_coast(_ashore(), SHORE, RADIUS_M, around, hulls=[], views=None)
-    hottest = {
-        skin.name: max(
-            np.max(node.image.pixels[:])
-            for node in skin.node_tree.nodes
-            if node.bl_idname == "ShaderNodeTexImage"
-        )
-        for skin in bpy.data.objects["light"].data.materials
-    }
+    hottest = _hottest("light")
     assert hottest["building_iron"] != pytest.approx(hottest["building_trim"])
 
 
