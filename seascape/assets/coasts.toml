@@ -169,6 +169,42 @@ east_m = 878.0
 north_m = 1459.0
 facing_deg = 0.0
 
+# At the end of the car ferry's route, https://www.openstreetmap.org/way/1886910.
+[portsmouth.landmarks.car_ferry]
+kind = "boat"
+boat = "ferry"
+description = "The car ferry to the Isle of Wight at its ramp."
+east_m = 39.1
+north_m = -10.6
+facing_deg = 93.0
+
+# Judgement: two trawlers alongside the quay by the fishmonger's,
+# https://www.openstreetmap.org/node/14483921719.
+[portsmouth.landmarks.trawler_north]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the old harbour's quay."
+east_m = 178.9
+north_m = -122.4
+facing_deg = 192.0
+
+[portsmouth.landmarks.trawler_south]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the old harbour's quay."
+east_m = 171.6
+north_m = -151.7
+facing_deg = 12.0
+
+# Judgement: alongside the commercial port's quay, clear of its cranes.
+[portsmouth.landmarks.tug]
+kind = "boat"
+boat = "tug"
+description = "A tug on the commercial port's quay."
+east_m = 1199.0
+north_m = 1891.0
+facing_deg = 14.0
+
 [sandhamn]
 description = "Sandhamn, Sweden: a village on wooded skerries in the outer archipelago."
 style = "nordic"
@@ -252,6 +288,32 @@ glass_m = 17.8
 height_m = 20.0
 roof = "black"
 
+# Judgement: two trawlers alongside the fish auction,
+# https://www.openstreetmap.org/way/174105985, and a potting boat by the old jetty.
+[smogen.landmarks.trawler_west]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the fish auction's quay."
+east_m = 267.4
+north_m = -36.1
+facing_deg = 63.0
+
+[smogen.landmarks.trawler_east]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the fish auction's quay."
+east_m = 286.7
+north_m = -26.6
+facing_deg = 245.0
+
+[smogen.landmarks.potting_boat]
+kind = "boat"
+boat = "potter"
+description = "A potting boat at the jetty."
+east_m = 62.5
+north_m = -31.3
+facing_deg = 94.0
+
 [bergen]
 description = "Bergen, Norway: a city between a fjord and wooded mountains."
 style = "norwegian"
@@ -320,6 +382,24 @@ rows = [
     { sill_m = 19.2, wide_m = 1.2, tall_m = 1.2, front = 0, side = 1 },
 ]
 
+# Judgement: a tug alongside the south quay, and a trawler near the fish market,
+# https://www.openstreetmap.org/node/25647522.
+[bergen.landmarks.tug]
+kind = "boat"
+boat = "tug"
+description = "A tug on the harbour's south quay."
+east_m = 554.6
+north_m = -298.1
+facing_deg = 302.0
+
+[bergen.landmarks.trawler]
+kind = "boat"
+boat = "trawler"
+description = "A trawler near the fish market."
+east_m = 656.4
+north_m = -351.6
+facing_deg = 292.0
+
 [port_la_foret]
 description = "Port-la-Forêt, Brittany: a full marina and white villages about a wooded bay."
 style = "breton"
@@ -346,6 +426,32 @@ description = "The boat hoist at the marina's yard."
 east_m = -271.0
 north_m = 769.0
 facing_deg = 262.0
+
+# Judgement: three boats along the pontoon of the fishing harbour,
+# https://www.openstreetmap.org/node/8822196473.
+[port_la_foret.landmarks.trawler_west]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the fishing harbour's pontoon."
+east_m = -526.0
+north_m = 656.5
+facing_deg = 346.0
+
+[port_la_foret.landmarks.trawler_east]
+kind = "boat"
+boat = "trawler"
+description = "A trawler at the fishing harbour's pontoon."
+east_m = -522.9
+north_m = 691.2
+facing_deg = 166.0
+
+[port_la_foret.landmarks.potting_boat]
+kind = "boat"
+boat = "potter"
+description = "A potting boat at the fishing harbour's pontoon."
+east_m = -509.6
+north_m = 633.9
+facing_deg = 344.0
 
 [cascais]
 description = "Cascais, Portugal: a pale town under clay tile, with a marina and Estoril's beaches."
@@ -431,6 +537,23 @@ description = "The boat hoist at the marina's yard."
 east_m = -242.0
 north_m = -104.0
 facing_deg = 135.0
+
+# Judgement: two potting boats along the pontoon north of the marina.
+[cascais.landmarks.potting_boat_west]
+kind = "boat"
+boat = "potter"
+description = "A potting boat at the pontoon by the bay."
+east_m = -44.5
+north_m = 205.0
+facing_deg = 80.0
+
+[cascais.landmarks.potting_boat_east]
+kind = "boat"
+boat = "potter"
+description = "A potting boat at the pontoon by the bay."
+east_m = -17.6
+north_m = 209.4
+facing_deg = 260.0
 
 # The two rows on the avenue by the bay, their lines and kinds from
 # https://www.openstreetmap.org/way/392471760 and

@@ -325,9 +325,12 @@ def _free(
     return not window[built_on([placed], n, corner_m, cell_m) > 0].any()
 
 
-def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
+def moored(
+    chart: Chart, rng: np.random.Generator, kept: Sequence[Structure]
+) -> list[Structure]:
     """Boats along both sides of the chart's pontoons, where they lie clear of land, of
-    piers and of each other. The map has the pontoons, not the boats.
+    piers, of what is `kept` clear, and of each other. The map has the
+    pontoons, not the boats.
     """
     n = round(2 * chart.half_m)
     cell_m = 2 * chart.half_m / n
@@ -335,9 +338,8 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
     piers = [s for s in chart.structures if s.kind == "pier"]
     middles_m = np.linspace(corner_m, -corner_m, n)
     cells = ((middles_m + chart.half_m) / chart.cell_m).astype(int)
-    covered = built_on(piers, n, corner_m, cell_m) > 0
-    land = chart.land[np.ix_(cells, cells)]
-    taken = land | covered
+    shut = chart.land[np.ix_(cells, cells)] | (built_on(kept, n, corner_m, cell_m) > 0)
+    taken = shut | (built_on(piers, n, corner_m, cell_m) > 0)
     boats: list[Structure] = []
     for pier, own in zip(piers, rng.spawn(len(piers)), strict=True):
         box = boxed(pier.outline_m)
@@ -358,7 +360,7 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
                 # Judgement: 1.5 cells clear its stern of its own pontoon's.
                 past_m = 1.5 * cell_m
                 ahead = _hull(stern + past_m * side, side, long_m - past_m)
-                afloat = _free(land, boat.outline_m, corner_m, cell_m)
+                afloat = _free(shut, boat.outline_m, corner_m, cell_m)
                 clear = _free(taken, ahead, corner_m, cell_m)
                 if own.random() > EMPTY and afloat and clear:
                     berthed.append(boat)
@@ -367,19 +369,16 @@ def moored(chart: Chart, rng: np.random.Generator) -> list[Structure]:
     return boats
 
 
-def cleared(
-    chart: Chart, stands: Sequence[tuple[float, float, float]]
-) -> list[Structure]:
-    """The chart's structures but the buildings whose middle a landmark covers. `stands`
-    holds each landmark's (east, north, radius), in metres.
+def cleared(chart: Chart, plots: Sequence[np.ndarray]) -> list[Structure]:
+    """The chart's structures but the buildings whose middle a landmark's plot, (4, 2),
+    covers.
     """
     return [
         structure
         for structure in chart.structures
         if structure.kind == "pier"
         or not any(
-            np.hypot(*(boxed(structure.outline_m).middle - (east_m, north_m))) < reach_m
-            for east_m, north_m, reach_m in stands
+            within(plan, boxed(structure.outline_m).middle[None])[0] for plan in plots
         )
     ]
 
@@ -458,7 +457,7 @@ def stood(
     p_chart: tuple[float, float],
     facing_rad: float,
     base_m: np.ndarray,
-    land: Ground,
+    land: Ground | None,
     spot: Spot,
     radius_m: float,
 ) -> np.ndarray:
@@ -468,14 +467,17 @@ def stood(
         p_chart: Where its origin goes.
         facing_rad: Where its +Y goes, clockwise from the chart's north.
         base_m: (N, 2) in its own frame, the points it stands on.
-        land: The ground.
+        land: The ground; None where it floats, as a quay's is dug out past its wall.
         spot: The chart's pose.
         radius_m: Earth's effective radius.
     """
     R_chart_body = _facing(facing_rad)
-    under_m = land.at(np.array(p_chart) + base_m @ R_chart_body.T)
+    foot_m = 0.0
+    if land is not None:
+        under_m = land.at(np.array(p_chart) + base_m @ R_chart_body.T)
+        foot_m = max(under_m.min(), 0.0)
     east_m, north_m = spot.world(np.array(p_chart))
-    up_m = earth.sea_z_m(east_m, north_m, radius_m) + max(under_m.min(), 0.0)
+    up_m = earth.sea_z_m(east_m, north_m, radius_m) + foot_m
     T_world_body = np.eye(4)
     T_world_body[:2, :2] = spot.R_world_chart @ R_chart_body
     T_world_body[:3, 3] = east_m, north_m, up_m
