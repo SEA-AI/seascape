@@ -45,6 +45,11 @@ def _box(x_m: float, y_m: float, wide_m: float) -> list[tuple[float, float]]:
     return [(x_m, y_m), (x_m, far_y), (far_x, far_y), (far_x, y_m), (x_m, y_m)]
 
 
+DISC = [
+    (-50.0 + 8.0 * math.cos(a), 8.0 * math.sin(a))
+    for a in (*np.linspace(0.0, math.tau, 24, endpoint=False), 0.0)
+]
+STONE = {"building": "yes", "building:material": "stone"}
 SHORE = _way((0.0, -4000.0), (0.0, 0.0), (0.0, 4000.0), natural="coastline")
 
 
@@ -126,16 +131,124 @@ def test_a_height_in_metres_wins_over_the_storeys(height: str, says_m: float) ->
     assert plan["height_m"][0] == pytest.approx(says_m)
 
 
+@pytest.mark.parametrize(("roof", "walls_m"), [("4", 8.0), ("12", 12.0)])
+def test_the_walls_end_where_the_roof_begins(roof: str, walls_m: float) -> None:
+    tags = {"building": "yes", "height": "12", "roof:height": roof}
+    plan = _drawn(_way(*_box(-50.0, 0.0, 30.0), **tags))
+    assert plan["height_m"].tolist() == [walls_m]
+
+
+def test_a_fort_that_holds_up_its_ground_has_a_low_wall() -> None:
+    tags = {"historic": "fort", "barrier": "retaining_wall"}
+    low = _drawn(_way(*_box(-200.0, 0.0, 96.0), **tags))["height_m"]
+    mapped = _drawn(_way(*_box(-200.0, 0.0, 96.0), **tags, height="5"))["height_m"]
+    assert set(low.tolist()) == {survey.RETAINED_M}
+    assert set(mapped.tolist()) == {5.0}
+
+
+def test_a_building_mapped_in_parts_is_built_of_them() -> None:
+    """A white hall, a brown tower on a plinth in it, an unmapped wing and a spire."""
+    whole = _way(
+        *[(-90.0, 0.0), (-30.0, 0.0), (-30.0, 20.0), (-90.0, 20.0), (-90.0, 0.0)],
+        **{"building": "office", "building:colour": "white", "height": "20"},
+    )
+    hall = _way(
+        *[(-90.0, 0.0), (-50.0, 0.0), (-50.0, 20.0), (-90.0, 20.0), (-90.0, 0.0)],
+        **{"building:part": "yes", "building:levels": "2"},
+    )
+    tower = _way(
+        *_box(-80.0, 5.0, 10.0),
+        **{"building:part": "yes", "building:colour": "brown", "height": "15"},
+        min_height="2",
+    )
+    spire = _way(*_box(-50.0, 0.0, 6.0), **{"building:part": "yes", "min_height": "9"})
+    plan = _drawn(whole, hall, tower, spire)
+    pieces = zip(
+        plan["colour"].tolist(),
+        [round(float(high_m), 1) for high_m in plan["height_m"]],
+        plan["kind"].tolist(),
+        strict=True,
+    )
+    assert sorted(pieces) == [
+        ("brown", 15.0, "block"),
+        ("white", 2 * survey.STOREY_M, "block"),
+        ("white", 20.0, "block"),
+    ]
+    # Judgement: a square metre for the frame's round trip in single precision.
+    assert sorted(p.area for p in _standing(plan)) == pytest.approx(
+        [100.0, 400.0, 800.0], abs=1.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("corners_m", "tags", "built"),
+    [
+        pytest.param(
+            _box(-45.0, 5.0, 10.0), {"height": "5"}, [(5, 100), (20, 300)], id="lower"
+        ),
+        pytest.param(
+            _box(-50.0, 0.0, 19.7), {"height": "9"}, [(9, 388)], id="nearly all"
+        ),
+        pytest.param(
+            _box(-50.0, 0.0, 20.0), {"roof:height": "4"}, [(16, 400)], id="a roof's"
+        ),
+        pytest.param(_box(-50.0, 0.0, 2.0), {"height": "5"}, [(20, 400)], id="tiny"),
+        pytest.param(
+            [(-50, 0), (-50, 20), (-49.2, 20), (-49.2, 0), (-50, 0)],
+            {"height": "30"},
+            [(20, 400)],
+            id="thin",
+        ),
+        pytest.param(
+            [
+                *[(-50, 0), (-50, 20), (-49.2, 20), (-49.2, 10)],
+                *[(-40, 10), (-40, 0), (-50, 0)],
+            ],
+            {"height": "30"},
+            [(20, 300), (30, 100)],
+            id="with a thin arm",
+        ),
+        pytest.param(
+            _box(-34.0, 0.0, 20.0), {"height": "5"}, [(20, 400)], id="a neighbour's"
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "30", "building:min_level": "2"},
+            [(20, 400)],
+            id="raised",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "30", "building:part": "roof"},
+            [(20, 400)],
+            id="a roof",
+        ),
+    ],
+)
+def test_a_part_changes_only_its_own_ground(
+    corners_m: list, tags: dict[str, str], built: list[tuple[int, int]]
+) -> None:
+    """Of a building 20 m wide and high: each piece's height and ground."""
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20")
+    plan = _drawn(whole, _way(*corners_m, **{"building:part": "yes"} | tags))
+    ground_m2 = np.zeros(len(plan["kind"]))
+    for ring, of in zip(_standing(plan), plan["ring_of"], strict=True):
+        ground_m2[of] += ring.area if ring.exterior.is_ccw else -ring.area
+    pieces = zip(plan["height_m"].tolist(), ground_m2.round().tolist(), strict=True)
+    assert sorted(pieces) == built
+
+
+@pytest.mark.parametrize("use", [{"building": "church"}, STONE | {"barrier": "wall"}])
+def test_a_church_or_fort_drawn_in_parts_stays_whole(use: dict[str, str]) -> None:
+    """Each church gets a tower and each keep a parapet, and so would each part."""
+    church = _way(*_box(-50.0, 0.0, 30.0), **use)
+    nave = _way(*_box(-50.0, 0.0, 15.0), **{"building:part": "yes"})
+    assert _standing(_drawn(church, nave))[0].area == pytest.approx(900.0, abs=1.0)
+
+
 def test_a_pier_s_height_is_not_its_deck_s() -> None:
     pier = _way((-5.0, 0.0), (60.0, 0.0), man_made="pier", height="9")
     np.testing.assert_array_equal(_drawn(pier)["height_m"], [np.nan])
-
-
-DISC = [
-    (-50.0 + 8.0 * math.cos(a), 8.0 * math.sin(a))
-    for a in (*np.linspace(0.0, math.tau, 24, endpoint=False), 0.0)
-]
-STONE = {"building": "yes", "building:material": "stone"}
 
 
 @pytest.mark.parametrize(

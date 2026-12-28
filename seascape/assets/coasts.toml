@@ -10,8 +10,8 @@ shore = "shingle"
 high_water_m = 1.9
 
 [portsmouth.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/837e77c6ab573ac7f43d9256581c71a2a16cd0c7/portsmouth/map.npz"
-sha256 = "9ee524d345382343b110b8b45389b9f83479e2f562c22dbc4f83198bdd36df09"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/portsmouth/map.npz"
+sha256 = "22c73b9445efb6509ed9f57ae4c642d94df5bd6fc3f2a9750197141d57200b1a"
 
 [portsmouth.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/terrain.npz"
@@ -257,8 +257,8 @@ shore = "rock"
 high_water_m = 0.3
 
 [smogen.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/map.npz"
-sha256 = "8a9bd1f8ae9ecfcbaec67411e1c2a337843a0b1f723708835b1ddc3981b08383"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/smogen/map.npz"
+sha256 = "5fe856dd4a159cc4e01815dc7db5f91af8bf60a0f8e0882b8ebed8bcd857d68d"
 
 [smogen.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/smogen/terrain.npz"
@@ -324,8 +324,8 @@ shore = "rock"
 high_water_m = 0.6
 
 [bergen.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/837e77c6ab573ac7f43d9256581c71a2a16cd0c7/bergen/map.npz"
-sha256 = "6b97389e2a3c0f65793abd50af526f29f94cc5ef4b3c35201e336e29c16fde02"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/bergen/map.npz"
+sha256 = "72f6f31d3b94f9c156ec0aa9924f39cace12c6cc27cfde6d8171006e17d8352d"
 
 [bergen.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/terrain.npz"
@@ -463,8 +463,8 @@ shore = "rock"
 high_water_m = 1.4
 
 [cascais.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/837e77c6ab573ac7f43d9256581c71a2a16cd0c7/cascais/map.npz"
-sha256 = "1acbadb9f4ddd4d3d4d69965bbee688fcb71f1fbc4a4c4dd53903eec69233ad8"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/cascais/map.npz"
+sha256 = "f0756d94485dfe0c6e0aa0b46af969433cb66eab4c8e113d2be2cd2ecc7dfa69"
 
 [cascais.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/38572d351dd6222676c7ca107102476cac59ea45/cascais/terrain.npz"

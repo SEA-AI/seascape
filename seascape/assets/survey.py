@@ -113,8 +113,16 @@ PLAN_M2, CORNER_M = 8.0, 0.2
 FORTIFIED, CASTLES = ("fort", "citywalls", "city_gate"), ("defensive", "fortress")
 # Judgement: a town wall is built in lengths, each level, that step down a slope.
 LENGTH_M = 24.0
+# Judgement: read by eye off harbour photos of Bergenhus, whose wall holds up its
+# ground: 2 m of it stand clear.
+RETAINED_M = 2.0
 # Judgement: rounder than a hexagon, by its area over that of a circle as long round.
 ROUND = 0.92
+# Judgement: half a metre; two outlines of one wall lie closer than twice this.
+SLIVER_M = 0.5
+# test_a_church_or_fort_drawn_in_parts_stays_whole
+WHOLE = ("church", "fort")
+HEIGHTS = ("height", "roof:height", "building:levels")
 TAGS = {
     "use": "building",
     "levels": "building:levels",
@@ -168,7 +176,7 @@ def ask(lat_deg: float, lon_deg: float) -> list[Item]:
     held = "|".join([*FORTIFIED, "castle"])
     query = f"""[out:json][timeout:{TIMEOUT_S}][bbox:{around}];(
         way[natural=coastline]; wr[natural=water]; wr[waterway~"^({docks})$"];
-        wr[building]; nwr[man_made~"^({made})$"];
+        wr[building]; wr["building:part"]; nwr[man_made~"^({made})$"];
         way[barrier=city_wall]; wr[historic~"^({held})$"];
     );out geom;"""
     request = urllib.request.Request(
@@ -291,18 +299,22 @@ def _metres(text: str) -> float:
 
 
 def _height_m(tags: dict[str, str]) -> float:
-    known = _metres(tags.get("height", ""))
-    return known if known > 0 else _metres(tags.get("building:levels", "")) * STOREY_M
+    """Of the walls. A mapped `height` takes in the roof, and storeys don't:
+    https://wiki.openstreetmap.org/wiki/Simple_3D_Buildings.
+    """
+    known, roof_m = (_metres(tags.get(tag, "")) for tag in ("height", "roof:height"))
+    if known > 0:
+        return known - roof_m if roof_m < known else known
+    storeys = _metres(tags.get("building:levels", ""))
+    if math.isnan(storeys) and tags.get("barrier") == "retaining_wall":
+        return RETAINED_M
+    return storeys * STOREY_M
 
 
-def _kind(use: str, area_m2: float) -> Kind:
-    if use in CHURCHES:
-        return "church"
-    if use in HOUSES:
-        return "house"
-    if use in SHEDS or area_m2 < SHED_M2:
-        return "shed"
-    return "house" if area_m2 < HOUSE_M2 else "block"
+def _raised(tags: dict[str, str]) -> bool:
+    """Whether a part stands on another, and not on a plinth."""
+    level = _metres(tags.get("building:min_level", ""))
+    return _metres(tags.get("min_height", "")) > STOREY_M or level > 0
 
 
 def _fortified(tags: dict[str, str]) -> bool:
@@ -322,6 +334,19 @@ def _stone(tags: dict[str, str], shape: Polygon) -> bool:
     vague = tags["building"] == "yes" and "castle_type" not in tags
     guessed = vague and (tower or tags.get("barrier") == "wall")
     return _fortified(tags) or guessed
+
+
+def _kind(tags: dict[str, str], shape: Polygon) -> Kind:
+    use, area_m2 = tags["building"], shape.area
+    if _stone(tags, shape):
+        return "fort"
+    if use in CHURCHES:
+        return "church"
+    if use in HOUSES:
+        return "house"
+    if use in SHEDS or area_m2 < SHED_M2:
+        return "shed"
+    return "house" if area_m2 < HOUSE_M2 else "block"
 
 
 def _ramparts(within: BaseGeometry, along: LineString) -> Iterable[Polygon]:
@@ -364,14 +389,63 @@ def _shape(plan: _Plan, item: Item, made: str) -> BaseGeometry:
     return shape
 
 
+class _Parts:
+    """The `building:part` areas that stand on the ground."""
+
+    def __init__(self, plan: _Plan) -> None:
+        self._parts = [
+            (area, tags)
+            for item, tags in plan.items
+            if tags.get("building:part", "no") not in ("no", "roof")
+            and not _raised(tags)
+            and not (area := plan.area(item)).is_empty
+        ]
+        self._tree = STRtree([area for area, _ in self._parts])
+
+    def of(
+        self, whole: Polygon, tags: dict[str, str]
+    ) -> list[tuple[Polygon, dict[str, str]]]:
+        """`whole` cut into its parts and what they leave of it, each with its tags: a
+        part's own over its building's. Where parts overlap the tallest shows, and the
+        roof of one known to be lower goes on beneath it.
+        """
+        shared = {k: v for k, v in tags.items() if k not in HEIGHTS}
+        within = []
+        for i in self._tree.query(whole, "intersects"):
+            area, own = self._parts[i]
+            if area.intersection(whole).area > max(area.area / 2, PLAN_M2):
+                rest = tags if math.isnan(_height_m(own)) else shared
+                within.append((area, rest | own))
+        if not within:
+            return [(whole, tags)]
+        within.sort(key=lambda part: -np.nan_to_num(_height_m(part[1])))
+        cut, before = [], []
+        for area, said in [*within, (whole, tags)]:
+            high_m, inside = _height_m(said), area.intersection(whole)
+            lower = unary_union([a for a, m in before if not m >= high_m])
+            kept = []
+            for piece in _solid(inside.difference(unary_union([a for a, _ in before]))):
+                filled = Polygon(piece.exterior).intersection(inside).difference(lower)
+                kept += [(p, said) for p in _polygons(filled) if p.area >= PLAN_M2]
+            cut += kept
+            before.append((unary_union([p for p, _ in kept]), high_m))
+        return cut
+
+
+def _solid(shape: BaseGeometry) -> list[Polygon]:
+    """`shape` without the slivers two outlines that nearly agree leave."""
+    return _polygons(shape.buffer(-SLIVER_M).buffer(SLIVER_M, join_style="mitre"))
+
+
 def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, str]]]:
     """Each one's plan, kind, walls' height or NaN, and tags."""
+    inside = _Parts(plan)
     for item, tags in plan.items:
         made, use = tags.get("man_made", ""), tags.get("building", "no")
-        shape, high_m = _shape(plan, item, made), _height_m(tags)
+        shape = _shape(plan, item, made)
         parts, kind = _polygons(shape), None
         if made in DECKS_M:
-            kind, high_m = "pier", math.nan
+            kind = "pier"
         elif made in TOWERS:
             kind = "tower"
         elif use == "no" and _fortified(tags):
@@ -381,9 +455,11 @@ def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, s
         for part in parts:
             if part.area < PLAN_M2 or not SQUARE.contains(part):
                 continue
-            stone = kind is None and _stone(tags, part)
-            its = kind or ("fort" if stone else _kind(use, part.area))
-            yield part, its, high_m, tags
+            its = kind or _kind(tags, part)
+            whole = kind or its in WHOLE
+            for piece, said in [(part, tags)] if whole else inside.of(part, tags):
+                high_m = math.nan if its == "pier" else _height_m(said)
+                yield piece, its, high_m, said
 
 
 def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, Any]:
