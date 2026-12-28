@@ -194,6 +194,12 @@ def test_a_building_mapped_in_parts_is_built_of_them() -> None:
         ),
         pytest.param(_box(-50.0, 0.0, 2.0), {"height": "5"}, [(20, 400)], id="tiny"),
         pytest.param(
+            [(-50, 0), (-50, 20), (-49.2, 20), (-49.2, 0), (-50, 0)],
+            {"height": "30"},
+            [(20, 400)],
+            id="thin",
+        ),
+        pytest.param(
             _box(-34.0, 0.0, 20.0), {"height": "5"}, [(20, 400)], id="a neighbour's"
         ),
         pytest.param(

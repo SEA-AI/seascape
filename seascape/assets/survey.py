@@ -423,10 +423,13 @@ class _Parts:
         for area, said in [*within, (whole, tags)]:
             high_m, inside = _height_m(said), area.intersection(whole)
             lower = unary_union([a for a, m in before if not m >= high_m])
+            kept = []
             for piece in _solid(inside.difference(unary_union([a for a, _ in before]))):
                 filled = Polygon(piece.exterior).intersection(inside).difference(lower)
-                cut += [(p, said) for p in _polygons(filled) if p.area >= PLAN_M2]
-            before.append((area, high_m))
+                kept += [(p, said) for p in _polygons(filled) if p.area >= PLAN_M2]
+            if kept:
+                cut += kept
+                before.append((area, high_m))
         return cut
 
 
