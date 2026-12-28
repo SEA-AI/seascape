@@ -20,8 +20,8 @@ sha256 = "a9286d8b6e9e1a1015a344ce025df7a33332e0af4829ee28f1c5f8a2e2ca1f84"
 [portsmouth.landmarks.spinnaker_tower]
 kind = "model"
 description = "The Spinnaker Tower, 170 m tall: two shafts, two bows like a sail."
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/6747b9225b0832d05e9a7b68be12f299d8c6991d/portsmouth/spinnaker_tower.glb"
-sha256 = "fcbcde8bc5cbfc47adbc963f75da6615f0a1f209c64a64749a97d6a816910798"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/b04024891acaa72dd9bfca0dcbed7827e4d209eb/portsmouth/spinnaker_tower.glb"
+sha256 = "4c613e0fa414e9e9332fa74d26ea99da736583777d86812b56316623dd00006a"
 # The middle of its spire and between its two bows, measured on OpenStreetMap's plan of
 # it: https://www.openstreetmap.org/relation/11106560.
 east_m = -32.0
@@ -34,7 +34,6 @@ attribution = "SEA.AI, from published sizes and photographs"
 painted_steel = "paint_superstructure"
 painted_concrete = "paint_superstructure"
 glass = "glass"
-lift_shaft = "paint_superstructure"
 
 # Built in 1828, 10 m tall (https://www.ibiblio.org/lighthouse/engs.htm); its place from
 # https://www.openstreetmap.org/node/269331345. Judgement: that height counts from the
