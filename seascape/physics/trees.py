@@ -222,8 +222,8 @@ class Woods(NamedTuple):
     Attributes:
         stand: How many different trees of each species it repeats.
         bushes: The same, of its undergrowth.
-        stray: The share of its density undergrowth keeps on open ground; an island's
-            `tree_cover` scales it.
+        stray: The share of its density undergrowth keeps on a made-up island's open
+            ground; the island's `tree_cover` scales it.
     """
 
     stand: Mapping[SpeciesName, int]

@@ -140,6 +140,9 @@ def add_coast(
     woods = trees.WOODS[described.woods]
     grown = grown_woods(woods, substream(seed, "coast/trees"))
     forest_m2 = land.wooded.sum() * hill.cell_m**2
+    # The map shows where trees grow, so no undergrowth strays past its woods:
+    # test_nothing_grows_where_the_map_has_no_trees. Limitation: real scrub outside
+    # them is missing, https://github.com/SEA-AI/seascape/issues/694.
     layers = [
         stones(
             "coast",
@@ -153,7 +156,7 @@ def add_coast(
             look,
             tall_m,
             trees.spacing_m(forest_m2, trees.BUSHES_MAX),
-            woods.stray,
+            stray=0.0,
         ),
     ]
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
