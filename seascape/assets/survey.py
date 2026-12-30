@@ -447,15 +447,16 @@ def _held(
 ) -> list[tuple[Polygon, dict[str, str]]]:
     """`parts` but those over more air than they are tall: a canopy or a deck, whose
     walls run down to the ground would be a tower. The air is over what reaches highest
-    under most of one: other parts and, where there are none, its building, `whole_m`
-    high.
+    under most of one: parts that start lower and, where there are none, its building,
+    `whole_m` high.
     """
     held: list[tuple[Polygon, dict[str, str]]] = []
     for area, tags in sorted(parts, key=lambda part: _foot_m(part[1])):
         if _raised(tags):
             foot_m, inside = _foot_m(tags), area.intersection(whole)
-            bare = inside.difference(unary_union([a for a, _ in held]))
-            under = [(a, _height_m(said)) for a, said in held] + [(bare, whole_m)]
+            under = [(a, _height_m(on)) for a, on in held if _foot_m(on) < foot_m]
+            bare = inside.difference(unary_union([a for a, _ in under]))
+            under.append((bare, whole_m))
             floor_m = 0.0
             for _, top_m in under:
                 reach = unary_union([a for a, high_m in under if high_m >= top_m])

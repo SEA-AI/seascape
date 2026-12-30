@@ -276,6 +276,19 @@ def test_a_low_block_stands_only_on_a_part_near_under_it(
     assert sorted(_drawn(whole, block, podium)["height_m"].tolist()) == [top_m, 40.0]
 
 
+@pytest.mark.parametrize("tops_m", [("34", "45"), ("45", "34")])
+def test_parts_that_start_level_hold_none_of_each_other(
+    tops_m: tuple[str, str],
+) -> None:
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20")
+    raised = {"building:part": "yes", "min_height": "30"}
+    parts = [
+        _way(*_box(west_m, 0.0, 16.0), height=top_m, **raised)
+        for west_m, top_m in zip((-50.0, -46.0), tops_m, strict=True)
+    ]
+    assert 34.0 not in _drawn(whole, *parts)["height_m"]
+
+
 def test_a_building_s_own_start_raises_none_of_its_parts() -> None:
     whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20", min_height="6")
     parts = [
