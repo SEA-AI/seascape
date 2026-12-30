@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -969,12 +969,12 @@ def test_a_lighthouse_replaces_the_building_mapped_there(
     assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
 
 
-def _painted(name: str) -> dict[tuple[float, ...], tuple[float, ...]]:
-    """Each face's colour, by its middle in world."""
+def _painted(name: str) -> dict[tuple[str | float, ...], tuple[float, ...]]:
+    """Each face's colour, by `name` and its middle in world."""
     mesh = bpy.data.objects[name].data
     colours = mesh.attributes[RGB].data
     return {
-        tuple(face.center): tuple(colour.vector)
+        (name, *face.center): tuple(colour.vector)
         for face, colour in zip(mesh.polygons, colours, strict=True)
     }
 
@@ -992,19 +992,20 @@ def test_a_landmark_changes_no_other_building_or_boat(
         _mapped(monkeypatch, _chart([*houses, pontoon]), landmarks)
         bpy.ops.wm.read_factory_settings(use_empty=True)
         coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
-        built.append([_painted(name) for name in ("coast_town", "coast_boats")])
-    for before, after in zip(*built, strict=True):
-        assert 0 < len(after) < len(before)
-        assert after.items() <= before.items()
+        built.append(_painted("coast_town") | _painted("coast_boats"))
+    before, after = built
+    assert {name for name, *_ in after} == {"coast_town", "coast_boats"}
+    assert {name for name, *_ in before.keys() - after} == {"coast_town", "coast_boats"}
+    assert after.items() <= before.items()
 
 
-def test_each_building_and_boat_has_its_own_draws() -> None:
+@pytest.mark.parametrize("kind", [coasts.standing, coasts.moored])
+def test_each_building_and_boat_has_its_own_draws(kind: Callable) -> None:
     houses = [Structure(_square(x_m, 300.0), "house", None) for x_m in (0.0, 100.0)]
     pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
-    chart, rng = _chart([*houses, pontoon]), np.random.default_rng(0)
-    for drawn in (coasts.standing(chart, rng, []), coasts.moored(chart, rng, [])):
-        draws = {own.random() for _, own in drawn}
-        assert len(draws) == len(drawn) > 1
+    drawn = kind(_chart([*houses, pontoon]), np.random.default_rng(0), [])
+    draws = {own.random() for _, own in drawn}
+    assert len(draws) == len(drawn) > 1
 
 
 def _moored() -> library.MooredShip:
