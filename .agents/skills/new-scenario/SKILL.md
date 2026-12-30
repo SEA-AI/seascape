@@ -36,14 +36,14 @@ Start from the shipped scenario nearest the scene and extend it: `extends` keeps
 2. **Objects.** Print the course: the container, then one `[[objects]]` table per ring of buoys, and a pan-tilt unit's elevation. Paste it at the end of the file, under a comment saying `seascape.buoyage` placed it.
 
    ```bash
-   uv run python .claude/skills/new-scenario/scripts/buoyage.py scenarios/sweep-<product>.toml
+   uv run python .agents/skills/new-scenario/scripts/buoyage.py scenarios/sweep-<product>.toml
    ```
 
 3. **Look** on `previs --video`: every ring crosses every field it serves as the turn sweeps it; on `rig-view`, each camera's centre sits between the horizon and the nearest waterline.
 4. **Check.** `check.py` renders at 1 fps and one sample into `scenarios/sweep-<product>-preview/`; it passes only when it prints `every video sees the course`.
 
    ```bash
-   uv run python .claude/skills/new-scenario/scripts/check.py scenarios/sweep-<product>.toml
+   uv run python .agents/skills/new-scenario/scripts/check.py scenarios/sweep-<product>.toml
    ```
 
 5. **Record** and **publish** with the `publish-artifacts` skill's command.
