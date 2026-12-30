@@ -213,9 +213,33 @@ def test_a_building_mapped_in_parts_is_built_of_them() -> None:
         ),
         pytest.param(
             _box(-45.0, 5.0, 10.0),
-            {"height": "30", "building:min_level": "2"},
+            {"height": "30", "building:min_level": "5"},
+            [(20, 400), (30, 100)],
+            id="on the roof",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "28", "building:min_level": "8"},
             [(20, 400)],
-            id="raised",
+            id="a deck in the air",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "60", "min_height": "25"},
+            [(20, 400), (60, 100)],
+            id="on pillars",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "9", "min_height": "9"},
+            [(20, 400)],
+            id="no taller than its start",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"min_height": "9"},
+            [(20, 400)],
+            id="raised, its top unmapped",
         ),
         pytest.param(
             _box(-45.0, 5.0, 10.0),
@@ -236,6 +260,28 @@ def test_a_part_changes_only_its_own_ground(
         ground_m2[of] += ring.area if ring.exterior.is_ccw else -ring.area
     pieces = zip(plan["height_m"].tolist(), ground_m2.round().tolist(), strict=True)
     assert sorted(pieces) == built
+
+
+@pytest.mark.parametrize(
+    ("podium_m", "top_m"), [("12", 14.0), ("9", 14.0), ("6", 14.0), ("5", 5.0)]
+)
+def test_a_low_block_stands_only_on_a_part_near_under_it(
+    podium_m: str, top_m: float
+) -> None:
+    part = {"building:part": "yes"}
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="40")
+    podium = _way(*_box(-45.0, 5.0, 10.0), height=podium_m, **part)
+    block = _way(*_box(-45.0, 5.0, 10.0), height="14", min_height="10", **part)
+    assert sorted(_drawn(whole, block, podium)["height_m"].tolist()) == [top_m, 40.0]
+
+
+def test_a_building_s_own_start_raises_none_of_its_parts() -> None:
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20", min_height="6")
+    parts = [
+        _way(*_box(x, 0.0, 8.0), height=high, **{"building:part": "yes"})
+        for x, high in ((-50.0, "5"), (-40.0, "11"))
+    ]
+    assert sorted(_drawn(whole, *parts)["height_m"].tolist()) == [5.0, 11.0, 20.0]
 
 
 @pytest.mark.parametrize("use", [{"building": "church"}, STONE | {"barrier": "wall"}])

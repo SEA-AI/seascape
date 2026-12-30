@@ -123,6 +123,7 @@ SLIVER_M = 0.5
 # test_a_church_or_fort_drawn_in_parts_stays_whole
 WHOLE = ("church", "fort")
 HEIGHTS = ("height", "roof:height", "building:levels")
+FEET = ("min_height", "building:min_level")
 TAGS = {
     "use": "building",
     "levels": "building:levels",
@@ -311,10 +312,17 @@ def _height_m(tags: dict[str, str]) -> float:
     return storeys * STOREY_M
 
 
+def _foot_m(tags: dict[str, str]) -> float:
+    """How high over the ground a part starts, 0 where nothing says."""
+    known = _metres(tags.get("min_height", ""))
+    if math.isnan(known):
+        known = _metres(tags.get("building:min_level", "")) * STOREY_M
+    return float(np.nan_to_num(known))
+
+
 def _raised(tags: dict[str, str]) -> bool:
-    """Whether a part stands on another, and not on a plinth."""
-    level = _metres(tags.get("building:min_level", ""))
-    return _metres(tags.get("min_height", "")) > STOREY_M or level > 0
+    """Whether a part starts over the ground, and not on a plinth."""
+    return _foot_m(tags) >= STOREY_M
 
 
 def _fortified(tags: dict[str, str]) -> bool:
@@ -390,14 +398,14 @@ def _shape(plan: _Plan, item: Item, made: str) -> BaseGeometry:
 
 
 class _Parts:
-    """The `building:part` areas that stand on the ground."""
+    """The `building:part` areas but roofs, and raised ones of unknown height."""
 
     def __init__(self, plan: _Plan) -> None:
         self._parts = [
             (area, tags)
             for item, tags in plan.items
             if tags.get("building:part", "no") not in ("no", "roof")
-            and not _raised(tags)
+            and not (_raised(tags) and math.isnan(_height_m(tags)))
             and not (area := plan.area(item)).is_empty
         ]
         self._tree = STRtree([area for area, _ in self._parts])
@@ -407,15 +415,17 @@ class _Parts:
     ) -> list[tuple[Polygon, dict[str, str]]]:
         """`whole` cut into its parts and what they leave of it, each with its tags: a
         part's own over its building's. Where parts overlap the tallest shows, and the
-        roof of one known to be lower goes on beneath it.
+        roof of one known to be lower goes on beneath it. Each is solid to the ground.
         """
-        shared = {k: v for k, v in tags.items() if k not in HEIGHTS}
+        shared = {k: v for k, v in tags.items() if k not in FEET}
+        unmeasured = {k: v for k, v in shared.items() if k not in HEIGHTS}
         within = []
         for i in self._tree.query(whole, "intersects"):
             area, own = self._parts[i]
             if area.intersection(whole).area > max(area.area / 2, PLAN_M2):
-                rest = tags if math.isnan(_height_m(own)) else shared
+                rest = shared if math.isnan(_height_m(own)) else unmeasured
                 within.append((area, rest | own))
+        within = _held(within, whole, _height_m(tags))
         if not within:
             return [(whole, tags)]
         within.sort(key=lambda part: -np.nan_to_num(_height_m(part[1])))
@@ -430,6 +440,32 @@ class _Parts:
             cut += kept
             before.append((unary_union([p for p, _ in kept]), high_m))
         return cut
+
+
+def _held(
+    parts: Iterable[tuple[Polygon, dict[str, str]]], whole: Polygon, whole_m: float
+) -> list[tuple[Polygon, dict[str, str]]]:
+    """`parts` but those over more air than they are tall: a canopy or a deck, whose
+    walls run down to the ground would be a tower. The air is over what reaches highest
+    under most of one: other parts and, where there are none, its building, `whole_m`
+    high.
+    """
+    held: list[tuple[Polygon, dict[str, str]]] = []
+    for area, tags in sorted(parts, key=lambda part: _foot_m(part[1])):
+        if _raised(tags):
+            foot_m, inside = _foot_m(tags), area.intersection(whole)
+            bare = inside.difference(unary_union([a for a, _ in held]))
+            under = [(a, _height_m(said)) for a, said in held] + [(bare, whole_m)]
+            floor_m = 0.0
+            for _, top_m in under:
+                reach = unary_union([a for a, high_m in under if high_m >= top_m])
+                if reach.intersection(inside).area > inside.area / 2:
+                    floor_m = max(floor_m, top_m)
+            tall_m, air_m = _height_m(tags) - foot_m, foot_m - floor_m
+            if tall_m <= 0.0 or tall_m < air_m:
+                continue
+        held.append((area, tags))
+    return held
 
 
 def _solid(shape: BaseGeometry) -> list[Polygon]:
