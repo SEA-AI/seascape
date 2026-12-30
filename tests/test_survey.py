@@ -306,6 +306,63 @@ def test_a_church_or_fort_drawn_in_parts_stays_whole(use: dict[str, str]) -> Non
     assert _standing(_drawn(church, nave))[0].area == pytest.approx(900.0, abs=1.0)
 
 
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_building_mapped_twice_is_built_once(swap: bool) -> None:
+    plain = _way(
+        *_box(-50.0, 0.0, 20.0), **{"building": "yes", "building:colour": "red"}
+    )
+    measured = _way(*_box(-49.5, 0.0, 20.0), building="yes", height="18")
+    pair = (measured, plain) if swap else (plain, measured)
+    plan = _drawn(*pair)
+    assert plan["height_m"].tolist() == [18.0]
+    assert plan["colour"].tolist() == ["red"]
+    assert _standing(plan)[0].bounds[0] == pytest.approx(-49.5, abs=0.2)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_duplicate_outlines_keep_specific_kind_and_order_independent_tie(
+    swap: bool,
+) -> None:
+    church = _way(*_box(-50.0, 0.0, 20.0), building="church")
+    generic = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="18")
+    pair = (generic, church) if swap else (church, generic)
+    assert _drawn(*pair)["kind"].tolist() == ["church"]
+
+    red = _way(
+        *_box(-50.0, 0.0, 20.0),
+        **{"building": "yes", "height": "18", "building:colour": "red"},
+    )
+    blue = _way(
+        *_box(-50.0, 0.0, 20.0),
+        **{"building": "yes", "height": "18", "building:colour": "blue"},
+    )
+    tied = (blue, red) if swap else (red, blue)
+    assert _drawn(*tied)["colour"].tolist() == ["red"]
+
+
+def test_overlapping_buildings_that_differ_beyond_a_wall_stay_separate() -> None:
+    west = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="10")
+    east = _way(*_box(-45.0, 0.0, 20.0), building="yes", height="12")
+    assert _drawn(west, east)["height_m"].tolist() == [10.0, 12.0]
+
+
+def test_a_part_goes_to_one_building_only() -> None:
+    outer = _way(*_box(-60.0, 0.0, 40.0), building="yes", height="10")
+    inner = _way(*_box(-50.0, 10.0, 16.0), building="yes", height="12")
+    part = _way(*_box(-48.0, 12.0, 10.0), **{"building:part": "yes", "height": "30"})
+    plan = _drawn(outer, inner, part)
+    by_building: dict[int, set[float]] = {}
+    for number, high_m in zip(
+        plan["building"].tolist(), plan["height_m"].tolist(), strict=True
+    ):
+        by_building.setdefault(number, set()).add(high_m)
+    assert sorted(plan["height_m"].tolist()) == [10.0, 12.0, 30.0]
+    assert set(map(frozenset, by_building.values())) == {
+        frozenset({10.0}),
+        frozenset({12.0, 30.0}),
+    }
+
+
 def test_a_pier_s_height_is_not_its_deck_s() -> None:
     pier = _way((-5.0, 0.0), (60.0, 0.0), man_made="pier", height="9")
     np.testing.assert_array_equal(_drawn(pier)["height_m"], [np.nan])
