@@ -473,10 +473,12 @@ def _solid(shape: BaseGeometry) -> list[Polygon]:
     return _polygons(shape.buffer(-SLIVER_M).buffer(SLIVER_M, join_style="mitre"))
 
 
-def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, str]]]:
-    """Each one's plan, kind, walls' height or NaN, and tags."""
+def _structures(
+    plan: _Plan,
+) -> Iterable[tuple[int, Polygon, Kind, float, dict[str, str]]]:
+    """Each one's element number, plan, kind, walls' height or NaN, and tags."""
     inside = _Parts(plan)
-    for item, tags in plan.items:
+    for number, (item, tags) in enumerate(plan.items):
         made, use = tags.get("man_made", ""), tags.get("building", "no")
         shape = _shape(plan, item, made)
         parts, kind = _polygons(shape), None
@@ -495,21 +497,24 @@ def _structures(plan: _Plan) -> Iterable[tuple[Polygon, Kind, float, dict[str, s
             whole = kind or its in WHOLE
             for piece, said in [(part, tags)] if whole else inside.of(part, tags):
                 high_m = math.nan if its == "pier" else _height_m(said)
-                yield piece, its, high_m, said
+                yield number, piece, its, high_m, said
 
 
 def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, Any]:
     """`map.npz`'s arrays. A structure's rings follow each other in `corner_m`, its
     outline first, anticlockwise, then its courtyards; `ring_of` numbers whose each is.
+    Those of one building share its number in `building`.
     """
     plan = _Plan(items, lat_deg, lon_deg)
     rings, ring_of, kinds, heights_m, tagged = [], [], [], [], []
-    for part, kind, high_m, tags in _structures(plan):
+    buildings = []
+    for number, part, kind, high_m, tags in _structures(plan):
         outline = orient(part.simplify(CORNER_M))
         for ring in (outline.exterior, *outline.interiors):
             rings.append(np.array(ring.coords)[:-1])
             ring_of.append(len(kinds))
         kinds.append(kind)
+        buildings.append(number)
         heights_m.append(high_m)
         tagged.append([tags.get(tag, "") for tag in TAGS.values()])
     texts = np.array(tagged, np.str_).reshape(-1, len(TAGS))
@@ -523,6 +528,7 @@ def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, An
         "ring_of": np.array(ring_of, np.int32),
         "height_m": np.array(heights_m, np.float32),
         "kind": np.array(kinds, np.str_),
+        "building": np.array(buildings, np.int32),
         **dict(zip(TAGS, texts.T, strict=True)),
     }
 

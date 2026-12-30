@@ -163,6 +163,7 @@ def test_a_building_mapped_in_parts_is_built_of_them() -> None:
     )
     spire = _way(*_box(-50.0, 0.0, 6.0), **{"building:part": "yes", "min_height": "9"})
     plan = _drawn(whole, hall, tower, spire)
+    assert len(set(plan["building"].tolist())) == 1
     pieces = zip(
         plan["colour"].tolist(),
         [round(float(high_m), 1) for high_m in plan["height_m"]],
@@ -538,7 +539,10 @@ def test_ground_no_satellite_saw_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
     ("items", "kinds"),
     [
         ([], []),
-        ([_way(*_box(-50.0, 0.0, 30.0), building="yes")], ["block"]),
+        (
+            [_way(*_box(x, 0.0, 30.0), building="yes") for x in (-50.0, -90.0)],
+            ["block"] * 2,
+        ),
         (
             [
                 _way(*_box(-50.0, 0.0, 30.0), building="church"),
@@ -580,3 +584,5 @@ def test_a_surveyed_coast_loads(
     chart = coasts.load("smogen")
     assert _at(chart.land, -10.0, 0.0)
     assert [s.kind for s in chart.structures] == kinds
+    assert len({s.building for s in chart.structures}) == len(kinds)
+    assert None not in {s.building for s in chart.structures}

@@ -420,6 +420,8 @@ def load(name: str) -> Chart:
     corner_m, ring_of = drawn["corner_m"], drawn["ring_of"]
     rings = np.split(corner_m.astype(float), np.cumsum(drawn["corners"])[:-1])
     _, outer = np.unique(ring_of, return_index=True)
+    # Four maps have no numbers: https://github.com/SEA-AI/seascape/issues/699.
+    buildings = drawn.get("building", np.arange(len(outer)))
     return Chart(
         half_m=float(drawn["half_m"]),
         land=drawn["land"],
@@ -434,13 +436,18 @@ def load(name: str) -> Chart:
         structures=steepled(
             [
                 Structure(
-                    rings[ring], kind, height_m if height_m > 0.0 else None, look=look
+                    rings[ring],
+                    kind,
+                    height_m if height_m > 0.0 else None,
+                    look=look,
+                    building=building,
                 )
-                for ring, kind, height_m, look in zip(
+                for ring, kind, height_m, look, building in zip(
                     outer,
                     drawn["kind"].tolist(),
                     drawn["height_m"].tolist(),
                     _looks(drawn),
+                    buildings.tolist(),
                     strict=True,
                 )
             ]
