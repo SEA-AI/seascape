@@ -110,8 +110,9 @@ def add_coast(
     ]
     kept = [coasts.Structure(plan, "boat", None) for plan in plots]
     fleet = coasts.moored(chart, substream(seed, "coast/moored"), kept)
+    moored = [boat for boat, _ in fleet]
     spot = coasts.spot(
-        chart._replace(structures=[*chart.structures, *fleet, *kept]),
+        chart._replace(structures=[*chart.structures, *moored, *kept]),
         coast.range_m,
         math.radians(coast.bearing_deg),
         [(hull.radius_m, hull.p_world_m) for hull in hulls],
@@ -156,11 +157,10 @@ def add_coast(
         ),
     ]
     island = Island(obj, hill, layers, substream(seed, "coast/planting"))
-    draws = substream(seed, "coast/buildings")
+    stands = coasts.standing(chart, substream(seed, "coast/buildings"), plots)
     town = [
-        coasts.founded(structure, land, spot, radius_m, draws)
-        for structure in coasts.cleared(chart, plots)
-        if not structure.quay
+        (coasts.founded(structure, land, spot, radius_m, own), own)
+        for structure, own in stands
     ]
     around = heat and sheltered(heat)
     faces = quays.dressed(
@@ -178,15 +178,15 @@ def add_coast(
         at[:, 2] += earth.sea_z_m(*at[:, :2].T, radius_m)
         faces.corners = at.tolist()
         raised("coast_quays", faces, described.style, heat)
-    built = add_buildings("coast_town", town, described.style, around, draws, views)
-    draws = substream(seed, "coast/boats")
-    berthed = [coasts.founded(boat, land, spot, radius_m, draws) for boat in fleet]
+    built = add_buildings("coast_town", town, described.style, around, views)
+    berthed = [
+        (coasts.founded(boat, land, spot, radius_m, own), own) for boat, own in fleet
+    ]
     afloat = add_buildings(
         "coast_boats",
         berthed,
         described.style,
         heat,
-        draws,
         views,
         thermal.ZONES["wood_composite"],
     )

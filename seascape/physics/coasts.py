@@ -327,10 +327,11 @@ def _free(
 
 def moored(
     chart: Chart, rng: np.random.Generator, kept: Sequence[Structure]
-) -> list[Structure]:
+) -> list[tuple[Structure, np.random.Generator]]:
     """Boats along both sides of the chart's pontoons, where they lie clear of land, of
     piers, of what is `kept` clear, and of each other. The map has the
-    pontoons, not the boats.
+    pontoons, not the boats. Each comes with its berth's own stream, so a berth lost
+    changes no other boat's look.
     """
     n = round(2 * chart.half_m)
     cell_m = 2 * chart.half_m / n
@@ -340,7 +341,7 @@ def moored(
     cells = ((middles_m + chart.half_m) / chart.cell_m).astype(int)
     shut = chart.land[np.ix_(cells, cells)] | (built_on(kept, n, corner_m, cell_m) > 0)
     taken = shut | (built_on(piers, n, corner_m, cell_m) > 0)
-    boats: list[Structure] = []
+    boats: list[tuple[Structure, np.random.Generator]] = []
     for pier, own in zip(piers, rng.spawn(len(piers)), strict=True):
         box = boxed(pier.outline_m)
         if box.short_m > PONTOON_WIDE_M or box.long_m < PONTOON_LONG_M:
@@ -362,25 +363,33 @@ def moored(
                 ahead = _hull(stern + past_m * side, side, long_m - past_m)
                 afloat = _free(shut, boat.outline_m, corner_m, cell_m)
                 clear = _free(taken, ahead, corner_m, cell_m)
+                [look] = own.spawn(1)
                 if own.random() > EMPTY and afloat and clear:
-                    berthed.append(boat)
-        taken |= built_on(berthed, n, corner_m, cell_m) > 0
+                    berthed.append((boat, look))
+        taken |= built_on([boat for boat, _ in berthed], n, corner_m, cell_m) > 0
         boats += berthed
     return boats
 
 
-def cleared(chart: Chart, plots: Sequence[np.ndarray]) -> list[Structure]:
-    """The chart's structures but the buildings whose middle a landmark's plot, (4, 2),
-    covers.
+def standing(
+    chart: Chart, rng: np.random.Generator, plots: Sequence[np.ndarray]
+) -> list[tuple[Structure, np.random.Generator]]:
+    """The chart's structures but its quays and the buildings whose middle a landmark's
+    plot, (4, 2), covers. Each comes with its own stream, so one cleared changes no
+    other's look.
     """
+    streams = rng.spawn(len(chart.structures))
     return [
-        structure
-        for structure in chart.structures
-        if structure.kind == "pier"
-        or not any(
-            within(plan, boxed(structure.outline_m).middle[None])[0] for plan in plots
-        )
+        (structure, own)
+        for structure, own in zip(chart.structures, streams, strict=True)
+        if not structure.quay
+        and (structure.kind == "pier" or not _covered(structure, plots))
     ]
+
+
+def _covered(structure: Structure, plots: Sequence[np.ndarray]) -> bool:
+    middle = boxed(structure.outline_m).middle[None]
+    return any(within(plan, middle)[0] for plan in plots)
 
 
 def steepled(structures: Sequence[Structure]) -> list[Structure]:
