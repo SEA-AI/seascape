@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from http import HTTPStatus
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -120,8 +120,8 @@ RETAINED_M = 2.0
 ROUND = 0.92
 # Judgement: half a metre; two outlines of one wall lie closer than twice this.
 SLIVER_M = 0.5
-# Judgement: two outlines whose intersection covers this much of their union are one
-# building mapped twice.
+# Judgement: at this IoU with walls within 2 * SLIVER_M, one building twice; lower
+# merges neighbours, higher keeps both copies.
 SAME_OUTLINE = 0.8
 # test_a_church_or_fort_drawn_in_parts_stays_whole
 WHOLE = ("church", "fort")
@@ -400,16 +400,26 @@ def _shape(plan: _Plan, item: Item, made: str) -> BaseGeometry:
     return shape
 
 
+class _Candidate(NamedTuple):
+    number: int
+    part: Polygon
+    kind: Kind
+    whole: bool
+    tags: dict[str, str]
+
+
 class _Parts:
     """The `building:part` areas but roofs, and raised ones of unknown height, each
     given to at most one building.
     """
 
-    def __init__(self, plan: _Plan, wholes: Sequence[Polygon]) -> None:
+    def __init__(self, plan: _Plan, candidates: Sequence[_Candidate]) -> None:
+        wholes = [c for c in candidates if not c.whole]
+        self._slot = {id(c): i for i, c in enumerate(wholes)}
         self._by_whole: list[list[tuple[Polygon, dict[str, str]]]] = [
             [] for _ in wholes
         ]
-        tree = STRtree(wholes)
+        tree = STRtree([c.part for c in wholes])
         for item, tags in plan.items:
             if (
                 tags.get("building:part", "no") in ("no", "roof")
@@ -418,28 +428,34 @@ class _Parts:
             ):
                 continue
             least = max(area.area / 2, PLAN_M2)
-            best: tuple[float, float, int] | None = None
+            best_score: tuple[float, float, tuple[float, ...]] | None = None
+            best_index: int | None = None
             for i in tree.query(area, "intersects"):
-                inter = area.intersection(wholes[i]).area
+                whole = wholes[int(i)].part
+                inter = area.intersection(whole).area
                 if inter > least:
-                    score = (inter, -wholes[i].area, int(i))
-                    if best is None or score[:2] > best[:2]:
-                        best = score
-            if best is not None:
-                self._by_whole[best[2]].append((area, tags))
+                    score = (
+                        inter,
+                        -whole.area,
+                        tuple(round(v, 3) for v in whole.bounds),
+                    )
+                    if best_score is None or score > best_score:
+                        best_score, best_index = score, int(i)
+            if best_index is not None:
+                self._by_whole[best_index].append((area, tags))
 
-    def of(
-        self, index: int, whole: Polygon, tags: dict[str, str]
-    ) -> list[tuple[Polygon, dict[str, str]]]:
-        """`whole` cut into its parts and what they leave of it, each with its tags: a
-        part's own over its building's. Where parts overlap the tallest shows, and the
-        roof of one known to be lower goes on beneath it. Each is solid to the ground.
+    def of(self, candidate: _Candidate) -> list[tuple[Polygon, dict[str, str]]]:
+        """`candidate`'s outline cut into its parts and what they leave of it, each
+        with its tags: a part's own over its building's. Where parts overlap the
+        tallest shows, and the roof of one known to be lower goes on beneath it.
+        Each is solid to the ground.
         """
+        whole, tags = candidate.part, candidate.tags
         shared = {k: v for k, v in tags.items() if k not in FEET}
         unmeasured = {k: v for k, v in shared.items() if k not in HEIGHTS}
         within = [
             (area, (shared if math.isnan(_height_m(own)) else unmeasured) | own)
-            for area, own in self._by_whole[index]
+            for area, own in self._by_whole[self._slot[id(candidate)]]
         ]
         within = _held(within, whole, _height_m(tags))
         if not within:
@@ -490,39 +506,87 @@ def _solid(shape: BaseGeometry) -> list[Polygon]:
     return _polygons(shape.buffer(-SLIVER_M).buffer(SLIVER_M, join_style="mitre"))
 
 
-def _rank(part: Polygon, tags: dict[str, str]) -> tuple[bool, float, int, float]:
-    """Rank near-duplicate outlines: mapped height, taller, richer, larger."""
-    high_m = _height_m(tags)
+def _rank(
+    c: _Candidate,
+) -> tuple[
+    bool,
+    bool,
+    bool,
+    float,
+    int,
+    float,
+    tuple[tuple[str, str], ...],
+    tuple[float, ...],
+]:
+    high_m = _height_m(c.tags)
     known = not math.isnan(high_m)
-    rich = sum(bool(tags.get(tag)) for tag in TAGS.values())
-    return (known, high_m if known else 0.0, rich, part.area)
+    explicit = "height" in c.tags and known
+    rich = sum(bool(c.tags.get(tag)) for tag in TAGS.values())
+    return (
+        c.whole,
+        explicit,
+        known,
+        high_m if known else 0.0,
+        rich,
+        c.part.area,
+        tuple(sorted(c.tags.items())),
+        tuple(round(v, 3) for v in c.part.bounds),
+    )
 
 
-def _unique(
-    candidates: list[tuple[int, Polygon, Kind, bool, dict[str, str]]],
-) -> list[tuple[int, Polygon, Kind, bool, dict[str, str]]]:
-    """Keep one of any two non-pier outlines that nearly agree."""
-    ranked = sorted(candidates, key=lambda c: _rank(c[1], c[4]), reverse=True)
-    tree = STRtree([c[1] for c in ranked])
-    kept: set[int] = set()
-    for i, (_, area, its, _, _) in enumerate(ranked):
-        if its != "pier" and any(
-            int(j) in kept
-            and ranked[int(j)][2] != "pier"
-            and (inter := area.intersection(ranked[int(j)][1]).area)
-            >= SAME_OUTLINE * (area.area + ranked[int(j)][1].area - inter)
-            for j in tree.query(area, "intersects")
-        ):
-            continue
-        kept.add(i)
-    return [ranked[i] for i in sorted(kept)]
+def _same_outline(a: _Candidate, b: _Candidate) -> bool:
+    if (a.kind == "pier") != (b.kind == "pier"):
+        return False
+    inter = a.part.intersection(b.part).area
+    if inter < SAME_OUTLINE * (a.part.area + b.part.area - inter):
+        return False
+    return not _solid(a.part.symmetric_difference(b.part))
+
+
+def _merge_cluster(members: list[_Candidate]) -> _Candidate:
+    ordered = sorted(members, key=_rank, reverse=True)
+    winner = ordered[0]
+    merged = dict(winner.tags)
+    for loser in ordered[1:]:
+        for key, value in loser.tags.items():
+            if key not in merged and key not in HEIGHTS and key not in FEET:
+                merged[key] = value
+    return winner._replace(tags=merged)
+
+
+def _unique(candidates: list[_Candidate]) -> list[_Candidate]:
+    parent = list(range(len(candidates)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    tree = STRtree([c.part for c in candidates])
+    for i, cand in enumerate(candidates):
+        for j in tree.query(cand.part, "intersects"):
+            other = int(j)
+            if other > i and _same_outline(cand, candidates[other]):
+                parent[find(other)] = find(i)
+
+    clusters: dict[int, list[int]] = {}
+    for i in range(len(candidates)):
+        clusters.setdefault(find(i), []).append(i)
+
+    kept = [
+        (min(members), _merge_cluster([candidates[i] for i in members]))
+        for members in clusters.values()
+    ]
+    kept.sort(key=lambda pair: pair[0])
+    return [cand for _, cand in kept]
 
 
 def _structures(
     plan: _Plan,
 ) -> Iterable[tuple[int, Polygon, Kind, float, dict[str, str]]]:
     """Each one's element number, plan, kind, walls' height or NaN, and tags."""
-    candidates: list[tuple[int, Polygon, Kind, bool, dict[str, str]]] = []
+    candidates: list[_Candidate] = []
     for number, (item, tags) in enumerate(plan.items):
         made, use = tags.get("man_made", ""), tags.get("building", "no")
         shape = _shape(plan, item, made)
@@ -539,16 +603,16 @@ def _structures(
             if part.area < PLAN_M2 or not SQUARE.contains(part):
                 continue
             its = kind or _kind(tags, part)
-            candidates.append((number, part, its, bool(kind or its in WHOLE), tags))
+            candidates.append(
+                _Candidate(number, part, its, bool(kind or its in WHOLE), tags)
+            )
     kept = _unique(candidates)
-    parted = [i for i, c in enumerate(kept) if not c[3]]
-    inside = _Parts(plan, [kept[i][1] for i in parted])
-    slot = {i: pos for pos, i in enumerate(parted)}
-    for i, (number, part, its, whole, tags) in enumerate(kept):
-        pieces = [(part, tags)] if whole else inside.of(slot[i], part, tags)
+    inside = _Parts(plan, kept)
+    for cand in kept:
+        pieces = [(cand.part, cand.tags)] if cand.whole else inside.of(cand)
         for piece, said in pieces:
-            high_m = math.nan if its == "pier" else _height_m(said)
-            yield number, piece, its, high_m, said
+            high_m = math.nan if cand.kind == "pier" else _height_m(said)
+            yield cand.number, piece, cand.kind, high_m, said
 
 
 def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, Any]:
