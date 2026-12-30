@@ -683,6 +683,27 @@ def test_a_coast_wears_its_own_shore(band: str) -> None:
 
 
 @pytest.mark.usefixtures("empty_blend")
+def test_nothing_grows_where_the_map_has_no_trees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Woods in the west, grass in the middle."""
+    chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
+    grassy = np.abs(chart.near.middles_m) < 400.0
+    chart.near.cover[grassy] = np.where(
+        chart.near.cover[grassy] == coasts.WATER, coasts.WATER, coasts.GRASS
+    )
+    _mapped(monkeypatch, chart)
+    scenario = _ashore()
+    coast.add_coast(scenario, SHORE, RADIUS_M, None, hulls=[], views=None)
+    spot = coasts.spot(chart, 300.0, 0.0, [], substream(scenario.seed, "coast/spot"))
+    assert spot is not None
+    feet = np.array([m.translation.xy for _, m in _planted("(?:trees|bushes)_coast")])
+    x_m, _ = _chart_point(spot, feet).T
+    # By hand: a wood thins out over the cell past its last.
+    assert x_m.max() < -400.0 + coasts.CELL_M
+
+
+@pytest.mark.usefixtures("empty_blend")
 def test_nothing_grows_on_a_shingle_beach(monkeypatch: pytest.MonkeyPatch) -> None:
     chart = _chart([Structure(_square(300.0, 40.0), "house", None)])
     _mapped(monkeypatch, chart)
