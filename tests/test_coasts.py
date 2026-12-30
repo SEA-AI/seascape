@@ -750,7 +750,8 @@ def test_the_whole_coast_turns_to_its_bearing() -> None:
     assert dry["coast"][:, 1].min() > 0.0
     assert np.abs(dry["coast_hills"]).max(axis=1).min() > HALF_M - 60.0
     block = dry["coast_town"][:, 1] > 200.0
-    assert np.abs(dry["coast_town"][block] - [400.0, 300.0]).max() < 13.0
+    # Judgement: 12.5 m to its walls, and balconies up to 1.7 m deep.
+    assert np.abs(dry["coast_town"][block] - [400.0, 300.0]).max() < 14.5
 
 
 def test_a_chart_is_read_from_its_two_files(
@@ -971,6 +972,14 @@ def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
     beside = Structure(_square(60.0, 0.0), "house", None)
     chart = _chart([quay, pier, house, beside])
     assert _standing(chart, _square(0.0, 0.0, 20.0, 20.0)) == [pier, beside]
+
+
+def test_parts_of_one_building_draw_the_same() -> None:
+    part = Structure(_square(0.0, 0.0), "block", 20.0, building=7)
+    beside = Structure(_square(60.0, 0.0), "block", 20.0, building=8)
+    stands = coasts.standing(_chart([part, beside, part]), np.random.default_rng(0), [])
+    hall, other, wing = [(own.random(), own.spawn(1)[0].random()) for _, own in stands]
+    assert hall == wing != other
 
 
 def test_a_long_landmark_clears_no_building_beside_it() -> None:

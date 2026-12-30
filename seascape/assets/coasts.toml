@@ -10,8 +10,8 @@ shore = "shingle"
 high_water_m = 1.9
 
 [portsmouth.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/portsmouth/map.npz"
-sha256 = "22c73b9445efb6509ed9f57ae4c642d94df5bd6fc3f2a9750197141d57200b1a"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/dc7d353cb65682a6aaa77ba754de864a6ed8a606/portsmouth/map.npz"
+sha256 = "172ff113f7e47721f0c87c26612a4878ab11ece7d2a118cb6cc8992ed83353a5"
 
 [portsmouth.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ecfd1abfafebfecc00359c2d381d25f34f4cca7a/portsmouth/terrain.npz"
@@ -323,8 +323,8 @@ shore = "rock"
 high_water_m = 0.6
 
 [bergen.map]
-url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/ff3d1de9c2162c96557c336f503c4c02859a21ff/bergen/map.npz"
-sha256 = "72f6f31d3b94f9c156ec0aa9924f39cace12c6cc27cfde6d8171006e17d8352d"
+url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/dc7d353cb65682a6aaa77ba754de864a6ed8a606/bergen/map.npz"
+sha256 = "975c4cebb7cbdf2c5dbdefbd090881d8c0c897a72d2d8a8d7f6ef9e26a02fd6a"
 
 [bergen.terrain]
 url = "https://huggingface.co/datasets/SEA-AI/seascape-coasts/resolve/907f6b1e1cd02c28adfa506b58e3b19b08b49b9c/bergen/terrain.npz"

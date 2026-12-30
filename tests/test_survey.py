@@ -163,6 +163,7 @@ def test_a_building_mapped_in_parts_is_built_of_them() -> None:
     )
     spire = _way(*_box(-50.0, 0.0, 6.0), **{"building:part": "yes", "min_height": "9"})
     plan = _drawn(whole, hall, tower, spire)
+    assert len(set(plan["building"].tolist())) == 1
     pieces = zip(
         plan["colour"].tolist(),
         [round(float(high_m), 1) for high_m in plan["height_m"]],
@@ -213,9 +214,33 @@ def test_a_building_mapped_in_parts_is_built_of_them() -> None:
         ),
         pytest.param(
             _box(-45.0, 5.0, 10.0),
-            {"height": "30", "building:min_level": "2"},
+            {"height": "30", "building:min_level": "5"},
+            [(20, 400), (30, 100)],
+            id="on the roof",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "28", "building:min_level": "8"},
             [(20, 400)],
-            id="raised",
+            id="a deck in the air",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "60", "min_height": "25"},
+            [(20, 400), (60, 100)],
+            id="on pillars",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"height": "9", "min_height": "9"},
+            [(20, 400)],
+            id="no taller than its start",
+        ),
+        pytest.param(
+            _box(-45.0, 5.0, 10.0),
+            {"min_height": "9"},
+            [(20, 400)],
+            id="raised, its top unmapped",
         ),
         pytest.param(
             _box(-45.0, 5.0, 10.0),
@@ -236,6 +261,41 @@ def test_a_part_changes_only_its_own_ground(
         ground_m2[of] += ring.area if ring.exterior.is_ccw else -ring.area
     pieces = zip(plan["height_m"].tolist(), ground_m2.round().tolist(), strict=True)
     assert sorted(pieces) == built
+
+
+@pytest.mark.parametrize(
+    ("podium_m", "top_m"), [("12", 14.0), ("9", 14.0), ("6", 14.0), ("5", 5.0)]
+)
+def test_a_low_block_stands_only_on_a_part_near_under_it(
+    podium_m: str, top_m: float
+) -> None:
+    part = {"building:part": "yes"}
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="40")
+    podium = _way(*_box(-45.0, 5.0, 10.0), height=podium_m, **part)
+    block = _way(*_box(-45.0, 5.0, 10.0), height="14", min_height="10", **part)
+    assert sorted(_drawn(whole, block, podium)["height_m"].tolist()) == [top_m, 40.0]
+
+
+@pytest.mark.parametrize("tops_m", [("34", "45"), ("45", "34")])
+def test_parts_that_start_level_hold_none_of_each_other(
+    tops_m: tuple[str, str],
+) -> None:
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20")
+    raised = {"building:part": "yes", "min_height": "30"}
+    parts = [
+        _way(*_box(west_m, 0.0, 16.0), height=top_m, **raised)
+        for west_m, top_m in zip((-50.0, -46.0), tops_m, strict=True)
+    ]
+    assert 34.0 not in _drawn(whole, *parts)["height_m"]
+
+
+def test_a_building_s_own_start_raises_none_of_its_parts() -> None:
+    whole = _way(*_box(-50.0, 0.0, 20.0), building="yes", height="20", min_height="6")
+    parts = [
+        _way(*_box(x, 0.0, 8.0), height=high, **{"building:part": "yes"})
+        for x, high in ((-50.0, "5"), (-40.0, "11"))
+    ]
+    assert sorted(_drawn(whole, *parts)["height_m"].tolist()) == [5.0, 11.0, 20.0]
 
 
 @pytest.mark.parametrize("use", [{"building": "church"}, STONE | {"barrier": "wall"}])
@@ -492,7 +552,10 @@ def test_ground_no_satellite_saw_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
     ("items", "kinds"),
     [
         ([], []),
-        ([_way(*_box(-50.0, 0.0, 30.0), building="yes")], ["block"]),
+        (
+            [_way(*_box(x, 0.0, 30.0), building="yes") for x in (-50.0, -90.0)],
+            ["block"] * 2,
+        ),
         (
             [
                 _way(*_box(-50.0, 0.0, 30.0), building="church"),
@@ -534,3 +597,5 @@ def test_a_surveyed_coast_loads(
     chart = coasts.load("smogen")
     assert _at(chart.land, -10.0, 0.0)
     assert [s.kind for s in chart.structures] == kinds
+    assert len({s.building for s in chart.structures}) == len(kinds)
+    assert None not in {s.building for s in chart.structures}

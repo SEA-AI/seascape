@@ -772,6 +772,7 @@ def _design(
     if iron:
         # Judgement: a door to each balcony, nearly as tall as its storey.
         facade = facade._replace(width=rng.uniform(0.32, 0.42), height=0.74)
+    for_wall, for_trim, for_tile = rng.spawn(3)
     return _Design(
         outline=outline,
         box=boxed(outline),
@@ -782,9 +783,9 @@ def _design(
         bay_m=rng.uniform(2.4, 3.6),  # Judgement: a room's width.
         kind=footprint.kind,
         manner=manner,
-        wall=_pick(rng, (look.wall,) if look.wall else walls),
-        trim=_pick(rng, (PLASTER,)),
-        tile=_pick(rng, (look.tile,) if look.tile else manner.roofs),
+        wall=_pick(for_wall, (look.wall,) if look.wall else walls),
+        trim=_pick(for_trim, (PLASTER,)),
+        tile=_pick(for_tile, (look.tile,) if look.tile else manner.roofs),
         facade=BLANK if shed else facade,
         iron=iron,
         boathouse=boathouse,

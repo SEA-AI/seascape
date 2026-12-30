@@ -5,6 +5,7 @@ are (X, Y), each value at its cell's middle.
 """
 
 from collections.abc import Sequence
+from copy import deepcopy
 from typing import NamedTuple
 
 import cv2
@@ -79,7 +80,7 @@ SPOTS = 4096
 class Structure(NamedTuple):
     """A building or pier: its outline (N, 2) in `chart`, anticlockwise, and its walls'
     height, None where nobody mapped it. `towers` are a church's own, and `look` what
-    the map says of its walls and roof.
+    the map says of its walls and roof. Parts of one `building` share its number.
     """
 
     outline_m: np.ndarray
@@ -87,6 +88,7 @@ class Structure(NamedTuple):
     height_m: float | None
     towers: tuple[BellTower, ...] = ()
     look: Look = UNSAID
+    building: int | None = None
 
     @property
     def area_m2(self) -> float:
@@ -376,12 +378,17 @@ def standing(
 ) -> list[tuple[Structure, np.random.Generator]]:
     """The chart's structures but its quays and the buildings whose middle a landmark's
     plot, (4, 2), covers. Each comes with its own stream, so one cleared changes no
-    other's look.
+    other's look; parts of one building draw alike.
     """
     streams = rng.spawn(len(chart.structures))
+    first: dict[int, int] = {}
+    owners = [
+        i if s.building is None else first.setdefault(s.building, i)
+        for i, s in enumerate(chart.structures)
+    ]
     return [
-        (structure, own)
-        for structure, own in zip(chart.structures, streams, strict=True)
+        (structure, deepcopy(streams[owner]))
+        for structure, owner in zip(chart.structures, owners, strict=True)
         if not structure.quay
         and (structure.kind == "pier" or not _covered(structure, plots))
     ]
