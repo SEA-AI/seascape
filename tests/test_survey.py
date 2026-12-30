@@ -306,6 +306,28 @@ def test_a_church_or_fort_drawn_in_parts_stays_whole(use: dict[str, str]) -> Non
     assert _standing(_drawn(church, nave))[0].area == pytest.approx(900.0, abs=1.0)
 
 
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_building_mapped_twice_is_built_once(swap: bool) -> None:
+    """Of two outlines that nearly agree, the one with a mapped height is kept."""
+    plain = _way(*_box(-50.0, 0.0, 20.0), building="yes")
+    measured = _way(*_box(-49.5, 0.0, 20.0), building="yes", height="18")
+    pair = (measured, plain) if swap else (plain, measured)
+    plan = _drawn(*pair)
+    assert plan["height_m"].tolist() == [18.0]
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_part_goes_to_one_building_only(swap: bool) -> None:
+    """A part inside two nested buildings goes to the smaller one, never both."""
+    outer = _way(*_box(-60.0, 0.0, 40.0), building="yes", height="10")
+    inner = _way(*_box(-50.0, 10.0, 16.0), building="yes", height="12")
+    part = _way(*_box(-48.0, 12.0, 10.0), **{"building:part": "yes", "height": "30"})
+    pair = (inner, outer) if swap else (outer, inner)
+    plan = _drawn(*pair, part)
+    assert plan["height_m"].tolist().count(30.0) == 1
+    assert sorted(plan["height_m"].tolist()) == [10.0, 12.0, 30.0]
+
+
 def test_a_pier_s_height_is_not_its_deck_s() -> None:
     pier = _way((-5.0, 0.0), (60.0, 0.0), man_made="pier", height="9")
     np.testing.assert_array_equal(_drawn(pier)["height_m"], [np.nan])

@@ -120,6 +120,9 @@ RETAINED_M = 2.0
 ROUND = 0.92
 # Judgement: half a metre; two outlines of one wall lie closer than twice this.
 SLIVER_M = 0.5
+# Judgement: two outlines whose intersection covers this much of their union are one
+# building mapped twice.
+SAME_OUTLINE = 0.8
 # test_a_church_or_fort_drawn_in_parts_stays_whole
 WHOLE = ("church", "fort")
 HEIGHTS = ("height", "roof:height", "building:levels")
@@ -398,20 +401,35 @@ def _shape(plan: _Plan, item: Item, made: str) -> BaseGeometry:
 
 
 class _Parts:
-    """The `building:part` areas but roofs, and raised ones of unknown height."""
+    """The `building:part` areas but roofs, and raised ones of unknown height, each
+    given to at most one building.
+    """
 
-    def __init__(self, plan: _Plan) -> None:
-        self._parts = [
-            (area, tags)
-            for item, tags in plan.items
-            if tags.get("building:part", "no") not in ("no", "roof")
-            and not (_raised(tags) and math.isnan(_height_m(tags)))
-            and not (area := plan.area(item)).is_empty
+    def __init__(self, plan: _Plan, wholes: Sequence[Polygon]) -> None:
+        self._by_whole: list[list[tuple[Polygon, dict[str, str]]]] = [
+            [] for _ in wholes
         ]
-        self._tree = STRtree([area for area, _ in self._parts])
+        tree = STRtree(wholes)
+        for item, tags in plan.items:
+            if (
+                tags.get("building:part", "no") in ("no", "roof")
+                or (_raised(tags) and math.isnan(_height_m(tags)))
+                or (area := plan.area(item)).is_empty
+            ):
+                continue
+            least = max(area.area / 2, PLAN_M2)
+            best: tuple[float, float, int] | None = None
+            for i in tree.query(area, "intersects"):
+                inter = area.intersection(wholes[i]).area
+                if inter > least:
+                    score = (inter, -wholes[i].area, int(i))
+                    if best is None or score[:2] > best[:2]:
+                        best = score
+            if best is not None:
+                self._by_whole[best[2]].append((area, tags))
 
     def of(
-        self, whole: Polygon, tags: dict[str, str]
+        self, index: int, whole: Polygon, tags: dict[str, str]
     ) -> list[tuple[Polygon, dict[str, str]]]:
         """`whole` cut into its parts and what they leave of it, each with its tags: a
         part's own over its building's. Where parts overlap the tallest shows, and the
@@ -419,12 +437,10 @@ class _Parts:
         """
         shared = {k: v for k, v in tags.items() if k not in FEET}
         unmeasured = {k: v for k, v in shared.items() if k not in HEIGHTS}
-        within = []
-        for i in self._tree.query(whole, "intersects"):
-            area, own = self._parts[i]
-            if area.intersection(whole).area > max(area.area / 2, PLAN_M2):
-                rest = shared if math.isnan(_height_m(own)) else unmeasured
-                within.append((area, rest | own))
+        within = [
+            (area, (shared if math.isnan(_height_m(own)) else unmeasured) | own)
+            for area, own in self._by_whole[index]
+        ]
         within = _held(within, whole, _height_m(tags))
         if not within:
             return [(whole, tags)]
@@ -474,11 +490,39 @@ def _solid(shape: BaseGeometry) -> list[Polygon]:
     return _polygons(shape.buffer(-SLIVER_M).buffer(SLIVER_M, join_style="mitre"))
 
 
+def _rank(part: Polygon, tags: dict[str, str]) -> tuple[bool, float, int, float]:
+    """Rank near-duplicate outlines: mapped height, taller, richer, larger."""
+    high_m = _height_m(tags)
+    known = not math.isnan(high_m)
+    rich = sum(bool(tags.get(tag)) for tag in TAGS.values())
+    return (known, high_m if known else 0.0, rich, part.area)
+
+
+def _unique(
+    candidates: list[tuple[int, Polygon, Kind, bool, dict[str, str]]],
+) -> list[tuple[int, Polygon, Kind, bool, dict[str, str]]]:
+    """Keep one of any two non-pier outlines that nearly agree."""
+    ranked = sorted(candidates, key=lambda c: _rank(c[1], c[4]), reverse=True)
+    tree = STRtree([c[1] for c in ranked])
+    kept: set[int] = set()
+    for i, (_, area, its, _, _) in enumerate(ranked):
+        if its != "pier" and any(
+            int(j) in kept
+            and ranked[int(j)][2] != "pier"
+            and (inter := area.intersection(ranked[int(j)][1]).area)
+            >= SAME_OUTLINE * (area.area + ranked[int(j)][1].area - inter)
+            for j in tree.query(area, "intersects")
+        ):
+            continue
+        kept.add(i)
+    return [ranked[i] for i in sorted(kept)]
+
+
 def _structures(
     plan: _Plan,
 ) -> Iterable[tuple[int, Polygon, Kind, float, dict[str, str]]]:
     """Each one's element number, plan, kind, walls' height or NaN, and tags."""
-    inside = _Parts(plan)
+    candidates: list[tuple[int, Polygon, Kind, bool, dict[str, str]]] = []
     for number, (item, tags) in enumerate(plan.items):
         made, use = tags.get("man_made", ""), tags.get("building", "no")
         shape = _shape(plan, item, made)
@@ -495,10 +539,16 @@ def _structures(
             if part.area < PLAN_M2 or not SQUARE.contains(part):
                 continue
             its = kind or _kind(tags, part)
-            whole = kind or its in WHOLE
-            for piece, said in [(part, tags)] if whole else inside.of(part, tags):
-                high_m = math.nan if its == "pier" else _height_m(said)
-                yield number, piece, its, high_m, said
+            candidates.append((number, part, its, bool(kind or its in WHOLE), tags))
+    kept = _unique(candidates)
+    parted = [i for i, c in enumerate(kept) if not c[3]]
+    inside = _Parts(plan, [kept[i][1] for i in parted])
+    slot = {i: pos for pos, i in enumerate(parted)}
+    for i, (number, part, its, whole, tags) in enumerate(kept):
+        pieces = [(part, tags)] if whole else inside.of(slot[i], part, tags)
+        for piece, said in pieces:
+            high_m = math.nan if its == "pier" else _height_m(said)
+            yield number, piece, its, high_m, said
 
 
 def drawn(items: Iterable[Item], lat_deg: float, lon_deg: float) -> dict[str, Any]:
