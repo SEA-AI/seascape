@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/SEA-AI/seascape/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **coasts:** build the raised parts of mapped buildings ([#701](https://github.com/SEA-AI/seascape/issues/701)) ([0c633b6](https://github.com/SEA-AI/seascape/commit/0c633b6bf112f4c8e3dba60f43a4aa8717df894f))
+
+
+### Bug Fixes
+
+* **coasts:** draw each building's look from its own number ([#695](https://github.com/SEA-AI/seascape/issues/695)) ([0b139e2](https://github.com/SEA-AI/seascape/commit/0b139e2a6d82013b4ca1a70e326c94911b77391a))
+* **coasts:** keep undergrowth inside the map's woods ([#696](https://github.com/SEA-AI/seascape/issues/696)) ([1e58dae](https://github.com/SEA-AI/seascape/commit/1e58dae29954ad8e7a4655bf0c9492b44c17448a)), refs [#686](https://github.com/SEA-AI/seascape/issues/686)
+* **survey:** keep one of duplicate building outlines and assign each part once ([#703](https://github.com/SEA-AI/seascape/issues/703)) ([d4494bd](https://github.com/SEA-AI/seascape/commit/d4494bdc160cf1c93e0ae7b7bd0f21b618ad3e06))
+
 ## [0.3.0](https://github.com/SEA-AI/seascape/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
