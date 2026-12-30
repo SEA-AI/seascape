@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -17,13 +17,13 @@ from seascape import angles
 from seascape.assets import coasts as library
 from seascape.assets import digest
 from seascape.blender import coast, land, scene, vessels
-from seascape.blender.buildings import BAYS, add_buildings
+from seascape.blender.buildings import BAYS, RGB, add_buildings
 from seascape.blender.heat import Heat, surroundings
 from seascape.blender.meshes import box_corners, load_mesh, triangles
 from seascape.config import Coast, substream
 from seascape.config.scenario import Scenario
 from seascape.physics import boats, coasts, earth, quays, ships, thermal, trees
-from seascape.physics.buildings import BellTower, Footprint, Look, Part, Style
+from seascape.physics.buildings import BellTower, Look, Part, Style
 from seascape.physics.coasts import Chart, Kind, Relief, Structure
 from seascape.physics.colour import srgb_hex_decode
 from seascape.physics.cranes import CraneName
@@ -79,13 +79,17 @@ def _chart_point(spot: coasts.Spot, p_world: np.ndarray) -> np.ndarray:
     return (p_world - spot.p_world_chart) @ spot.R_world_chart
 
 
+def _boats(chart: Chart, kept: Sequence[Structure] = ()) -> list[Structure]:
+    return [boat for boat, _ in coasts.moored(chart, np.random.default_rng(0), kept)]
+
+
 def test_boats_berth_clear_of_land_piers_and_each_other() -> None:
     pontoons = [
         Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None),
         Structure(_square(22.0, -60.0, 2.4, 110.0), "pier", None),
     ]
     quay = Structure(_square(-60.0, -60.0, 20.0, 110.0), "pier", None)
-    boats = coasts.moored(_chart([*pontoons, quay]), np.random.default_rng(0), [])
+    boats = _boats(_chart([*pontoons, quay]))
     # By hand: a side of 110 m has room for 23 boats of 12.5 m with 0.7 m between.
     assert len(boats) > 23
     spread = np.zeros((1200, 1200), np.uint8)
@@ -111,7 +115,7 @@ def _berth(plan: np.ndarray) -> Structure:
 def test_boats_berth_clear_of_a_landmark(east_m: float, wide_m: float) -> None:
     pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
     kept = _square(east_m, -60.0, wide_m, 30.0)
-    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0), [_berth(kept)])
+    boats = _boats(_chart([pontoon]), [_berth(kept)])
     assert boats
     plots = [cv2.convexHull(boat.outline_m.astype(np.float32)) for boat in boats]
     kept = kept.astype(np.float32)
@@ -121,13 +125,13 @@ def test_boats_berth_clear_of_a_landmark(east_m: float, wide_m: float) -> None:
 def test_no_boat_berths_with_only_its_stern_on_land() -> None:
     # By hand: the pontoon's edge is 1 m up the shore, a stern 0.3 m.
     pontoon = Structure(_square(0.0, 2.2, 110.0, 2.4), "pier", None)
-    assert not coasts.moored(_chart([pontoon]), np.random.default_rng(0), [])
+    assert not _boats(_chart([pontoon]))
 
 
 @pytest.mark.parametrize("x_m", [4.0 - HALF_M, HALF_M - 4.0])
 def test_no_boat_berths_past_the_chart_s_edge(x_m: float) -> None:
     pontoon = Structure(_square(x_m, -200.0, 2.4, 110.0), "pier", None)
-    boats = coasts.moored(_chart([pontoon]), np.random.default_rng(0), [])
+    boats = _boats(_chart([pontoon]))
     assert boats
     assert max(np.abs(boat.outline_m).max() for boat in boats) <= HALF_M
 
@@ -549,7 +553,7 @@ def test_a_town_is_out_of_the_sea_s_wind_and_its_boats_are_not(
     winds = {}
 
     def felt(
-        name: str, town: list[Footprint], style: Style, heat: Heat, *rest: Any
+        name: str, town: list[Any], style: Style, heat: Heat, *rest: Any
     ) -> bpy.types.Object:
         winds[name] = heat.env.wind_m_s
         return add_buildings(name, town, style, heat, *rest)
@@ -933,17 +937,24 @@ def test_a_church_s_tower_and_look_go_where_it_does() -> None:
     assert stood.look == look
 
 
+def _standing(chart: Chart, plot: np.ndarray) -> list[Structure]:
+    stands = coasts.standing(chart, np.random.default_rng(0), [plot])
+    return [structure for structure, _ in stands]
+
+
 def test_a_landmark_clears_the_buildings_on_its_plot_but_no_pier() -> None:
+    """A quay is built apart from the town."""
+    quay = Structure(_square(-60.0, -60.0, 20.0, 110.0), "pier", None)
     pier = Structure(_square(0.0, 0.0, 4.0, 4.0), "pier", None)
     house = Structure(_square(0.0, 0.0), "house", None)
     beside = Structure(_square(60.0, 0.0), "house", None)
-    chart = _chart([pier, house, beside])
-    assert coasts.cleared(chart, [_square(0.0, 0.0, 20.0, 20.0)]) == [pier, beside]
+    chart = _chart([quay, pier, house, beside])
+    assert _standing(chart, _square(0.0, 0.0, 20.0, 20.0)) == [pier, beside]
 
 
 def test_a_long_landmark_clears_no_building_beside_it() -> None:
     beside = Structure(_square(0.0, 15.0), "house", None)
-    assert coasts.cleared(_chart([beside]), [_square(0.0, 0.0, 40.0, 6.0)]) == [beside]
+    assert _standing(_chart([beside]), _square(0.0, 0.0, 40.0, 6.0)) == [beside]
 
 
 def test_a_lighthouse_replaces_the_building_mapped_there(
@@ -956,6 +967,45 @@ def test_a_lighthouse_replaces_the_building_mapped_there(
     coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
     town = box_corners([bpy.data.objects["coast_town"]])
     assert 0.0 < np.ptp(town, axis=0)[2] < 40.0
+
+
+def _painted(name: str) -> dict[tuple[str | float, ...], tuple[float, ...]]:
+    """Each face's colour, by `name` and its middle in world."""
+    mesh = bpy.data.objects[name].data
+    colours = mesh.attributes[RGB].data
+    return {
+        (name, *face.center): tuple(colour.vector)
+        for face, colour in zip(mesh.polygons, colours, strict=True)
+    }
+
+
+def test_a_landmark_changes_no_other_building_or_boat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    houses = [
+        Structure(_square(x_m, 300.0), "house", None) for x_m in (-200.0, 0.0, 100.0)
+    ]
+    pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
+    berth = BEAM.model_copy(update={"east_m": 8.0, "north_m": -60.0})
+    built = []
+    for landmarks in ({}, {"light": BEAM, "berth": berth}):
+        _mapped(monkeypatch, _chart([*houses, pontoon]), landmarks)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        coast.add_coast(_ashore(), SHORE, RADIUS_M, None, hulls=[], views=None)
+        built.append(_painted("coast_town") | _painted("coast_boats"))
+    before, after = built
+    assert {name for name, *_ in after} == {"coast_town", "coast_boats"}
+    assert {name for name, *_ in before.keys() - after} == {"coast_town", "coast_boats"}
+    assert after.items() <= before.items()
+
+
+@pytest.mark.parametrize("kind", [coasts.standing, coasts.moored])
+def test_each_building_and_boat_has_its_own_draws(kind: Callable) -> None:
+    houses = [Structure(_square(x_m, 300.0), "house", None) for x_m in (0.0, 100.0)]
+    pontoon = Structure(_square(0.0, -60.0, 2.4, 110.0), "pier", None)
+    drawn = kind(_chart([*houses, pontoon]), np.random.default_rng(0), [])
+    draws = {own.random() for _, own in drawn}
+    assert len(draws) == len(drawn) > 1
 
 
 def _moored() -> library.MooredShip:

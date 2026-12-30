@@ -893,6 +893,11 @@ def test_a_mesh_keeps_each_face_s_corners_and_part() -> None:
     assert parts == [f"building_{part.name.lower()}" for part in gabled.parts]
 
 
+def _drawn(town: list[Footprint]) -> list[tuple[Footprint, np.random.Generator]]:
+    streams = np.random.default_rng(3).spawn(len(town))
+    return list(zip(town, streams, strict=True))
+
+
 @pytest.mark.usefixtures("empty_blend")
 def test_a_town_keeps_its_houses_when_only_some_are_in_view() -> None:
     """The one ahead is drawn the same, the one abeam plain."""
@@ -904,9 +909,7 @@ def test_a_town_keeps_its_houses_when_only_some_are_in_view() -> None:
     built = rigs.add_rigs(scenario)
     seen = rigs.views(scenario, "eo", built.cameras)
     whole, culled = (
-        buildings.add_buildings(
-            "town", town, "nordic", None, np.random.default_rng(3), views
-        ).data
+        buildings.add_buildings("town", _drawn(town), "nordic", None, views).data
         for views in (None, seen)
     )
 
@@ -929,9 +932,7 @@ def test_a_church_is_drawn_whole_where_only_its_tall_tower_shows() -> None:
     scenario = variant(rig={"pitch_deg": 45.0})
     views = rigs.views(scenario, "eo", rigs.add_rigs(scenario).cameras)
     whole, culled = (
-        buildings.add_buildings(
-            "town", [church], "nordic", None, np.random.default_rng(3), seen
-        ).data
+        buildings.add_buildings("town", _drawn([church]), "nordic", None, seen).data
         for seen in (None, views)
     )
     assert len(culled.vertices) == len(whole.vertices)
@@ -1143,9 +1144,7 @@ def test_a_house_any_camera_sees_is_whole() -> None:
     astern = ahead._replace(matrix=Matrix.Rotation(math.pi, 4, "Z") @ ahead.matrix)
     town = [Footprint(HOUSE + np.array([0.0, 200.0]), 0.0, -2.0, 6.0, "house")]
     alone, both = (
-        buildings.add_buildings(
-            "town", town, "nordic", None, np.random.default_rng(3), views
-        ).data
+        buildings.add_buildings("town", _drawn(town), "nordic", None, views).data
         for views in ([ahead], [astern, ahead])
     )
     assert len(both.vertices) == len(alone.vertices) > 5 * 4

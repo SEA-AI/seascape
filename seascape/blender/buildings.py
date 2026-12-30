@@ -101,32 +101,31 @@ class _Window(NamedTuple):
 
 def add_buildings(
     name: str,
-    footprints: Sequence[Footprint],
+    town: Sequence[tuple[Footprint, np.random.Generator]],
     style: Style,
     heat: Heat | None,
-    rng: np.random.Generator,
     views: Sequence[View] | None = None,
     wall: thermal.Zone | None = None,
 ) -> bpy.types.Object:
-    """Every structure of `footprints`, in one object.
+    """Every structure of `town`, in one object.
 
     Args:
         name: The object's.
-        footprints: Where each stands.
+        town: Where each stands, and its own stream, so leaving one out or drawing it
+            plain changes no other.
         style: How its region builds.
         heat: The LWIR build's surroundings; None in EO.
-        rng: Spawns a stream for each, so drawing one plain changes no other.
         views: Draw plain blocks outside these; None draws every building whole.
         wall: What the walls are of; None takes the region's.
     """
     faces = Faces()
+    footprints = [footprint for footprint, _ in town]
     plain = np.zeros(len(footprints), dtype=bool)
     if views is not None and footprints:
         plain = ~_seen(footprints, views)
     near = beside(footprints, ~plain)
-    streams = rng.spawn(len(footprints))
     rings = [footprint.outline_m for footprint in footprints]
-    for i, (footprint, own) in enumerate(zip(footprints, streams, strict=True)):
+    for i, (footprint, own) in enumerate(town):
         if plain[i]:
             block(faces, footprint)
         else:
