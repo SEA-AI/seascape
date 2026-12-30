@@ -214,19 +214,19 @@ def test_a_house_looks_as_the_map_says(roof: Roof, steep: bool, crowned: bool) -
         ),
     ],
 )
+@pytest.mark.parametrize("seed", SEEDS)
 def test_parts_of_one_building_share_its_colours(
-    other: dict[str, Any], part: Part
+    seed: int, other: dict[str, Any], part: Part
 ) -> None:
     low = Footprint(HOUSE, FLOOR_M, FOOT_M, 6.0, "block", look=Look(roof="gabled"))
-    for seed in SEEDS:
-        colours = []
-        for footprint in (low, low._replace(**other)):
-            faces = Faces()
-            grow(faces, footprint, "nordic", np.random.default_rng(seed))
-            pairs = zip(faces.parts, faces.colours, strict=True)
-            colours.append({rgb for p, rgb in pairs if p is part})
-        assert colours[0]
-        assert colours[0] == colours[1]
+    colours = []
+    for footprint in (low, low._replace(**other)):
+        faces = Faces()
+        grow(faces, footprint, "nordic", np.random.default_rng(seed))
+        pairs = zip(faces.parts, faces.colours, strict=True)
+        colours.append({rgb for p, rgb in pairs if p is part})
+    assert colours[0]
+    assert colours[0] == colours[1]
 
 
 @pytest.mark.parametrize(
