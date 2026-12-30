@@ -1,8 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  # Branches must be up to date with main before merging, so a push to main has
+  # already passed CI on its pull request; run nightly instead to catch drift
+  # and refresh main's coverage baseline.
+  schedule:
+    - cron: "0 3 * * *"
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +22,7 @@ jobs:
   changes:
     name: Changes
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       pull-requests: read
     outputs:
@@ -47,7 +50,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v7
         with:
@@ -137,7 +140,7 @@ jobs:
     name: Coverage
     needs: tests
     if: ${{ !cancelled() && needs.tests.result != 'failure' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       id-token: write
@@ -172,7 +175,7 @@ jobs:
     name: Checks
     if: always()
     needs: [changes, lint, tests]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1

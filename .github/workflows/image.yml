@@ -1,10 +1,13 @@
 name: Image
 
 on:
-  # Only a commit that passed CI is published. Release Please may tag a release's
-  # commit before or after its CI ends, so each workflow's end tries.
+  # Main requires an up-to-date branch to pass CI before merging, so every push
+  # to main is already verified. Release Please tags a release commit in its own
+  # workflow, so its completion also tries.
+  push:
+    branches: [main]
   workflow_run:
-    workflows: [CI, Release]
+    workflows: [Release]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -28,7 +31,7 @@ jobs:
     name: Publish
     # A fork's pull request from its own `main` also reports head_branch main.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
@@ -54,7 +57,7 @@ jobs:
           WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
           # Any Release run may tag any earlier release commit, so after one the
-          # newest release is published, once, and only if CI passed its commit.
+          # newest release is published once.
           if [ "$WORKFLOW" = Release ]; then
             tag=$(gh api "repos/$GH_REPO/releases" --jq '.[0].tag_name // empty')
             if [ -z "$tag" ] || docker buildx imagetools inspect \
@@ -62,11 +65,6 @@ jobs:
               exit 0
             fi
             SHA=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
-            ci=$(gh run list --workflow ci.yml --commit "$SHA" --event push \
-              --json conclusion --jq '.[0].conclusion')
-            if [ "$ci" != success ]; then
-              exit 0
-            fi
           fi
           # Alone, so a failed lookup fails the step.
           versions=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" \
