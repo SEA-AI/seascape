@@ -18,7 +18,7 @@ permissions:
 jobs:
   release-please:
     name: Release Please
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       # As the sea-ai-release app: a pull request or tag pushed with the workflow's
       # own token starts no workflow, and the release PR needs CI to merge. The
