@@ -7,7 +7,7 @@ description: Reviews a pull request or branch diff of this repo with fresh subag
 
 Every PR gets these reviews before it is handed over. Each reviewer is a fresh subagent that did not write the change. Give each one the PR's final diff against its base, its commit messages and its body. Run them in parallel, one PR at a time.
 
-A brief for reviewers 2 to 5: You are the `<name>` reviewer. Read `.claude/skills/<skill>/SKILL.md` for each skill your item names and follow it on the diff against the base (`gh pr diff <N>` or `git diff <base>...HEAD`), `git log <base>..HEAD` and the PR body. Edit nothing. Return the findings table and what you did not read.
+A brief for reviewers 2 to 5: You are the `<name>` reviewer. Read `.agents/skills/<skill>/SKILL.md` for each skill your item names and follow it on the diff against the base (`gh pr diff <N>` or `git diff <base>...HEAD`), `git log <base>..HEAD` and the PR body. Edit nothing. Return the findings table and what you did not read.
 
 ## The reviewers
 
